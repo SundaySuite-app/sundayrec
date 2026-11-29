@@ -33,7 +33,7 @@
 //!   was due, logs them to the wake-failure ring — but the `recording` table
 //!   has no `status` column, so a missed Sunday never appears in the library.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration as StdDuration;
 
@@ -46,12 +46,17 @@ use ts_rs::TS;
 
 use sundayrec_core::alerts::AlertText;
 use sundayrec_core::lang::Lang;
+use sundayrec_core::plan_guard::{
+    AttemptDevice, RetryDecision, SILENCE_CHECK_AFTER_MS, START_ATTEMPTS, START_RETRY_GAP_MS,
+    SoundProbe, StartFailure, WAKE_POLL_MS, WatchdogVerdict, classify_start_error,
+    next_sleep_cap_ms, post_sleep, resume_needs_keep_awake, retry_decision, silence_alert,
+    wake_jump_detected, watchdog_verdict,
+};
 use sundayrec_core::schedule::{
     CoveredWindow, MISSED_WINDOW_MS, STOP_SETTLE_MS, ScheduledEvent, ScheduledEventKind,
-    TriggerKind, active_within, capped_supervisor_sleep_ms, enumeration_base, events_due,
-    fire_after_missed_net, late_start_choice, minutes_until_stop, missed_recordings,
-    next_recording, planned_duration_minutes, scheduled_max_minutes, supervisor_should_fire,
-    upcoming_dates, upcoming_events,
+    TriggerKind, active_within, enumeration_base, events_due, fire_after_missed_net,
+    late_start_choice, minutes_until_stop, missed_recordings, next_recording,
+    planned_duration_minutes, scheduled_max_minutes, upcoming_dates, upcoming_events,
 };
 use sundayrec_core::settings::Settings;
 use sundayrec_core::wake::{background_wake_log_action, should_block, wake_failure_notice_key};
@@ -122,6 +127,13 @@ pub struct SchedulerEngine {
     started: Mutex<bool>,
     /// Cached nearest future start, for synchronous status reads.
     next: Arc<Mutex<Option<NaiveDateTime>>>,
+    /// A4: the wake detector saw the machine resume (or the clock jump) since the
+    /// supervisor last looked. Read-and-cleared by the supervisor, which then
+    /// ALWAYS runs the missed-recording net.
+    resumed: Arc<AtomicBool>,
+    /// A6: the watchdog's way of ending a hung supervisor. The supervisor's
+    /// future is dropped on this signal and [`crate::supervise`] re-spawns it.
+    cancel: Arc<Notify>,
 }
 
 impl Default for SchedulerEngine {
@@ -136,6 +148,8 @@ impl SchedulerEngine {
             notify: Arc::new(Notify::new()),
             started: Mutex::new(false),
             next: Arc::new(Mutex::new(None)),
+            resumed: Arc::new(AtomicBool::new(false)),
+            cancel: Arc::new(Notify::new()),
         }
     }
 
@@ -163,16 +177,60 @@ impl SchedulerEngine {
         }
         let notify = self.notify.clone();
         let next = self.next.clone();
+        let resumed = self.resumed.clone();
+        let cancel = self.cancel.clone();
         let sup_app = app.clone();
+        let alert = crate::supervise::TaskAlert {
+            title: Some(AlertText::SchedulerTaskTitle),
+            body: AlertText::SchedulerTaskBody,
+        };
+        crate::supervise::supervised_spawn(app.clone(), "scheduler::supervisor", alert, {
+            let cancel = cancel.clone();
+            move || {
+                let (app, notify, next, resumed, cancel) = (
+                    sup_app.clone(),
+                    notify.clone(),
+                    next.clone(),
+                    resumed.clone(),
+                    cancel.clone(),
+                );
+                async move {
+                    // A6: the watchdog ends a HUNG supervisor by dropping its
+                    // future here; the wrapper above sees it end and re-spawns it.
+                    tokio::select! {
+                        _ = supervisor(app, notify, next, resumed) => {}
+                        _ = cancel.notified() => {
+                            tracing::error!(
+                                "scheduler: the supervisor was stopped by the watchdog (it hung)"
+                            );
+                        }
+                    }
+                }
+            }
+        });
+        // A6: the watchdog itself is supervised too — a dead watchdog would be
+        // the same silent failure one level up.
+        let wd_app = app.clone();
         crate::supervise::supervised_spawn(
-            app,
-            "scheduler::supervisor",
+            app.clone(),
+            "scheduler::watchdog",
             crate::supervise::TaskAlert {
                 title: Some(AlertText::SchedulerTaskTitle),
                 body: AlertText::SchedulerTaskBody,
             },
-            move || supervisor(sup_app.clone(), notify.clone(), next.clone()),
+            move || watchdog(wd_app.clone(), cancel.clone()),
         );
+        // A4: notice the machine waking up. Plain thread, no runtime: it must
+        // keep ticking when the async runtime is what is stuck.
+        spawn_wake_watch(self.resumed.clone(), self.notify.clone());
+    }
+
+    /// A4: the machine resumed from sleep (or the clock jumped). Wakes the
+    /// supervisor with a signal that ALWAYS runs the missed-recording net — it
+    /// cannot rely on its own oversleep arithmetic, which a short nap defeats.
+    pub fn notify_resume(&self) {
+        self.resumed.store(true, Ordering::SeqCst);
+        self.notify.notify_one();
     }
 
     /// Wake the supervisor to recompute its timers (e.g. after settings save).
@@ -189,6 +247,138 @@ impl SchedulerEngine {
 // ─────────────────────────────────────────────────────────────────────────────
 //   Supervisor loop
 // ─────────────────────────────────────────────────────────────────────────────
+
+// ─────────────────────────────────────────────────────────────────────────────
+//   Heartbeat, watchdog and the wake detector (A4, A6)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// The supervisor's pulse, for the watchdog (A6).
+///
+/// Two atomics and nothing else: when to worry (`awaiting`: the start the
+/// supervisor is working towards) and whether it is alive (`last`). A hung
+/// supervisor stops beating but keeps `awaiting` — so a start that came and went
+/// during the hang reads as OVERDUE, which is exactly what the watchdog needs
+/// and `next_recording` (forward-looking) cannot say.
+struct Heartbeat {
+    last_ms: AtomicU64,
+    awaiting: AtomicI64,
+}
+
+/// `awaiting` value for «no start ahead».
+const NO_START: i64 = i64::MIN;
+
+impl Heartbeat {
+    const fn new() -> Self {
+        Self {
+            last_ms: AtomicU64::new(0),
+            awaiting: AtomicI64::new(NO_START),
+        }
+    }
+
+    fn beat(&self) {
+        self.last_ms
+            .store(crate::util::now_ms() as u64, Ordering::SeqCst);
+    }
+
+    fn set_awaiting(&self, at: Option<NaiveDateTime>) {
+        let v = at.map_or(NO_START, |a| a.and_utc().timestamp_millis());
+        self.awaiting.store(v, Ordering::SeqCst);
+    }
+
+    /// Age of the last beat; `None` until the supervisor has beaten once (a
+    /// supervisor that has not started yet is not a hung one).
+    fn age_ms(&self, now_ms: u64) -> Option<u64> {
+        match self.last_ms.load(Ordering::SeqCst) {
+            0 => None,
+            last => Some(now_ms.saturating_sub(last)),
+        }
+    }
+
+    /// Milliseconds from `now` to the start being awaited (negative = overdue).
+    fn ms_to_awaited(&self, now: NaiveDateTime) -> Option<i64> {
+        match self.awaiting.load(Ordering::SeqCst) {
+            NO_START => None,
+            at => Some(at - now.and_utc().timestamp_millis()),
+        }
+    }
+}
+
+static HEARTBEAT: Heartbeat = Heartbeat::new();
+
+/// How often the watchdog looks.
+const WATCHDOG_TICK: StdDuration = StdDuration::from_secs(30);
+
+/// A6: if the supervisor has not beaten for two minutes while a start is within
+/// ten minutes (or already overdue), tell the operator natively and end the
+/// supervisor so [`crate::supervise`] re-spawns it.
+///
+/// Never twice within five minutes: a restart that does not cure the hang must
+/// not become a notification storm in the middle of a service.
+async fn watchdog(app: AppHandle, cancel: Arc<Notify>) {
+    let mut last_action: Option<std::time::Instant> = None;
+    loop {
+        tokio::time::sleep(WATCHDOG_TICK).await;
+        let now = Local::now().naive_local();
+        let Some(age) = HEARTBEAT.age_ms(crate::util::now_ms() as u64) else {
+            continue;
+        };
+        if watchdog_verdict(age, HEARTBEAT.ms_to_awaited(now)) != WatchdogVerdict::Hung {
+            continue;
+        }
+        if last_action.is_some_and(|t| t.elapsed() < StdDuration::from_secs(300)) {
+            continue;
+        }
+        last_action = Some(std::time::Instant::now());
+        tracing::error!(
+            age_ms = age,
+            "scheduler: NO HEARTBEAT while a start is near or overdue — restarting the supervisor"
+        );
+        dispatch_scheduler_failure(
+            &app,
+            "scheduler_hung",
+            AlertText::SchedulerHung.text(crate::ui_lang::current()),
+        );
+        // Re-arm the pulse so the fresh supervisor starts from «alive».
+        HEARTBEAT.beat();
+        cancel.notify_one();
+    }
+}
+
+/// A4: a thread that notices the machine waking up.
+///
+/// Every [`WAKE_POLL_MS`] it reads the WALL clock and compares the advance with
+/// the nominal period ([`wake_jump_detected`]). A sleeping machine freezes the
+/// thread's own sleep, so after the resume the wall clock is hours ahead of what
+/// five seconds should have been. That works the same on macOS and Windows and
+/// needs no native dependency — an `NSWorkspaceDidWakeNotification` /
+/// `WM_POWERBROADCAST` listener was the alternative and was left out on
+/// purpose: a jump detector also catches a manual clock change, which is just as
+/// good a reason to re-read the plan, and it cannot be broken by an event the OS
+/// forgot to deliver. (It cannot see a nap shorter than its threshold either —
+/// the supervisor's own oversleep check and the 20 s sleep cap cover those.)
+fn spawn_wake_watch(resumed: Arc<AtomicBool>, notify: Arc<Notify>) {
+    let spawned = std::thread::Builder::new()
+        .name("wake-watch".into())
+        .spawn(move || {
+            let mut last_wall = crate::util::now_ms();
+            loop {
+                std::thread::sleep(StdDuration::from_millis(WAKE_POLL_MS));
+                let wall = crate::util::now_ms();
+                if wake_jump_detected(wall - last_wall, WAKE_POLL_MS as i64) {
+                    tracing::info!(
+                        jump_ms = wall - last_wall,
+                        "scheduler: the machine resumed (or the clock jumped) — waking the supervisor"
+                    );
+                    resumed.store(true, Ordering::SeqCst);
+                    notify.notify_one();
+                }
+                last_wall = wall;
+            }
+        });
+    if let Err(e) = spawned {
+        tracing::warn!("scheduler: could not start the wake detector: {e}");
+    }
+}
 
 /// Open or close the supervisor's keep-awake window for this pass (F2-W5).
 ///
@@ -210,6 +400,7 @@ async fn supervisor(
     app: AppHandle,
     notify: Arc<Notify>,
     next_cache: Arc<Mutex<Option<NaiveDateTime>>>,
+    resumed: Arc<AtomicBool>,
 ) {
     // The late-start safety net (`check_missed`) fires once at startup — an
     // app (re)launched at 11:20 for an 11:00 service must still start the
@@ -238,10 +429,12 @@ async fn supervisor(
     // A3: the armed wake layout is loaded (and read back) once per process.
     let mut wake_restored = false;
     loop {
+        HEARTBEAT.beat();
         let pool = match app.try_state::<Db>() {
             Some(db) => db.pool.clone(),
             None => {
                 // DB not ready yet — wait for a reschedule signal and retry.
+                HEARTBEAT.set_awaiting(None);
                 notify.notified().await;
                 continue;
             }
@@ -389,6 +582,13 @@ async fn supervisor(
             HORIZON_DAYS,
         );
 
+        // A6: what the watchdog measures «overdue» against — the next START.
+        let next_start = events
+            .iter()
+            .find(|e| e.kind == ScheduledEventKind::Start)
+            .map(|e| e.at);
+        HEARTBEAT.set_awaiting(next_start);
+
         let Some(ev) = events.first().cloned() else {
             // Nothing scheduled ahead — sleep until a reschedule wakes us, but
             // never for good: re-read the plan every few minutes (and sooner
@@ -414,8 +614,13 @@ async fn supervisor(
         // so we re-evaluate against the real wall clock at least every few minutes;
         // only FIRE when this sleep covers the WHOLE remaining wait (otherwise it's
         // a periodic re-check → loop + recompute).
-        let mut sleep_ms = capped_supervisor_sleep_ms(wait_ms);
-        let mut fire_now = supervisor_should_fire(wait_ms);
+        //
+        // A4: near an event the cap drops from five minutes to 20 s
+        // (`next_sleep_cap_ms`), so a machine that resumes and dozes off again
+        // within Windows' two-minute unattended-sleep timeout is caught by the
+        // next tick. The sleep covers the whole wait exactly when it IS the wait.
+        let mut sleep_ms = next_sleep_cap_ms(wait_ms);
+        let mut fire_now = wait_ms <= sleep_ms;
         if load_failed && sleep_ms > SETTINGS_RETRY.as_millis() as u64 {
             // Re-read the settings soon; fire only when this sleep reaches the event.
             sleep_ms = SETTINGS_RETRY.as_millis() as u64;
@@ -423,58 +628,77 @@ async fn supervisor(
         }
 
         let slept_from = Local::now().naive_local();
-        tokio::select! {
-            _ = tokio::time::sleep(StdDuration::from_millis(sleep_ms)) => {
-                // Oversleep = the wall clock advanced far beyond the requested
-                // sleep → the machine slept (or the clock jumped). A start that
-                // passed during that gap is invisible to the forward-only
-                // `next_occurrence`, so run the late-start net before the
-                // normal recompute.
-                let wall_elapsed_ms = (Local::now().naive_local() - slept_from).num_milliseconds();
-                let mut net_ran = false;
-                if wall_elapsed_ms.saturating_sub(sleep_ms as i64) > 120_000 {
-                    tracing::info!(
-                        wall_elapsed_ms,
-                        sleep_ms,
-                        "scheduler: overslept — running the missed-recording net"
-                    );
-                    match check_missed(&app, &pool).await {
-                        Ok(_) => net_ran = true,
-                        Err(e) => tracing::warn!("scheduler: post-sleep missed-check failed: {e}"),
-                    }
-                }
-                if fire_now {
-                    // Fire EVERYTHING that is due, not just `ev`: a recording
-                    // that starts the moment another ends shares its instant,
-                    // and re-enumerating from «now» would drop it as past.
-                    // `fire_at` is `ev.at`, not the clock: after an oversleep
-                    // the clock is hours past a queue of stale events that the
-                    // missed-net has just dealt with, and what came due while
-                    // firing is picked up by `enumeration_base`.
-                    let fire_at = ev.at;
-                    let mut stopped = false;
-                    for due in events_due(&events, fire_at) {
-                        if !fire_after_missed_net(due.kind, net_ran) {
-                            continue;
-                        }
-                        if due.kind == ScheduledEventKind::Start && stopped {
-                            // `stop()` only dispatches; give the recorder a
-                            // moment to let go before the next Start asks.
-                            settle_after_stop(&app).await;
-                        }
-                        stopped |= due.kind == ScheduledEventKind::Stop;
-                        fire(&app, &pool, &settings, &due).await;
-                    }
-                    // Replaces the old 1 s FIRE_GUARD: nothing at or before
-                    // `fire_at` is enumerated again.
-                    fired_through = Some(fire_at);
-                }
-                // else: periodic re-check — recompute against the fresh clock.
-            }
-            _ = notify.notified() => {
-                // Settings changed — fall through to recompute.
+        let timer_won = tokio::select! {
+            _ = tokio::time::sleep(StdDuration::from_millis(sleep_ms)) => true,
+            // Settings changed / a resume signal — fall through to recompute.
+            _ = notify.notified() => false,
+        };
+        HEARTBEAT.beat();
+
+        // A5: the oversleep check runs WHICHEVER branch won. Oversleep = the wall
+        // clock advanced far beyond the requested sleep → the machine slept (or
+        // the clock jumped). A start that passed during that gap is invisible to
+        // the forward-only `next_occurrence`, so run the late-start net before the
+        // normal recompute. It used to sit inside the timer arm only: a `notify`
+        // that won the `select!` right after a wake skipped it, the loop
+        // recomputed from «now», and the start that had just passed was dropped.
+        // `resumed` (A4) forces the net even after a nap too short for the
+        // arithmetic.
+        let wall_elapsed_ms = (Local::now().naive_local() - slept_from).num_milliseconds();
+        let resumed_now = resumed.swap(false, Ordering::SeqCst);
+        let post = post_sleep(wall_elapsed_ms, sleep_ms, resumed_now, timer_won, fire_now);
+        if resumed_now {
+            // A4: the keep-awake block FIRST, before anything slow — a machine
+            // that resumes 10 minutes before a start must not get the chance to
+            // doze off again while the net below runs.
+            let to_next = next_start.map(|at| (at - Local::now().naive_local()).num_milliseconds());
+            if resume_needs_keep_awake(to_next) {
+                keep_awake.set(true);
             }
         }
+        let mut net_ran = false;
+        if post.run_net {
+            tracing::info!(
+                wall_elapsed_ms,
+                sleep_ms,
+                resumed = resumed_now,
+                timer_won,
+                "scheduler: overslept or resumed — running the missed-recording net"
+            );
+            match check_missed(&app, &pool).await {
+                Ok(_) => net_ran = true,
+                Err(e) => tracing::warn!("scheduler: post-sleep missed-check failed: {e}"),
+            }
+            HEARTBEAT.beat();
+        }
+        if post.fire {
+            // Fire EVERYTHING that is due, not just `ev`: a recording
+            // that starts the moment another ends shares its instant,
+            // and re-enumerating from «now» would drop it as past.
+            // `fire_at` is `ev.at`, not the clock: after an oversleep
+            // the clock is hours past a queue of stale events that the
+            // missed-net has just dealt with, and what came due while
+            // firing is picked up by `enumeration_base`.
+            let fire_at = ev.at;
+            let mut stopped = false;
+            for due in events_due(&events, fire_at) {
+                if !fire_after_missed_net(due.kind, net_ran) {
+                    continue;
+                }
+                if due.kind == ScheduledEventKind::Start && stopped {
+                    // `stop()` only dispatches; give the recorder a
+                    // moment to let go before the next Start asks.
+                    settle_after_stop(&app).await;
+                }
+                stopped |= due.kind == ScheduledEventKind::Stop;
+                fire(&app, &pool, &settings, &due).await;
+                HEARTBEAT.beat();
+            }
+            // Replaces the old 1 s FIRE_GUARD: nothing at or before
+            // `fire_at` is enumerated again.
+            fired_through = Some(fire_at);
+        }
+        // else: periodic re-check — recompute against the fresh clock.
     }
 }
 
@@ -635,6 +859,206 @@ async fn start_with_handoff(
         .await
 }
 
+/// How a scheduled start ended, after the retries.
+#[derive(Debug)]
+enum StartOutcome {
+    /// Recording. `fallback`: it only worked from the system default
+    /// microphone because the configured device was missing.
+    Started { fallback: bool },
+    /// The start outlived its 30 s bound but the recording runs: kept.
+    KeptSlow,
+    /// A recording began while the retries were waiting: not ours to override.
+    Preempted,
+    /// Every attempt failed (or the cause was permanent). The LAST failure.
+    Failed(FailInfo),
+}
+
+/// The last failure of a start, in the terms the dispatch needs.
+#[derive(Debug)]
+enum FailInfo {
+    /// The engine refused (the error text).
+    Start(String),
+    /// The 30 s bound ran out and nothing was recording.
+    Timeout,
+    /// The recording options could not be built (the error text).
+    Prepare(String),
+}
+
+impl FailInfo {
+    /// The one-line detail for the sentences that carry `{detail}`.
+    fn detail(&self) -> String {
+        match self {
+            FailInfo::Start(d) | FailInfo::Prepare(d) => d.clone(),
+            FailInfo::Timeout => "timed out after 30 s".to_string(),
+        }
+    }
+}
+
+/// Sleep `ms` in short steps, beating the watchdog's pulse — a retry wait is
+/// long enough that the supervisor would otherwise look hung.
+async fn sleep_beating(ms: u64) {
+    let deadline = tokio::time::Instant::now() + StdDuration::from_millis(ms);
+    while tokio::time::Instant::now() < deadline {
+        HEARTBEAT.beat();
+        let left = deadline - tokio::time::Instant::now();
+        tokio::time::sleep(left.min(StdDuration::from_secs(5))).await;
+    }
+}
+
+/// A7: start the recording of slot `kind`, trying again when it fails.
+///
+/// The decisions — how many attempts, which device the last one uses, what is
+/// never retried — are [`retry_decision`]'s (pure, tested). This is the loop
+/// around it: each attempt rebuilds the opts (a fresh unique file name), is
+/// bounded to 30 s like the old single attempt, and the wait between attempts
+/// beats the watchdog. The configured device is replaced by the system default
+/// input (empty name) only on the last attempt and only when a device-missing
+/// error was seen — a mixer that is merely slow to enumerate gets two more
+/// chances first.
+async fn start_scheduled(
+    app: &AppHandle,
+    engine: &RecorderEngine,
+    pool: &SqlitePool,
+    settings: &Settings,
+    kind: TriggerKind,
+) -> StartOutcome {
+    let mut attempt = 0u32;
+    let mut device = AttemptDevice::Configured;
+    let mut missing_seen = false;
+    loop {
+        attempt += 1;
+        HEARTBEAT.beat();
+        let (custom_name, max_minutes) = start_plan(settings, kind, Local::now().naive_local());
+        let (failure, info) = match crate::recorder::opts::build_opts(
+            app,
+            settings,
+            custom_name.as_deref(),
+            max_minutes,
+            None,
+        ) {
+            Ok(mut opts) => {
+                if device == AttemptDevice::SystemDefault {
+                    // An empty name is «the OS default input» all the way down.
+                    opts.audio_device_name = String::new();
+                }
+                // SAFEGUARD: bound the start. A stuck device-open must not wedge
+                // the supervisor (which would then miss EVERY later recording).
+                match tokio::time::timeout(
+                    StdDuration::from_secs(30),
+                    start_with_handoff(app, engine, pool, opts),
+                )
+                .await
+                {
+                    Ok(Ok(())) => {
+                        return StartOutcome::Started {
+                            fallback: device == AttemptDevice::SystemDefault,
+                        };
+                    }
+                    Ok(Err(e)) => {
+                        let text = e.to_string();
+                        (classify_start_error(&text), FailInfo::Start(text))
+                    }
+                    Err(_)
+                        if crate::recorder::engine::late_start_verdict(engine.current_state())
+                            == crate::recorder::engine::LateStart::Keep =>
+                    {
+                        return StartOutcome::KeptSlow;
+                    }
+                    Err(_) => {
+                        tracing::error!("scheduler: scheduled start TIMED OUT after 30s");
+                        // Not recording: do not leave a start behind that
+                        // begins on its own, minutes after we reported it lost.
+                        engine.stop();
+                        (StartFailure::Other, FailInfo::Timeout)
+                    }
+                }
+            }
+            Err(e) => {
+                tracing::error!("scheduler: could not build opts: {e}");
+                (StartFailure::Other, FailInfo::Prepare(e.to_string()))
+            }
+        };
+        missing_seen |= failure == StartFailure::DeviceMissing;
+        tracing::warn!(
+            attempt,
+            of = START_ATTEMPTS,
+            ?failure,
+            "scheduler: start attempt failed"
+        );
+        match retry_decision(attempt, failure, missing_seen) {
+            RetryDecision::GiveUp | RetryDecision::GiveUpNow => {
+                return StartOutcome::Failed(info);
+            }
+            RetryDecision::Retry { device: next } => {
+                device = next;
+                sleep_beating(START_RETRY_GAP_MS).await;
+                if engine.current_state().is_active() {
+                    return StartOutcome::Preempted;
+                }
+            }
+        }
+    }
+}
+
+/// «tar opp fra standardmikrofon fordi X manglet» — the last attempt used the
+/// system default input. A problem report, so it ignores the toggles.
+fn notify_fallback_mic(app: &AppHandle, settings: &Settings) {
+    let name = settings.device_name.clone().unwrap_or_default();
+    notify_user(
+        app,
+        APP_TITLE,
+        &AlertText::ScheduledStartFallbackMic.fill(lang_of(settings), &[("name", &name)]),
+    );
+}
+
+/// A8: 60 s after a scheduled start, is the recording that «runs» really
+/// recording? Listens to the engine's own heartbeat and level events for the
+/// minute, then asks [`SoundProbe`]. A silent or stuck recording is told
+/// natively and NEVER stopped — a quiet service is still a service, and the
+/// operator is the one who can tell.
+fn spawn_sound_check(app: &AppHandle, lang: Lang) {
+    use crate::recorder::engine::{
+        LEVELS_EVENT, PROGRESS_EVENT, RecordingLevels, RecordingProgress,
+    };
+    use tauri::Listener;
+
+    let generation = app.state::<RecorderEngine>().session_generation();
+    let probe = Arc::new(Mutex::new(SoundProbe::new()));
+    let p = probe.clone();
+    let progress_id = app.listen(PROGRESS_EVENT, move |ev| {
+        if let Ok(pr) = serde_json::from_str::<RecordingProgress>(ev.payload()) {
+            lock_recover(&p).observe_bytes(pr.bytes_written);
+        }
+    });
+    let p = probe.clone();
+    let levels_id = app.listen(LEVELS_EVENT, move |ev| {
+        if let Ok(l) = serde_json::from_str::<RecordingLevels>(ev.payload()) {
+            let peak = l
+                .peak_db_right
+                .map_or(l.peak_db_left, |r| r.max(l.peak_db_left));
+            lock_recover(&p).observe_peak_db(peak);
+        }
+    });
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(StdDuration::from_millis(SILENCE_CHECK_AFTER_MS)).await;
+        app.unlisten(progress_id);
+        app.unlisten(levels_id);
+        let engine = app.state::<RecorderEngine>();
+        // The SAME session, still capturing: a stop, a replacement or a
+        // reconnect inside the minute leaves nothing to judge.
+        let still = engine.session_generation() == generation
+            && engine.current_state() == sundayrec_core::recorder::RecorderState::Recording;
+        let verdict = lock_recover(&probe).verdict(still);
+        if let Some(alert) = silence_alert(verdict) {
+            tracing::warn!(?verdict, "scheduler: the 60 s sound check failed");
+            dispatch_scheduler_failure(&app, "scheduled_recording_silent", alert.text(lang));
+        } else {
+            tracing::info!(?verdict, "scheduler: the 60 s sound check passed");
+        }
+    });
+}
+
 /// Perform a single scheduled event.
 async fn fire(app: &AppHandle, pool: &SqlitePool, settings: &Settings, ev: &ScheduledEvent) {
     match ev.kind {
@@ -660,97 +1084,89 @@ async fn fire(app: &AppHandle, pool: &SqlitePool, settings: &Settings, ev: &Sche
                 notify_skipped_busy(app, settings);
                 return;
             }
-            let (custom_name, max_minutes) =
-                start_plan(settings, ev.source, Local::now().naive_local());
-            match crate::recorder::opts::build_opts(
-                app,
-                settings,
-                custom_name.as_deref(),
-                max_minutes,
-                None,
-            ) {
-                Ok(opts) => {
-                    // SAFEGUARD: bound the start. A stuck device-open must not wedge
-                    // the supervisor (which would then miss EVERY later recording).
-                    match tokio::time::timeout(
-                        StdDuration::from_secs(30),
-                        start_with_handoff(app, &engine, pool, opts),
-                    )
-                    .await
-                    {
-                        Ok(Ok(())) => {
-                            // SCHEDULED, as opposed to the manual `start_recording`
-                            // command: whether churches actually rely on the
-                            // scheduler is the single most useful thing this
-                            // counter set can answer.
-                            crate::telemetry::counters::count(
-                                sundayrec_core::telemetry::CounterName::RecordingStartedScheduled,
-                            );
-                            claim_session(&engine, ev.source);
-                            tracing::info!("scheduler: started scheduled recording");
-                            // R3-H: «Varsel på PC når opptak starter» — the
-                            // unattended case is exactly when this is useful (a
-                            // manual start needs no notification; the operator
-                            // just pressed the button). Gated; the FAILURE arms
-                            // below are not.
-                            if should_notify(SchedulerNotice::StartedScheduled, settings) {
-                                notify_user(
-                                    app,
-                                    APP_TITLE,
-                                    &AlertText::ScheduledStarted.text(lang_of(settings)),
-                                );
-                            }
-                        }
-                        // A scheduled recording that does not start is the single
-                        // worst thing this app can do quietly: nobody is watching
-                        // the screen at 11:00, and the service is not repeatable.
-                        // All three go through `crate::notify::dispatch_failure`,
-                        // which no setting can silence.
-                        Ok(Err(e)) => {
-                            tracing::error!("scheduler: scheduled start failed: {e}");
-                            dispatch_scheduler_failure(
-                                app,
-                                "scheduled_start_failed",
-                                AlertText::ScheduledStartFailed
-                                    .fill(lang_of(settings), &[("detail", &e.to_string())]),
-                            );
-                        }
-                        Err(_)
-                            if crate::recorder::engine::late_start_verdict(
-                                engine.current_state(),
-                            ) == crate::recorder::engine::LateStart::Keep =>
-                        {
-                            // The start was slow, not broken: the sound IS being
-                            // captured. Keep it (and let the slot's stop end it).
-                            tracing::warn!(
-                                "scheduler: the start outlived 30s but the recording runs — kept"
-                            );
-                            crate::telemetry::counters::count(
-                                sundayrec_core::telemetry::CounterName::RecordingStartedScheduled,
-                            );
-                            claim_session(&engine, ev.source);
-                        }
-                        Err(_) => {
-                            tracing::error!("scheduler: scheduled start TIMED OUT after 30s");
-                            // Not recording: do not leave a start behind that
-                            // begins on its own, minutes after we reported it lost.
-                            engine.stop();
-                            dispatch_scheduler_failure(
-                                app,
-                                "scheduled_start_timeout",
-                                AlertText::ScheduledStartTimeout.text(lang_of(settings)),
-                            );
-                        }
+            // A7: up to three attempts, 20 s apart, the last one from the system
+            // default microphone when the configured device was missing. Only
+            // when ALL have failed is the failure said (below) — and a denied
+            // microphone is said at once, because retrying cannot change it.
+            match start_scheduled(app, &engine, pool, settings, ev.source).await {
+                StartOutcome::Started { fallback } => {
+                    // SCHEDULED, as opposed to the manual `start_recording`
+                    // command: whether churches actually rely on the
+                    // scheduler is the single most useful thing this
+                    // counter set can answer.
+                    crate::telemetry::counters::count(
+                        sundayrec_core::telemetry::CounterName::RecordingStartedScheduled,
+                    );
+                    claim_session(&engine, ev.source);
+                    tracing::info!("scheduler: started scheduled recording");
+                    if fallback {
+                        notify_fallback_mic(app, settings);
+                    }
+                    // R3-H: «Varsel på PC når opptak starter» — the
+                    // unattended case is exactly when this is useful (a
+                    // manual start needs no notification; the operator
+                    // just pressed the button). Gated; the FAILURE arms
+                    // below are not.
+                    if should_notify(SchedulerNotice::StartedScheduled, settings) {
+                        notify_user(
+                            app,
+                            APP_TITLE,
+                            &AlertText::ScheduledStarted.text(lang_of(settings)),
+                        );
+                    }
+                    spawn_sound_check(app, lang_of(settings));
+                }
+                StartOutcome::KeptSlow => {
+                    // The start was slow, not broken: the sound IS being
+                    // captured. Keep it (and let the slot's stop end it).
+                    tracing::warn!(
+                        "scheduler: the start outlived 30s but the recording runs — kept"
+                    );
+                    crate::telemetry::counters::count(
+                        sundayrec_core::telemetry::CounterName::RecordingStartedScheduled,
+                    );
+                    claim_session(&engine, ev.source);
+                    spawn_sound_check(app, lang_of(settings));
+                }
+                StartOutcome::Preempted => {
+                    // Somebody began a recording while we waited to retry: the
+                    // same question the top of this arm asked, answered the same way.
+                    if adopt_running_take(&engine, settings, ev.source) {
+                        tracing::info!(
+                            "scheduler: a recording began during the start retries — adopted it"
+                        );
+                    } else {
+                        tracing::warn!(
+                            "scheduler: a recording began during the start retries — skipping"
+                        );
+                        notify_skipped_busy(app, settings);
                     }
                 }
-                Err(e) => {
-                    tracing::error!("scheduler: could not build opts: {e}");
-                    dispatch_scheduler_failure(
-                        app,
-                        "scheduled_prepare_failed",
-                        AlertText::ScheduledPrepareFailed
-                            .fill(lang_of(settings), &[("detail", &e.to_string())]),
-                    );
+                // A scheduled recording that does not start is the single
+                // worst thing this app can do quietly: nobody is watching
+                // the screen at 11:00, and the service is not repeatable.
+                // All of them go through `crate::notify::dispatch_failure`,
+                // which no setting can silence.
+                StartOutcome::Failed(info) => {
+                    tracing::error!("scheduler: scheduled start FAILED after retries: {info:?}");
+                    let lang = lang_of(settings);
+                    match info {
+                        FailInfo::Start(detail) => dispatch_scheduler_failure(
+                            app,
+                            "scheduled_start_failed",
+                            AlertText::ScheduledStartFailed.fill(lang, &[("detail", &detail)]),
+                        ),
+                        FailInfo::Timeout => dispatch_scheduler_failure(
+                            app,
+                            "scheduled_start_timeout",
+                            AlertText::ScheduledStartTimeout.text(lang),
+                        ),
+                        FailInfo::Prepare(detail) => dispatch_scheduler_failure(
+                            app,
+                            "scheduled_prepare_failed",
+                            AlertText::ScheduledPrepareFailed.fill(lang, &[("detail", &detail)]),
+                        ),
+                    }
                 }
             }
         }
@@ -974,46 +1390,43 @@ pub async fn check_missed(
     // while the lid was shut needs it.
     let busy = app.state::<RecorderEngine>().current_state().is_active();
     if let Some(t) = late_start_choice(&triggers, busy) {
-        let (custom_name, max_minutes) = start_plan(&settings, t.kind, now);
-        match crate::recorder::opts::build_opts(
-            app,
-            &settings,
-            custom_name.as_deref(),
-            max_minutes,
-            None,
-        ) {
-            Ok(opts) => {
-                let engine = app.state::<RecorderEngine>();
-                let late = start_with_handoff(app, &engine, pool, opts).await;
-                if late.is_ok() {
-                    claim_session(&engine, t.kind);
-                    crate::telemetry::counters::count(
-                        sundayrec_core::telemetry::CounterName::RecordingStartedScheduled,
-                    );
+        // A6/A7: the SAME bounded, retrying start as the planned one — the old
+        // late-start awaited `start_with_handoff` with no timeout at all, so a
+        // wedged device-open here froze the whole supervisor.
+        let engine = app.state::<RecorderEngine>();
+        match start_scheduled(app, &engine, pool, &settings, t.kind).await {
+            StartOutcome::Started { fallback } => {
+                claim_session(&engine, t.kind);
+                crate::telemetry::counters::count(
+                    sundayrec_core::telemetry::CounterName::RecordingStartedScheduled,
+                );
+                if fallback {
+                    notify_fallback_mic(app, &settings);
                 }
-                if let Err(e) = late {
-                    tracing::error!("scheduler: late-start of missed recording failed: {e}");
-                    // The recovery attempt for an already-missed recording
-                    // just failed too — the operator hears it natively.
-                    dispatch_scheduler_failure(
-                        app,
-                        "scheduled_late_start_failed",
-                        AlertText::ScheduledLateStartFailed
-                            .fill(lang_of(&settings), &[("detail", &e.to_string())]),
-                    );
-                }
+                spawn_sound_check(app, lang_of(&settings));
             }
-            Err(e) => {
-                tracing::error!("scheduler: could not build opts for late-start: {e}");
-                // This trigger is in `triggered_keys`, so the missed report
-                // below will NOT claim it — without this dispatch a late
-                // start that could not even be prepared was said nowhere at
-                // all.
+            StartOutcome::KeptSlow => {
+                claim_session(&engine, t.kind);
+                crate::telemetry::counters::count(
+                    sundayrec_core::telemetry::CounterName::RecordingStartedScheduled,
+                );
+                spawn_sound_check(app, lang_of(&settings));
+            }
+            StartOutcome::Preempted => {
+                tracing::info!("scheduler: a recording began during the late-start retries");
+            }
+            StartOutcome::Failed(info) => {
+                tracing::error!("scheduler: late-start of missed recording failed: {info:?}");
+                // The recovery attempt for an already-missed recording
+                // just failed too — the operator hears it natively. This trigger
+                // is in `triggered_keys`, so the missed report below will NOT claim
+                // it: without this dispatch a late start that could not be made
+                // was said nowhere at all.
                 dispatch_scheduler_failure(
                     app,
                     "scheduled_late_start_failed",
                     AlertText::ScheduledLateStartFailed
-                        .fill(lang_of(&settings), &[("detail", &e.to_string())]),
+                        .fill(lang_of(&settings), &[("detail", &info.detail())]),
                 );
             }
         }
@@ -2604,6 +3017,125 @@ mod tests {
             fired_through = Some(first.at);
         }
         sim
+    }
+
+    // ── planlegger-tillit A4/A5: the post-sleep step ─────────────────────────
+
+    /// The post-`select!` step of one supervisor pass on the virtual clock:
+    /// the REAL [`post_sleep`] decides, and when it says «run the net» the
+    /// late-start half of `check_missed` runs through the sim engine with the
+    /// REAL `active_within` / `late_start_choice`.
+    fn sim_post_sleep(
+        sim: &mut SimEngine,
+        settings: &Settings,
+        now: NaiveDateTime,
+        wall_elapsed_ms: i64,
+        sleep_ms: u64,
+        resumed: bool,
+        timer_won: bool,
+    ) -> sundayrec_core::plan_guard::PostSleep {
+        let post = post_sleep(wall_elapsed_ms, sleep_ms, resumed, timer_won, false);
+        if post.run_net {
+            let triggers = active_within(settings.active_slots(), now, MISSED_WINDOW_MS);
+            if let Some(t) = late_start_choice(&triggers, sim.active) {
+                sim.fire_start(
+                    settings,
+                    &ScheduledEvent {
+                        at: now,
+                        kind: ScheduledEventKind::Start,
+                        source: t.kind,
+                    },
+                );
+            }
+        }
+        post
+    }
+
+    /// THE A5 race: the machine sleeps through Sunday 11:00 inside a 5-minute
+    /// supervisor sleep; on waking, the reschedule `notify` (not the timer) wins
+    /// the `select!`. The start that just passed must still be late-started —
+    /// before the fix the net lived in the timer arm only and the service was
+    /// dropped without a word.
+    #[test]
+    fn a_notify_that_wins_right_after_an_oversleep_still_late_starts_the_recording() {
+        let settings = Settings {
+            slots: vec![sunday_slot()],
+            ..Settings::default()
+        };
+        let mut sim = SimEngine::default();
+        // Slept from Sunday 10:52 (a 5-min sleep), woke at 11:20.
+        let woke = dt("2026-06-07 11:20");
+        let post = sim_post_sleep(
+            &mut sim,
+            &settings,
+            woke,
+            28 * 60_000,
+            5 * 60_000,
+            false,
+            /* timer_won */ false,
+        );
+        assert!(post.run_net);
+        assert!(
+            !post.fire,
+            "a notify win never fires the stale event itself"
+        );
+        assert_eq!(
+            sim.started,
+            vec![(woke, TriggerKind::Slot(0))],
+            "the Sunday recording was not late-started"
+        );
+        // …and an ordinary early notify (settings saved) starts nothing.
+        let mut calm = SimEngine::default();
+        let post = sim_post_sleep(
+            &mut calm,
+            &settings,
+            dt("2026-06-07 11:01"),
+            10_000,
+            300_000,
+            false,
+            false,
+        );
+        assert!(!post.run_net);
+        assert!(calm.started.is_empty());
+    }
+
+    /// A4: a short nap (so short the oversleep arithmetic misses it) that the
+    /// wake detector flagged still runs the net.
+    #[test]
+    fn a_flagged_resume_runs_the_net_even_after_a_nap_the_arithmetic_misses() {
+        let settings = Settings {
+            slots: vec![sunday_slot()],
+            ..Settings::default()
+        };
+        let mut sim = SimEngine::default();
+        // 45 s of wall time against a 20 s sleep: under the 120 s slack.
+        let at = dt("2026-06-07 11:00");
+        let p = sim_post_sleep(&mut sim, &settings, at, 45_000, 20_000, false, true);
+        assert!(!p.run_net, "without the flag the nap goes unnoticed");
+        let p = sim_post_sleep(&mut sim, &settings, at, 45_000, 20_000, true, true);
+        assert!(p.run_net);
+        assert_eq!(sim.started.len(), 1);
+    }
+
+    #[test]
+    fn the_heartbeat_reads_overdue_starts_that_next_recording_cannot() {
+        let hb = Heartbeat::new();
+        // Not started yet is not hung.
+        assert_eq!(hb.age_ms(1_000_000), None);
+        assert_eq!(hb.ms_to_awaited(dt("2026-06-07 11:00")), None);
+        hb.beat();
+        assert!(hb.age_ms(crate::util::now_ms() as u64 + 150_000).unwrap() >= 150_000);
+        // Awaiting 11:00; at 11:03 it is three minutes OVERDUE.
+        hb.set_awaiting(Some(dt("2026-06-07 11:00")));
+        assert_eq!(hb.ms_to_awaited(dt("2026-06-07 11:03")), Some(-180_000));
+        assert_eq!(hb.ms_to_awaited(dt("2026-06-07 10:50")), Some(600_000));
+        // The two feed the watchdog's verdict.
+        assert_eq!(
+            watchdog_verdict(150_000, hb.ms_to_awaited(dt("2026-06-07 11:03"))),
+            WatchdogVerdict::Hung
+        );
+        hb.set_awaiting(None);
+        assert_eq!(hb.ms_to_awaited(dt("2026-06-07 11:03")), None);
     }
 
     /// Two slots at the same minute: the order is the fixed `(at, rank)` sort,
