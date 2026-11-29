@@ -1,6 +1,6 @@
 # Plan — SundayRec etter «rent bord»
 
-_Sist gått gjennom: 2026-11-27. «Rent bord» (v0.31.0-beta.1, #464/#465) er på beta-ringen; **«én flate» (v0.32.0-beta.1)** bygger skjermene på nytt rundt den kjernen og er klar for beta-ringen. Stabil er fortsatt v0.30.1 til beta-søndagen er ren._
+_Sist gått gjennom: 2026-11-29. **v0.33.0 «planlegger-tillit»** går rett til stabil og beta (eierbeslutning 2026-11-29) og tar med «rent bord» (v0.31) og «én flate» (v0.32), som bare hadde vært på beta. Første ekte søndag på v0.33.0 er helseporten (RELEASE-CHECKLIST §6a)._
 
 Én side som svarer på «hva er SundayRec nå, hva er bevisst fjernet, og hva er ikke
 gjort?». Et punkt som ikke står her, er ikke planlagt. Kartet over alle
@@ -98,8 +98,8 @@ Ingenting av dette kan bevises i den headless gaten. Gå gjennom det på
 - [ ] Notarisering: godta Apples oppdaterte avtale, sett `NOTARIZE_MAC=true` ([NEEDS-RICHARD](archive/NEEDS-RICHARD.md) §Release blockers).
 - [ ] Windows-kodesigneringssertifikat (valgfritt; fjerner SmartScreen-advarselen).
 - [ ] Sletting av lagrede adresser og rivingen av `notify.sundaysuite.app` i `sunday-telemetry`, når flåten er på v0.23.0 eller nyere.
-- [ ] **Beta-søndag på v0.32.0-beta.1:** en ekte gudstjeneste på beta-bygget, gjennom `SMOKE-TEST.md` og helseporten i [RELEASE-CHECKLIST](RELEASE-CHECKLIST.md) §6a (dette slippet bygde om alle skjermene, og rører opptaksmodus, kamerabildet og redigeringen).
-- [ ] Er den ren: slipp **v0.32.0** til stabil og beta (RELEASE-CHECKLIST §5g), med `.msi` på Windows-utkastet.
+- [ ] **Første søndag på v0.33.0 (stabil):** en ekte gudstjeneste gjennom `SMOKE-TEST.md` og helseporten i [RELEASE-CHECKLIST](RELEASE-CHECKLIST.md) §6a. v0.33.0 gikk rett til stabil uten beta-søndag og bærer v0.31 + v0.32 med seg; les `ROLLBACK.md` på forhånd.
+- [ ] **Riggtest av planleggeren (v0.33.0):** Mac i dvale over natten med lukket vindu (opptaket starter, `pmset repeat` står etter 3+ uker); Windows i dvale med appen avsluttet (oppgaven `SundayRec\Wake-<bruker>` vekker og starter appen; aldri kjørt på ekte PC, heller ikke NSIS-avinstallasjonskroken); lydkort trukket ut ved T−30 (varsel + standardmikrofon); «Test planen» med lyd og video; én slot med video 720p og én bare lyd.
 
 ## Kjent og akseptert
 
