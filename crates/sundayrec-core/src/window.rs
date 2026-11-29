@@ -183,7 +183,7 @@ pub fn plan_quit_confirm_text(
             "Avslutte SundayRec?".into(),
             format!(
                 "Opptaket {when} starter ikke hvis SundayRec er avsluttet. \
-                 Lukk vinduet i stedet for å la appen ligge i bakgrunnen."
+                 Lukk vinduet i stedet, så blir SundayRec liggende i bakgrunnen."
             ),
             "Avslutt".into(),
             "Behold i bakgrunnen".into(),
@@ -256,7 +256,7 @@ pub fn hidden_notice(reason: HideReason, lang: Lang, spot: TraySpot) -> (String,
 /// the `{spot}` slot above needs ("from the …").
 fn spot_noun(spot: TraySpot, lang: Lang) -> &'static str {
     match (spot, lang) {
-        (TraySpot::Menubar, Lang::No) => "menylinja",
+        (TraySpot::Menubar, Lang::No) => "menylinjen",
         (TraySpot::Menubar, Lang::En) => "menu bar",
         (TraySpot::SystemTray, Lang::No) => "systemstatusfeltet",
         (TraySpot::SystemTray, Lang::En) => "system tray",
@@ -657,6 +657,21 @@ mod tests {
     }
 
     #[test]
+    fn the_quit_confirmation_says_closing_the_window_keeps_the_app_running() {
+        let (_, no, _, _) = plan_quit_confirm_text(ndt("2026-11-29 11:00"), Lang::No);
+        assert!(
+            no.contains("Lukk vinduet i stedet, så blir SundayRec liggende i bakgrunnen."),
+            "{no}"
+        );
+        assert!(
+            !no.contains("for å la appen ligge"),
+            "the old sentence said the opposite"
+        );
+        let (_, en, _, _) = plan_quit_confirm_text(ndt("2026-11-29 11:00"), Lang::En);
+        assert!(en.contains("Close the window instead to keep the app in the background."));
+    }
+
+    #[test]
     fn the_plan_armed_notice_names_day_and_time_in_both_languages() {
         let at = ndt("2026-11-29 11:00"); // a Sunday
         let (no, no_body) = plan_armed_notice(at, Lang::No, TraySpot::Menubar);
@@ -664,7 +679,7 @@ mod tests {
             no,
             "SundayRec ligger i bakgrunnen for opptaket søndag kl. 11.00"
         );
-        assert!(no_body.contains("menylinja") && !no_body.contains("{spot}"));
+        assert!(no_body.contains("menylinjen") && !no_body.contains("{spot}"));
         let (en, _) = plan_armed_notice(at, Lang::En, TraySpot::SystemTray);
         assert!(en.contains("Sunday at 11:00"), "{en}");
         // The reason-only wording is total and distinct.
@@ -710,7 +725,7 @@ mod tests {
     fn the_notice_names_the_right_place_per_platform() {
         let (_, mac) = hidden_notice(HideReason::Recording, Lang::No, TraySpot::Menubar);
         let (_, win) = hidden_notice(HideReason::Recording, Lang::No, TraySpot::SystemTray);
-        assert!(mac.contains("menylinja"), "{mac}");
+        assert!(mac.contains("menylinjen"), "{mac}");
         assert!(win.contains("systemstatusfeltet"), "{win}");
         let (_, mac_en) = hidden_notice(HideReason::Recording, Lang::En, TraySpot::Menubar);
         assert!(mac_en.contains("menu bar"), "{mac_en}");
