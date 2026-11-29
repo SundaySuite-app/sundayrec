@@ -49,7 +49,9 @@ export function cameraFixtures(
     }`),
     // The format the camera session delivers (`CameraFormat`); `null` = unknown,
     // which is what an older backend answers — no chip.
-    camera_current_format: fn(`() => (${JSON.stringify(format ?? null)})`),
+    camera_current_format: fn(
+      `() => (${JSON.stringify(format ? cameraFormatUpdate(format) : null)})`,
+    ),
     camera_preview_stop: fn(`() => {
       const cam = (window.__E2E_CAM__ ||= { starts: 0, stops: 0, log: [], channel: null, index: 0 });
       cam.stops += 1;
@@ -133,6 +135,17 @@ export async function pushColorFrame(
  * bytes into an `<img>`, so a header-only stub would measure correctly and then
  * render as a broken image. This one decodes.
  */
+/**
+ * What `camera_current_format` / `camera://format` carry: `{ seq, format }`
+ * (`format: null` = the session is gone). `seq` rises with every change.
+ */
+export function cameraFormatUpdate(
+  format: Record<string, unknown> | null,
+  seq = 1,
+): Record<string, unknown> {
+  return { seq, format };
+}
+
 /** A `CameraFormat` as the backend sends it; override what a spec cares about. */
 export function cameraFormat(
   over: Record<string, unknown> = {},
@@ -142,12 +155,12 @@ export function cameraFormat(
     height: 1080,
     fpsActual: 29.97,
     fpsTarget: 30,
-    pixelFormat: "nv12",
+    pixelFormat: "NV12",
     codec: null,
     flip: false,
     requestedQuality: "1080p30",
     mismatch: false,
-    previewFps: 4,
+    previewFps: 30,
     previewReduced: false,
     ...over,
   };

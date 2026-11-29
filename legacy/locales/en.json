@@ -97,7 +97,8 @@
       "format": {
         "mismatch": "The camera delivers {got} (selected {want})",
         "mismatchNoWant": "The camera delivers {got}, not what was selected",
-        "reduced": "Preview reduced to protect the recording"
+        "reduced": "Preview reduced to protect the recording",
+        "fpsDiffers": "The camera delivers {camera} fps, the file is written at {target}"
       }
     },
     "setup": {

@@ -36,7 +36,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { tDyn, tf } from "../../i18n";
 import { videoDevices, videoDevicesFailed } from "../../state/devices";
 import { settings } from "../../state/settings";
-import { CameraFrame, type FrameSlots } from "./CameraFrame";
+import { CameraFrame, pictureClass, type FrameSlots } from "./CameraFrame";
 import { cameraFeed } from "./camera-feed";
 import type { FeedState } from "./camera-feed-core";
 import {
@@ -82,11 +82,13 @@ export function CameraPreview({
   const s = settings.value;
   const enabled = s.videoEnabled === true;
   const savedName = (s.videoDeviceName ?? "").trim();
-  const flip = s.videoFlip === true;
+  // Under opptak er det opptakets egen vending som gjelder (frosset ved
+  // fragmentstart i planen); ellers innstillingen.
+  const format = useCameraFormat();
+  const flip = format?.codec != null ? format.flip : s.videoFlip === true;
   const devices = videoDevices.value;
   const devicesFailed = videoDevicesFailed.value;
 
-  const format = useCameraFormat();
   // Lerret når nettleseren kan dekode til bitmap; ellers `<img>`-reserven.
   const useCanvas = canDecodeToBitmap();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -129,6 +131,7 @@ export function CameraPreview({
       surface,
       raf: (cb) => requestAnimationFrame(cb),
       caf: (h) => cancelAnimationFrame(h),
+      hidden: () => document.hidden,
     });
     p.setFlip(flipRef.current);
     painter.current = p;
@@ -215,10 +218,10 @@ export function CameraPreview({
         // Lerret, tegnet av `frame-painter.ts`. `aria-hidden`: et kamerabilde
         // har ingen tekstversjon, og en påfunnet beskrivelse ville vært en
         // påstand om noe vi ikke har sett.
-        <canvas ref={canvas} aria-hidden="true" />
+        <canvas ref={canvas} class={pictureClass} aria-hidden="true" />
       ) : (
         /* Reserven: tom `alt`, samme grunn. */
-        <img src={src ?? undefined} alt="" />
+        <img class={pictureClass} src={src ?? undefined} alt="" />
       )}
     </CameraFrame>
   );

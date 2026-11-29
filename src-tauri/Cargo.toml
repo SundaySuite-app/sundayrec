@@ -205,7 +205,7 @@ sha2 = "0.11"
 tauri-plugin-updater = { version = "2", optional = true }
 fast_image_resize = "6"
 jpeg-encoder = "0.7"
-zune-jpeg = { version = "0.4", default-features = false, features = ["std"] }
+zune-jpeg = { version = "0.4", default-features = false, features = ["std", "x86", "neon"] }
 
 [target.'cfg(windows)'.dependencies]
 # Win32 Job Object APIs for the orphan-guard (`platform::guard_child_processes`):

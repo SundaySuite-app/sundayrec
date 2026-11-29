@@ -12,7 +12,8 @@ interface FakeBitmap extends PaintBitmap {
 }
 
 /** Dekoder som venter til testen sier at et bilde er ferdig. */
-function rig() {
+function rig(opts: { hidden?: () => boolean } = {}) {
+  let saved = 0;
   const bitmaps: FakeBitmap[] = [];
   const waiting: Array<{
     id: number;
@@ -41,7 +42,11 @@ function rig() {
         expect(b.closed).toBe(0);
         drawn.push({ id: b.id, flip });
       },
+      save: () => {
+        saved += 1;
+      },
     },
+    hidden: opts.hidden,
     raf: (cb) => {
       rafCb = cb;
       return 7;
@@ -83,6 +88,7 @@ function rig() {
     drawn,
     painted,
     bitmaps,
+    saved: () => saved,
     hasRaf: () => rafCb !== null,
     cancelled: () => cancelled,
   };
@@ -167,6 +173,30 @@ describe("frame-painter", () => {
     expect(r2.drawn).toEqual([]);
     r2.painter.push(r2.jpeg());
     expect(r2.waiting).toHaveLength(0);
+  });
+
+  it("det siste bildet lagres ÉN gang, når maleren slippes (ikke per bilde)", async () => {
+    const r = rig();
+    for (let i = 0; i < 3; i++) {
+      r.painter.push(r.jpeg());
+      await r.finish();
+      r.tick();
+    }
+    expect(r.drawn).toHaveLength(3);
+    expect(r.saved()).toBe(0);
+    r.painter.dispose();
+    r.painter.dispose();
+    expect(r.saved()).toBe(1);
+  });
+
+  it("skjult side: ingenting dekodes", async () => {
+    let hidden = true;
+    const r = rig({ hidden: () => hidden });
+    r.painter.push(r.jpeg());
+    expect(r.waiting).toHaveLength(0);
+    hidden = false;
+    r.painter.push(r.jpeg());
+    expect(r.waiting).toHaveLength(1);
   });
 
   it("reserven: uten createImageBitmap velges <img>", () => {

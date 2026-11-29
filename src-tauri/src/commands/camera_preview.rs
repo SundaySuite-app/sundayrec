@@ -106,10 +106,10 @@ pub async fn camera_preview_start(
 }
 
 /// What the open camera session REALLY delivers and encodes (the same value
-/// the event `camera://format` carries), or `None` when no camera session is
-/// open. Read-only.
+/// the event `camera://format` carries, with its `seq`); `format` is `None`
+/// when no camera session is open. Read-only.
 #[tauri::command]
-pub fn camera_current_format() -> Option<sundayrec_core::camera_monitor::CameraFormat> {
+pub fn camera_current_format() -> sundayrec_core::camera_monitor::CameraFormatUpdate {
     preview::current_format()
 }
 

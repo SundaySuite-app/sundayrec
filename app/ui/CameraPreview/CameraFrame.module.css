@@ -26,8 +26,7 @@
  * BILLEDUTSNITTET, og en ramme som beskjærer for å fylle seg selv ville skjult
  * nøyaktig det hun ser etter.
  */
-.frame img,
-.frame canvas {
+.picture {
   display: block;
   width: 100%;
   height: 100%;
@@ -35,8 +34,7 @@
 }
 
 /* Ingen strøm ⇒ ingen tom svart boks oppå plassholderen. */
-.frame:not([data-phase="live"]) img,
-.frame:not([data-phase="live"]) canvas {
+.frame:not([data-phase="live"]) .picture {
   display: none;
 }
 
@@ -45,7 +43,7 @@
  * ingen `position: fixed`-etterkommere som kunne fått en ny containing block.
  */
 /* Bare `<img>`-reserven: lerretet speilvendes av malerens egen kontekst. */
-.frame[data-flip="true"] img {
+.frame[data-flip="true"] img.picture {
   transform: scaleX(-1);
 }
 

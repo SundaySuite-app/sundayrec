@@ -774,14 +774,17 @@ async fn start_video_track(
             None
         }
     };
+    // A hardware encoder an earlier fragment of this run saw refused is not
+    // tried again (the plan was made before that).
+    let encoder = crate::media::video_encoder::without_refused(plan.encoder);
     if source.is_some() {
         // The camera monitor shows what is REALLY recorded: the track's spec
-        // (the camera's own mode, `videoFlip`), the encoder's codec and the
-        // slot's quality — not what was asked for.
+        // (the camera's own mode, `videoFlip`), the codec the track really
+        // uses (after the refusal filter) and the slot's quality — not what
+        // was asked for.
         crate::camera::preview::note_recording_format(
             &spec,
-            plan.encoder
-                .ffmpeg_name(sundayrec_core::capture::RECORDING_VIDEO_CODEC),
+            encoder.ffmpeg_name(sundayrec_core::capture::RECORDING_VIDEO_CODEC),
             sundayrec_core::camera_monitor::quality_tag(
                 plan.width,
                 plan.height,
@@ -806,9 +809,7 @@ async fn start_video_track(
         VideoTrackConfig {
             mkv_path,
             spec,
-            // A hardware encoder an earlier fragment of this run saw refused
-            // is not tried again (the plan was made before that).
-            encoder: crate::media::video_encoder::without_refused(plan.encoder),
+            encoder,
             sample_rate,
         },
         source,

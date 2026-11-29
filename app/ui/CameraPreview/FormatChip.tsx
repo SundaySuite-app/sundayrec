@@ -29,6 +29,7 @@ export function FormatChip({
         : tf("app.record.format.mismatchNoWant", { got: v.got }),
     );
   }
+  if (v.fps) tips.push(tf("app.record.format.fpsDiffers", v.fps));
   if (v.reduced) tips.push(t("app.record.format.reduced"));
   return (
     <span

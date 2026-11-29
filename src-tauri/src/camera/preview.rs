@@ -90,8 +90,8 @@ use std::time::{Duration, Instant};
 use fast_image_resize::images::Image;
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
 use sundayrec_core::camera_monitor::{
-    CameraFormat, MAX_FPS, MAX_WIDTH, Pressure, PreviewBrake, format_mismatch, pace_due,
-    quality_tag,
+    CameraFormat, CameraFormatUpdate, MAX_FPS, MAX_WIDTH, Pressure, PreviewBrake, format_mismatch,
+    pace_due, quality_tag,
 };
 use sundayrec_core::video_track::{RawPixelFormat, VideoTrackSpec, pack_tight};
 
@@ -361,6 +361,10 @@ struct Shared {
     external: AtomicBool,
     /// Brake level, for stats and tests.
     level: AtomicU32,
+    /// The brake's current rate (an `f64`'s bits) and whether it is below the
+    /// target: what the format says about the picture's own rate.
+    fps_bits: AtomicU64,
+    reduced: AtomicBool,
 }
 
 impl Shared {
@@ -368,11 +372,16 @@ impl Shared {
         self.period_ns.store(brake.period_ns(), Ordering::Relaxed);
         self.max_w.store(brake.width(), Ordering::Relaxed);
         self.level.store(brake.level() as u32, Ordering::Relaxed);
+        self.fps_bits
+            .store(brake.fps().to_bits(), Ordering::Relaxed);
+        self.reduced.store(brake.reduced(), Ordering::Relaxed);
     }
 }
 
 /// A running preview on one camera queue. Dropping it stops it.
 pub struct Preview {
+    /// Names this preview in the format's ownership ([`FormatState::owner`]).
+    id: u64,
     queue: Arc<FrameQueue<Frame>>,
     mailbox: Arc<Mailbox>,
     counters: Arc<Counters>,
@@ -409,8 +418,10 @@ impl Preview {
             max_w: AtomicU32::new(brake.width()),
             external: AtomicBool::new(false),
             level: AtomicU32::new(0),
+            fps_bits: AtomicU64::new(brake.fps().to_bits()),
+            reduced: AtomicBool::new(brake.reduced()),
         });
-        publish_preview_rate(brake.fps(), brake.reduced());
+        let id = PREVIEW_IDS.fetch_add(1, Ordering::Relaxed);
         {
             let (mailbox, counters, shared) = (
                 Arc::clone(&mailbox),
@@ -504,7 +515,7 @@ impl Preview {
                         let now = epoch.elapsed().as_nanos() as u64;
                         if brake.evaluate(now, pressure) {
                             shared.apply(&brake);
-                            publish_preview_rate(brake.fps(), brake.reduced());
+                            publish_preview_rate(id, brake.fps(), brake.reduced());
                         }
                         let Some(frame) = frame else { continue };
                         if lock(&sink).is_none() {
@@ -542,6 +553,7 @@ impl Preview {
                 .expect("spawn camera preview thread")
         };
         Self {
+            id,
             queue: Arc::clone(queue),
             mailbox,
             counters,
@@ -577,6 +589,15 @@ impl Preview {
             1e9 / period as f64,
             self.shared.max_w.load(Ordering::Relaxed),
             self.shared.level.load(Ordering::Relaxed),
+        )
+    }
+
+    /// The picture's own rate (one decimal) and whether the brake holds it
+    /// below the target, as the format reports them.
+    fn published_rate(&self) -> (f64, bool) {
+        (
+            round1(f64::from_bits(self.shared.fps_bits.load(Ordering::Relaxed))),
+            self.shared.reduced.load(Ordering::Relaxed),
         )
     }
 
@@ -685,24 +706,34 @@ impl Drain {
 
 // ── What the camera really delivers (`camera://format`) ─────────────────────
 
-/// Called with the new format whenever it changes (the app emits it as the
-/// Tauri event `camera://format`). Set once at startup; absent in tests.
-pub type FormatHook = Box<dyn Fn(&CameraFormat) + Send + Sync>;
+/// Called with each change of the format (the app emits it as the Tauri event
+/// `camera://format`). Set once at startup; absent in tests. Calls are made
+/// after the state lock is released, so they may arrive out of order: the
+/// update's `seq` says which is newest.
+pub type FormatHook = Box<dyn Fn(&CameraFormatUpdate) + Send + Sync>;
 
 static FORMAT_HOOK: OnceLock<FormatHook> = OnceLock::new();
+
+/// Numbers the previews (0 = none).
+static PREVIEW_IDS: AtomicU64 = AtomicU64::new(1);
 
 /// The monitor's state: the camera format (`None` = no camera session) and the
 /// preview's own rate, which the brake changes independently of the format.
 struct FormatState {
     format: Option<CameraFormat>,
-    preview_fps: f64,
-    preview_reduced: bool,
+    /// The [`Preview`] (by `id`) the format describes; 0 = none. Only that
+    /// preview may clear the format or change its rate: a camera that was
+    /// opened for a page that has gone, and is now being closed, must not wipe
+    /// the recording's format or overwrite its rate.
+    owner: u64,
+    /// Rises on every change (also a clear).
+    seq: u64,
 }
 
 static FORMAT: Mutex<FormatState> = Mutex::new(FormatState {
     format: None,
-    preview_fps: 0.0,
-    preview_reduced: false,
+    owner: 0,
+    seq: 0,
 });
 
 /// Register the emitter ([`FormatHook`]). Only the first call counts.
@@ -710,58 +741,96 @@ pub fn set_format_hook(hook: FormatHook) {
     let _ = FORMAT_HOOK.set(hook);
 }
 
-/// The format of the camera session that is open (idle or recording), or
-/// `None`. The command `camera_current_format` returns this.
-pub fn current_format() -> Option<CameraFormat> {
-    lock(&FORMAT).format.clone()
-}
-
-fn emit_format(f: Option<CameraFormat>) {
-    if let (Some(f), Some(hook)) = (f, FORMAT_HOOK.get()) {
-        hook(&f);
+/// The current update: the format of the camera session that is open (idle or
+/// recording) or `None`, with its `seq`. The command `camera_current_format`
+/// returns this.
+pub fn current_format() -> CameraFormatUpdate {
+    let st = lock(&FORMAT);
+    CameraFormatUpdate {
+        seq: st.seq,
+        format: st.format.clone(),
     }
 }
 
-/// Set the format (or clear it: `None`, the session is gone — no event, the
-/// command then answers `None`); emits when it changed.
-fn set_format(next: Option<CameraFormat>) {
-    let changed = {
+fn emit_format(u: Option<CameraFormatUpdate>) {
+    if let (Some(u), Some(hook)) = (u, FORMAT_HOOK.get()) {
+        hook(&u);
+    }
+}
+
+fn round1(x: f64) -> f64 {
+    // One decimal: no event for noise.
+    (x * 10.0).round() / 10.0
+}
+
+/// Set the format as `owner` (a [`Preview::id`], 0 = none) sees it, with that
+/// preview's own `rate`; emits when it changed.
+fn set_format(owner: u64, next: CameraFormat, rate: (f64, bool)) {
+    let update = {
         let mut st = lock(&FORMAT);
         let mut next = next;
-        if let Some(f) = next.as_mut() {
-            f.preview_fps = st.preview_fps;
-            f.preview_reduced = st.preview_reduced;
-        }
-        if st.format == next {
+        next.preview_fps = round1(rate.0);
+        next.preview_reduced = rate.1;
+        st.owner = owner;
+        if st.format.as_ref() == Some(&next) {
             None
         } else {
-            st.format = next.clone();
-            Some(next)
+            st.format = Some(next.clone());
+            st.seq += 1;
+            Some(CameraFormatUpdate {
+                seq: st.seq,
+                format: Some(next),
+            })
         }
     };
-    if let Some(f) = changed {
-        emit_format(f);
-    }
+    emit_format(update);
 }
 
-/// The brake changed the picture's rate.
-fn publish_preview_rate(fps: f64, reduced: bool) {
-    // One decimal: no event for noise.
-    let fps = (fps * 10.0).round() / 10.0;
-    let changed = {
+/// The session `owner` is gone: clear the format, but only when it is the one
+/// the format describes (a stale session closing later changes nothing).
+fn clear_format(owner: u64) {
+    let update = {
         let mut st = lock(&FORMAT);
-        st.preview_fps = fps;
-        st.preview_reduced = reduced;
+        if st.owner != owner || st.format.is_none() {
+            None
+        } else {
+            st.format = None;
+            st.owner = 0;
+            st.seq += 1;
+            Some(CameraFormatUpdate {
+                seq: st.seq,
+                format: None,
+            })
+        }
+    };
+    emit_format(update);
+}
+
+/// The brake of preview `owner` changed the picture's rate. Ignored unless
+/// that preview is the one the format describes.
+fn publish_preview_rate(owner: u64, fps: f64, reduced: bool) {
+    let fps = round1(fps);
+    let update = {
+        let mut st = lock(&FORMAT);
+        if st.owner != owner {
+            return;
+        }
+        let seq = st.seq + 1;
         match st.format.as_mut() {
             Some(f) if f.preview_fps != fps || f.preview_reduced != reduced => {
                 f.preview_fps = fps;
                 f.preview_reduced = reduced;
-                Some(f.clone())
+                let format = f.clone();
+                st.seq = seq;
+                Some(CameraFormatUpdate {
+                    seq,
+                    format: Some(format),
+                })
             }
             _ => None,
         }
     };
-    emit_format(changed);
+    emit_format(update);
 }
 
 /// The [`CameraFormat`] of a spec. `codec` is `None` until a recording encodes
@@ -792,9 +861,13 @@ pub fn format_of(
 /// The camera session is idle (the page watches): what it delivers, before any
 /// recording encodes it. The page asked for the default recording quality, so
 /// that is what a mismatch is judged against.
-fn note_idle_format(key: &SessionKey, spec: &VideoTrackSpec) {
+fn note_idle_format(key: &SessionKey, spec: &VideoTrackSpec, preview: &Preview) {
     let requested = quality_tag(key.width, key.height, key.fps_num, key.fps_den);
-    set_format(Some(format_of(spec, raw_name(spec), None, requested)));
+    set_format(
+        preview.id,
+        format_of(spec, raw_name(spec), None, requested),
+        preview.published_rate(),
+    );
 }
 
 fn raw_name(spec: &VideoTrackSpec) -> &'static str {
@@ -811,12 +884,41 @@ fn raw_name(spec: &VideoTrackSpec) -> &'static str {
 /// recording's encoder, and the quality the slot's «Videokvalitet». Called by
 /// the video track when it starts a fragment.
 pub fn note_recording_format(spec: &VideoTrackSpec, codec: &str, requested: Option<&str>) {
-    set_format(Some(format_of(
-        spec,
-        raw_name(spec),
-        Some(codec.to_string()),
-        requested,
-    )));
+    // The format belongs to the session that holds the camera now.
+    let (owner, rate) = match lock(&SESSION).as_ref() {
+        Some(Session::Recording { preview, .. } | Session::Idle { preview, .. }) => {
+            (preview.id, preview.published_rate())
+        }
+        _ => (0, (0.0, false)),
+    };
+    set_format(
+        owner,
+        format_of(spec, raw_name(spec), Some(codec.to_string()), requested),
+        rate,
+    );
+}
+
+/// The encoder a recording started with was refused at run time and the track
+/// fell back (to software): the format names the codec that is really used.
+/// Does nothing unless a recording's format is current.
+pub fn note_recording_codec(codec: &str) {
+    let update = {
+        let mut st = lock(&FORMAT);
+        let seq = st.seq + 1;
+        match st.format.as_mut() {
+            Some(f) if f.codec.is_some() && f.codec.as_deref() != Some(codec) => {
+                f.codec = Some(codec.to_string());
+                let format = f.clone();
+                st.seq = seq;
+                Some(CameraFormatUpdate {
+                    seq,
+                    format: Some(format),
+                })
+            }
+            _ => None,
+        }
+    };
+    emit_format(update);
 }
 
 /// The recorder is struggling (an audio xrun, a dropped frame): the preview
@@ -970,8 +1072,11 @@ pub fn start(
     };
     let mut guard = lock(&SESSION);
     if mine(&guard) {
-        if let Session::Idle { key, spec, .. } = &session {
-            note_idle_format(key, spec);
+        if let Session::Idle {
+            key, spec, preview, ..
+        } = &session
+        {
+            note_idle_format(key, spec, preview);
         }
         *guard = Some(session);
         CHANGED.notify_all();
@@ -1135,7 +1240,7 @@ pub fn release_after_recording(source: Box<dyn VideoSource>) {
             queue.reopen();
             // Back to the page: the recorder no longer needs the brake's eye.
             preview.set_recording(false);
-            note_idle_format(&key, &spec);
+            note_idle_format(&key, &spec, &preview);
             let drain = Drain::start(queue);
             *guard = Some(Session::Idle {
                 key,
@@ -1153,13 +1258,17 @@ pub fn release_after_recording(source: Box<dyn VideoSource>) {
         }
         Some(Session::Recording { preview, .. }) => {
             drop(guard);
+            let id = preview.id;
             preview.stop();
-            set_format(None);
+            clear_format(id);
             source.stop();
         }
         other => {
             *guard = other;
             drop(guard);
+            // A format with no preview behind it (the recording opened its own
+            // camera and lost the session) goes with the camera.
+            clear_format(0);
             source.stop();
         }
     }
@@ -1174,16 +1283,23 @@ pub fn end_recording_session(queue: &Arc<FrameQueue<Frame>>) {
     match guard.take() {
         Some(Session::Recording { preview, .. }) if preview.taps(queue) => {
             drop(guard);
+            let id = preview.id;
             preview.stop();
-            set_format(None);
+            clear_format(id);
         }
         other => *guard = other,
     }
 }
 
 fn close(s: Session) -> PreviewStats {
-    if !matches!(s, Session::Opening { .. }) {
-        set_format(None);
+    // Only the session the format describes may clear it: a camera that was
+    // opened for a page that is gone (a cancelled opening) is closed here too,
+    // while the recording that took over keeps its format.
+    match &s {
+        Session::Idle { preview, .. } | Session::Recording { preview, .. } => {
+            clear_format(preview.id);
+        }
+        Session::Opening { .. } => {}
     }
     match s {
         Session::Idle {
@@ -1541,14 +1657,14 @@ mod tests {
     }
 
     /// The events the test hook saw. The hook is process-wide and set once.
-    static EVENTS: Mutex<Vec<CameraFormat>> = Mutex::new(Vec::new());
+    static EVENTS: Mutex<Vec<CameraFormatUpdate>> = Mutex::new(Vec::new());
 
     #[test]
     fn the_format_is_set_on_open_changes_on_takeover_and_clears_on_close() {
         let _g = serial();
         set_format_hook(Box::new(|f| lock(&EVENTS).push(f.clone())));
         lock(&EVENTS).clear();
-        assert!(current_format().is_none());
+        assert!(current_format().format.is_none());
 
         // Open: the camera mode (24 fps, 640×360) against the default quality.
         let key = synthetic_key();
@@ -1566,21 +1682,32 @@ mod tests {
             Box::new(|_| true),
         )
         .expect("starts");
-        let f = current_format().expect("a format once the camera is open");
+        let f = current_format()
+            .format
+            .expect("a format once the camera is open");
         assert_eq!((f.width, f.height, f.fps_actual), (640, 360, 24.0));
         assert!(f.codec.is_none());
-        assert!(f.preview_fps > 0.0 && !f.preview_reduced);
-        assert!(lock(&EVENTS).iter().any(|e| e.width == 640), "open emitted");
+        // The brake state itself is timing-dependent (a slow debug runner may
+        // step down); only that the rate is reported is asserted.
+        assert!(f.preview_fps > 0.0);
+        assert!(
+            lock(&EVENTS)
+                .iter()
+                .any(|e| e.format.as_ref().is_some_and(|f| f.width == 640)),
+            "open emitted"
+        );
 
         // Takeover: the recording's spec, encoder and flip.
         let (source, mut spec) = take_for_recording(&key).opened.expect("takes the session");
         spec.flip = true;
         note_recording_format(&spec, "h264_videotoolbox", Some("1080p30"));
-        let f = current_format().unwrap();
+        let f = current_format().format.unwrap();
         assert_eq!(f.codec.as_deref(), Some("h264_videotoolbox"));
         assert!(f.flip && f.mismatch, "{f:?}");
         assert!(
-            lock(&EVENTS).last().is_some_and(|e| e.flip),
+            lock(&EVENTS)
+                .last()
+                .is_some_and(|e| e.format.as_ref().is_some_and(|f| f.flip)),
             "takeover emitted"
         );
 
@@ -1588,10 +1715,55 @@ mod tests {
         source.frames().close();
         release_after_recording(source);
         // The page's sink is `|_| true`, so the camera stays open.
-        let f = current_format().unwrap();
+        let f = current_format().format.unwrap();
         assert!(f.codec.is_none() && !f.flip);
         stop();
-        assert!(current_format().is_none());
+        let cleared = current_format();
+        assert!(cleared.format.is_none());
+        // The clear is announced, newest last, and `seq` only rises.
+        let events = lock(&EVENTS);
+        assert!(events.last().is_some_and(|e| e.format.is_none()));
+        assert!(events.windows(2).all(|w| w[0].seq < w[1].seq));
+        assert_eq!(events.last().map(|e| e.seq), Some(cleared.seq));
+    }
+
+    #[test]
+    fn only_the_session_the_format_describes_may_clear_it_or_change_its_rate() {
+        let _g = serial();
+        let spec = synthetic_spec();
+        let recording = format_of(&spec, "NV12", Some("libx264".into()), Some("720p30"));
+        // Preview 1000 is the recording's; 2000 is a camera opened for a page
+        // that left, and is being closed late.
+        set_format(1000, recording.clone(), (30.0, false));
+        let first = current_format();
+        clear_format(2000);
+        publish_preview_rate(2000, 10.0, true);
+        let after = current_format();
+        assert_eq!(after, first, "a stale session changed nothing");
+        assert_eq!(
+            after.format.as_ref().unwrap().codec.as_deref(),
+            Some("libx264")
+        );
+        // The owner may change the rate, and clear.
+        publish_preview_rate(1000, 15.0, true);
+        let f = current_format().format.unwrap();
+        assert!(f.preview_reduced && (f.preview_fps - 15.0).abs() < 0.01);
+        assert!(current_format().seq > first.seq);
+        // A preview that merely attaches does not touch the format's rate.
+        let queue: Arc<FrameQueue<Frame>> = Arc::new(FrameQueue::new(4));
+        Preview::attach(&queue, 60.0, None).stop();
+        assert_eq!(
+            current_format().format.unwrap().preview_fps,
+            15.0,
+            "attach leaves the rate"
+        );
+        let before_clear = current_format().seq;
+        clear_format(1000);
+        let cleared = current_format();
+        assert!(cleared.format.is_none() && cleared.seq > before_clear);
+        // Nothing to clear: no new number.
+        clear_format(1000);
+        assert_eq!(current_format().seq, cleared.seq);
     }
 
     #[test]

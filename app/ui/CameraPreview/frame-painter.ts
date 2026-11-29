@@ -32,6 +32,11 @@ export interface PaintBitmap {
 /** Der bildet havner. Den ekte er et `<canvas>` (se `canvasSurface`). */
 export interface PaintSurface<B extends PaintBitmap = PaintBitmap> {
   draw(bitmap: B, flip: boolean): void;
+  /**
+   * Husk det som står på flaten til neste lerret (kalles ÉN gang, når malerens
+   * liv slutter — ikke for hvert bilde, som ville kopiert 30 bilder i sekundet).
+   */
+  save?(): void;
 }
 
 export interface FramePainterDeps<B extends PaintBitmap = PaintBitmap> {
@@ -39,6 +44,11 @@ export interface FramePainterDeps<B extends PaintBitmap = PaintBitmap> {
   surface: PaintSurface<B>;
   raf: (cb: () => void) => number;
   caf: (handle: number) => void;
+  /**
+   * Er siden skjult (fanen i bakgrunnen, vinduet minimert)? Da dekodes ingenting:
+   * ingen ser bildet, og dekoding er CPU som opptaket kan trenge.
+   */
+  hidden?: () => boolean;
   /** Kalles etter hver tegning (første gang: bildet er synlig). */
   onPainted?: (bitmap: { width: number; height: number }) => void;
 }
@@ -110,6 +120,10 @@ export function createFramePainter<B extends PaintBitmap>(
   return {
     push(jpeg) {
       if (disposed) return;
+      if (deps.hidden?.()) {
+        pending = null;
+        return;
+      }
       pending = jpeg;
       decodeNext();
     },
@@ -117,6 +131,7 @@ export function createFramePainter<B extends PaintBitmap>(
       flip = next;
     },
     dispose() {
+      if (!disposed) deps.surface.save?.();
       disposed = true;
       pending = null;
       ready?.close();
@@ -134,12 +149,17 @@ export function createFramePainter<B extends PaintBitmap>(
  * dekodet, og det er blinket `<img>`-versjonen aldri hadde.
  */
 let lastShown: HTMLCanvasElement | null = null;
+/** Var det delte bildet speilvendt da det ble tegnet? */
+let lastFlip = false;
 
+/** Lagres bare når et lerret slippes (`save`), ikke for hvert bilde. */
 function remember(from: HTMLCanvasElement): void {
+  if (from.width === 0 || from.height === 0) return;
   lastShown ??= document.createElement("canvas");
   if (lastShown.width !== from.width) lastShown.width = from.width;
   if (lastShown.height !== from.height) lastShown.height = from.height;
   lastShown.getContext("2d")?.drawImage(from, 0, 0);
+  lastFlip = from.dataset.flip === "true";
 }
 
 export interface CanvasSurface extends PaintSurface<ImageBitmap> {
@@ -172,16 +192,19 @@ export function canvasSurface(canvas: HTMLCanvasElement): CanvasSurface {
       }
       ctx.drawImage(bitmap, 0, 0);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      remember(canvas);
       mark(flip);
+    },
+    save() {
+      if (canvas.dataset.painted === "true") remember(canvas);
     },
     restore() {
       if (!lastShown || lastShown.width === 0) return false;
       canvas.width = lastShown.width;
       canvas.height = lastShown.height;
       canvas.getContext("2d")?.drawImage(lastShown, 0, 0);
-      // Allerede vendt som da det ble vist; neste bilde bruker gjeldende vending.
-      mark(canvas.dataset.flip === "true");
+      // Allerede vendt som da det ble vist: merk med DEN vendingen, ikke
+      // lerretets egen (et nytt lerret har ingen). Neste bilde bruker gjeldende.
+      mark(lastFlip);
       return true;
     },
   };

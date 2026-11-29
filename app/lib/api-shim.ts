@@ -52,7 +52,7 @@ import type { EditorMediaInfo } from "../../legacy/bindings/EditorMediaInfo";
 import type { ChosenPlace } from "../../legacy/bindings/ChosenPlace";
 import type { OpenedRecording } from "../../legacy/bindings/OpenedRecording";
 import type { DroppedRecording } from "../../legacy/bindings/DroppedRecording";
-import type { CameraFormat } from "../../legacy/bindings/CameraFormat";
+import type { CameraFormatUpdate } from "../../legacy/bindings/CameraFormat";
 import {
   toEditorExportRequest,
   type MasterPreviewParams,
@@ -1271,14 +1271,16 @@ const api: Record<string, unknown> = {
   cameraPreviewStop: async (): Promise<void> => {
     await quietAction("camera_preview_stop");
   },
-  // The format the camera session delivers right now (`CameraFormat`), or null.
+  // The format the camera session delivers right now (`CameraFormatUpdate`:
+  // `{ seq, format }`), or null.
   // Quiet on purpose — NOT `call()`: a backend without the command (or no
   // session yet) is "format unknown", which the picture handles by showing no
   // chip; a toast about it would be noise.
-  cameraCurrentFormat: async (): Promise<CameraFormat | null> => {
+  cameraCurrentFormat: async (): Promise<CameraFormatUpdate | null> => {
     try {
       return (
-        (await invoke<CameraFormat | null>("camera_current_format")) ?? null
+        (await invoke<CameraFormatUpdate | null>("camera_current_format")) ??
+        null
       );
     } catch {
       return null;
@@ -1632,16 +1634,20 @@ const api: Record<string, unknown> = {
     let unlisten: UnlistenFn | undefined;
     let cancelled = false;
     const adapt = EVENT_ADAPTERS[channel];
-    listen(evt, (e) => fn(adapt ? adapt(e.payload) : e.payload))
+    const ready = listen(evt, (e) => fn(adapt ? adapt(e.payload) : e.payload))
       .then((u) => {
         if (cancelled) u();
         else unlisten = u;
       })
       .catch((err) => warnListenFailedOnce(channel, err));
-    return () => {
+    const unsubscribe = () => {
       cancelled = true;
       unlisten?.();
     };
+    // Registration is asynchronous: a caller that must not miss anything
+    // between «subscribed» and «asked» awaits this (never rejects).
+    unsubscribe.ready = ready;
+    return unsubscribe;
   },
 };
 

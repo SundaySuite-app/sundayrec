@@ -5,11 +5,16 @@ import no from "@legacy/locales/no.json";
 
 import {
   aspectLabel,
+  chipFps,
   formatAspect,
   formatChipText,
   formatChipView,
   fpsLabel,
+  fpsNote,
+  nextFormatState,
+  NO_FORMAT,
   parseCameraFormat,
+  parseCameraFormatUpdate,
   requestedResolution,
   type CameraFormat,
 } from "./camera-format-core";
@@ -58,6 +63,31 @@ describe("fpsLabel", () => {
   });
 });
 
+describe("chip-fps: filens rate, kameraets i tooltipen", () => {
+  it("opptak og hvile: filens rate (målet) står på chipen", () => {
+    const camera24 = { ...base, fpsActual: 24, fpsTarget: 30 };
+    expect(chipFps(camera24)).toBe("30");
+    expect(chipFps({ ...camera24, codec: "libx264" })).toBe("30");
+    expect(formatChipText({ ...camera24, codec: "libx264" })).toContain(
+      "30 fps",
+    );
+  });
+  it("faller til kameraets rate bare når målet er ukjent", () => {
+    expect(chipFps({ ...base, fpsTarget: 0, fpsActual: 25 })).toBe("25");
+  });
+  it("tooltip-notat bare når raten avviker", () => {
+    expect(fpsNote(base)).toBeNull(); // 29,97 mot 30
+    expect(fpsNote({ ...base, fpsActual: 24, fpsTarget: 30 })).toEqual({
+      camera: "24",
+      target: "30",
+    });
+    expect(fpsNote({ ...base, fpsActual: 0 })).toBeNull();
+    expect(
+      formatChipView({ ...base, fpsActual: 24, fpsTarget: 30 }).fps,
+    ).toEqual({ camera: "24", target: "30" });
+  });
+});
+
 describe("formatChipText", () => {
   it("W×H · forhold · fps", () => {
     expect(formatChipText(base)).toBe("1920×1080 · 16:9 · 30 fps");
@@ -101,6 +131,8 @@ describe("formatChipView / tooltip", () => {
       expect(f.mismatchNoWant).toContain("{got}");
       expect(f.mismatchNoWant).not.toContain("{want}");
       expect(f.reduced.length).toBeGreaterThan(10);
+      expect(f.fpsDiffers).toContain("{camera}");
+      expect(f.fpsDiffers).toContain("{target}");
     }
     expect(no.app.record.format.mismatch).toBe(
       "Kameraet gir {got} (valgt {want})",
@@ -120,6 +152,32 @@ describe("parseCameraFormat", () => {
   it("formatets sideforhold går til CSS", () => {
     expect(formatAspect(base)).toBe("1920 / 1080");
     expect(formatAspect(null)).toBeNull();
+  });
+});
+
+describe("seq: bare det nyeste vinner", () => {
+  const upd = (seq: number, format: CameraFormat | null) => ({ seq, format });
+  it("parseCameraFormatUpdate: format null er «ryddet», søppel ignoreres", () => {
+    expect(parseCameraFormatUpdate(upd(3, null))).toEqual(upd(3, null));
+    expect(parseCameraFormatUpdate(upd(4, base))).toEqual(upd(4, base));
+    expect(parseCameraFormatUpdate(null)).toBeNull();
+    expect(parseCameraFormatUpdate(base)).toBeNull(); // uten seq
+    expect(parseCameraFormatUpdate({ seq: 1, format: "x" })).toBeNull();
+  });
+  it("et eldre svar overskriver aldri noe nyere", () => {
+    let st = nextFormatState(NO_FORMAT, upd(5, { ...base, codec: "libx264" }));
+    expect(st.format?.codec).toBe("libx264");
+    // Det forsinkede idle-formatet (seq 4) lander etter opptaksformatet.
+    st = nextFormatState(st, upd(4, base));
+    expect(st.seq).toBe(5);
+    expect(st.format?.codec).toBe("libx264");
+    // En rydding med høyere seq vinner; et eldre format etter den gjør ikke.
+    st = nextFormatState(st, upd(6, null));
+    expect(st.format).toBeNull();
+    st = nextFormatState(st, upd(5, base));
+    expect(st.format).toBeNull();
+    // Samme seq = samme melding: uendret.
+    expect(nextFormatState(st, upd(6, base))).toBe(st);
   });
 });
 

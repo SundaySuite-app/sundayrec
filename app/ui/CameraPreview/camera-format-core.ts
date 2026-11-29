@@ -5,9 +5,13 @@
  * ## Kontrakten med bakenden
  *
  * Tauri-hendelsen `camera://format` og kommandoen `camera_current_format`
- * (→ `CameraFormat | null`) bærer samme form.
+ * bærer samme form: `CameraFormatUpdate` = `{ seq, format }`. `format: null`
+ * betyr «ingen kameraøkt» (siden rydder chipen og sideforholdet). `seq` stiger
+ * med hver endring i bakenden; hendelser og kommandosvar kan lande i hvilken
+ * som helst rekkefølge, så siden beholder bare det som har høyere `seq` enn
+ * det den allerede har sett ([`nextFormatState`]).
  *
- * Typen er generert av ts-rs (`legacy/bindings/CameraFormat.ts`).
+ * Typene er generert av ts-rs (`legacy/bindings/CameraFormat.ts`).
  *
  * ## Hvorfor chipen bare vises når formatet er kjent
  *
@@ -16,9 +20,43 @@
  * Uten `CameraFormat` står bildet uten chip.
  */
 
-import type { CameraFormat } from "@legacy/bindings/CameraFormat";
+import type {
+  CameraFormat,
+  CameraFormatUpdate,
+} from "@legacy/bindings/CameraFormat";
 
-export type { CameraFormat };
+export type { CameraFormat, CameraFormatUpdate };
+
+/** Det siden har sett: høyeste `seq` og formatet som hørte til. */
+export interface FormatState {
+  seq: number;
+  format: CameraFormat | null;
+}
+
+export const NO_FORMAT: FormatState = { seq: 0, format: null };
+
+/** Ren, tåler søppel: ugyldig form ⇒ `null` (ignoreres, rører ikke tilstanden). */
+export function parseCameraFormatUpdate(
+  raw: unknown,
+): { seq: number; format: CameraFormat | null } | null {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw as Record<string, unknown>;
+  if (typeof o.seq !== "number" || !Number.isFinite(o.seq)) return null;
+  // `format: null` er signalet «ryddet»; en ugyldig form er søppel.
+  if (o.format === null) return { seq: o.seq, format: null };
+  const format = parseCameraFormat(o.format);
+  return format ? { seq: o.seq, format } : null;
+}
+
+/**
+ * Neste tilstand etter en hendelse/et svar: bare et høyere `seq` vinner. Et
+ * forsinket, eldre svar (idle-format etter at opptaket tok over, eller etter en
+ * rydding) kan aldri overskrive noe nyere.
+ */
+export function nextFormatState(cur: FormatState, raw: unknown): FormatState {
+  const u = parseCameraFormatUpdate(raw);
+  return u && u.seq > cur.seq ? u : cur;
+}
 
 /** Ren, tåler søppel fra bakenden: ugyldig form ⇒ `null` (ingen chip). */
 export function parseCameraFormat(raw: unknown): CameraFormat | null {
@@ -79,16 +117,40 @@ export function aspectLabel(width: number, height: number): string {
   return rw > 100 || rh > 100 ? `${w}:${h}` : `${rw}:${rh}`;
 }
 
-/** 29,97 ⇒ «30», 59,94 ⇒ «60»; faller til målet når målingen mangler. */
-export function fpsLabel(fpsActual: number, fpsTarget: number): string | null {
-  const fps = fpsActual > 0 ? fpsActual : fpsTarget;
-  return fps > 0 ? String(Math.round(fps)) : null;
+/** 29,97 ⇒ «30», 59,94 ⇒ «60»; faller til `fallback` når `fps` mangler. */
+export function fpsLabel(fps: number, fallback: number): string | null {
+  const v = fps > 0 ? fps : fallback;
+  return v > 0 ? String(Math.round(v)) : null;
+}
+
+/**
+ * Bildefrekvensen chipen sier: den FILEN skrives med (`fpsTarget`, konstant
+ * utrate), både under opptak og i hvile — chipen hopper da ikke når opptaket
+ * starter, og den er alltid det brukeren faktisk får. Hva kameraet selv gir
+ * (`fpsActual`) står i tooltipen når det avviker ([`fpsNote`]); bare når
+ * målet er ukjent (0) står kameraets egen rate på chipen.
+ */
+export function chipFps(f: CameraFormat): string | null {
+  return fpsLabel(f.fpsTarget, f.fpsActual);
+}
+
+/** Kameraets rate avviker fra filens: de to tallene til tooltipen, ellers `null`. */
+export function fpsNote(
+  f: CameraFormat,
+): { camera: string; target: string } | null {
+  if (!(f.fpsActual > 0 && f.fpsTarget > 0)) return null;
+  // 29,97 mot 30 er samme rate; 24 mot 30 er det ikke.
+  if (Math.abs(f.fpsActual - f.fpsTarget) < 0.5) return null;
+  return {
+    camera: String(Math.round(f.fpsActual * 10) / 10),
+    target: String(Math.round(f.fpsTarget * 10) / 10),
+  };
 }
 
 /** «1920×1080 · 16:9 · 30 fps». */
 export function formatChipText(f: CameraFormat): string {
   const parts = [`${f.width}×${f.height}`, aspectLabel(f.width, f.height)];
-  const fps = fpsLabel(f.fpsActual, f.fpsTarget);
+  const fps = chipFps(f);
   if (fps) parts.push(`${fps} fps`);
   return parts.join(" · ");
 }
@@ -107,6 +169,8 @@ export interface FormatChipView {
   got: string;
   want: string | null;
   reduced: boolean;
+  /** Kameraets rate ≠ filens rate (tooltip), ellers `null`. */
+  fps: { camera: string; target: string } | null;
 }
 
 export function formatChipView(f: CameraFormat): FormatChipView {
@@ -116,6 +180,7 @@ export function formatChipView(f: CameraFormat): FormatChipView {
     got: `${f.width}×${f.height}`,
     want: requestedResolution(f.requestedQuality),
     reduced: f.previewReduced,
+    fps: fpsNote(f),
   };
 }
 

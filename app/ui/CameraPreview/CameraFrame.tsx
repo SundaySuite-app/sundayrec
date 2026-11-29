@@ -39,6 +39,9 @@ export interface FrameSlots {
   r?: ComponentChildren;
 }
 
+/** Klassen på selve kamerabildet (`<canvas>` / `<img>`): CSS-en treffer bare den, ikke innhold i spor. */
+export const pictureClass = styles.picture;
+
 export interface CameraFrameProps {
   /** Grovtilstanden. Havner på `data-phase` og styrer om barnet vises. */
   phase: CameraPhase;

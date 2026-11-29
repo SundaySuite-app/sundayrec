@@ -291,6 +291,20 @@ pub struct CameraFormat {
     pub preview_reduced: bool,
 }
 
+/// Det event og kommando bærer: formatet (`None` = ingen kameraøkt, siden
+/// ryddes) med et stigende løpenummer. Event og kommandosvar kan komme i
+/// vilkårlig rekkefølge; siden beholder den høyeste `seq` den har sett.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "CameraFormat.ts")]
+#[serde(rename_all = "camelCase")]
+pub struct CameraFormatUpdate {
+    /// Stiger med én for hver endring (også når formatet ryddes).
+    #[ts(type = "number")]
+    pub seq: u64,
+    /// Formatet nå, eller `None` når kameraøkta er borte.
+    pub format: Option<CameraFormat>,
+}
+
 /// «Videokvalitet»-taggen som svarer til `w`×`h` på `fps_num/fps_den`, om noen.
 pub fn quality_tag(w: u32, h: u32, fps_num: u32, fps_den: u32) -> Option<&'static str> {
     let fps = (f64::from(fps_num) / f64::from(fps_den.max(1))).round() as u32;
@@ -600,5 +614,12 @@ mod tests {
             assert!(v.get(k).is_some(), "missing {k}");
         }
         assert!(v["codec"].is_null());
+        let u = CameraFormatUpdate {
+            seq: 7,
+            format: None,
+        };
+        let v = serde_json::to_value(&u).unwrap();
+        assert_eq!(v["seq"], 7);
+        assert!(v["format"].is_null());
     }
 }

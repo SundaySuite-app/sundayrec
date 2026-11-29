@@ -49,3 +49,18 @@ previewFps: number,
  * Forhåndsvisningen er bremset ned fra målet.
  */
 previewReduced: boolean, };
+
+/**
+ * Det event og kommando bærer: formatet (`None` = ingen kameraøkt, siden
+ * ryddes) med et stigende løpenummer. Event og kommandosvar kan komme i
+ * vilkårlig rekkefølge; siden beholder den høyeste `seq` den har sett.
+ */
+export type CameraFormatUpdate = { 
+/**
+ * Stiger med én for hver endring (også når formatet ryddes).
+ */
+seq: number, 
+/**
+ * Formatet nå, eller `None` når kameraøkta er borte.
+ */
+format: CameraFormat | null, };

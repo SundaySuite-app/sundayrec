@@ -516,6 +516,11 @@ impl TrackWriter {
                     );
                     *lock_recover(&self.counters.encoder_fallback) = Some(self.encoder);
                     self.encoder = VideoEncoder::Software;
+                    // The monitor names the codec the file really gets.
+                    crate::camera::preview::note_recording_codec(
+                        VideoEncoder::Software
+                            .ffmpeg_name(sundayrec_core::capture::RECORDING_VIDEO_CODEC),
+                    );
                     let retry = make(spec, self.encoder);
                     let bytes: &[u8] = match (&self.last, &self.black) {
                         (Some(b), _) | (None, Some(b)) => b,

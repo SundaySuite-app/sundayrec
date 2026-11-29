@@ -13,6 +13,7 @@ import { emit, emitEvent, spyEvents } from "./events";
 import {
   cameraCalls,
   cameraFormat,
+  cameraFormatUpdate,
   cameraFixtures,
   pushColorFrame,
   tileColor,
@@ -1402,6 +1403,59 @@ test.describe("kamera-preview på Opptak", () => {
     });
     expect(g.ar).toBeCloseTo(16 / 9, 1);
     expect(g.inside).toBe(true);
+  });
+
+  test("formatchipen følger camera://format: nyeste seq vinner, avvik gir gull", async ({
+    page,
+  }) => {
+    // Playing the backend: `camera-format` is the channel api-shim maps to the
+    // Tauri event `camera://format` (see events.ts).
+    await spyEvents(page);
+    await boot(page, {
+      fixtures: {
+        ...CAMERA_FIXTURES,
+        ...cameraFixtures(undefined, cameraFormat()),
+      },
+      settings: WITH_CAMERA,
+      goto: "record",
+    });
+    await pushColorFrame(page, "#00aa00", [640, 360]);
+    await expect(page.getByTestId("record-camera-preview")).toHaveAttribute(
+      "data-phase",
+      "live",
+    );
+    const chip = page.getByTestId("camera-format-chip");
+    await expect(chip).toHaveText("1920×1080 · 16:9 · 30 fps");
+    await expect(chip).not.toHaveAttribute("data-mismatch", "true");
+
+    // The camera only gives 720p at 24 fps: gold chip, the file stays at 30.
+    await emit(
+      page,
+      "camera-format",
+      cameraFormatUpdate(
+        cameraFormat({
+          width: 1280,
+          height: 720,
+          fpsActual: 24,
+          mismatch: true,
+        }),
+        5,
+      ),
+    );
+    await expect(chip).toHaveText("1280×720 · 16:9 · 30 fps");
+    await expect(chip).toHaveAttribute("data-mismatch", "true");
+    await expect(chip).toHaveAttribute(
+      "title",
+      /Kameraet gir 24 bilder\/s, filen skrives med 30/,
+    );
+
+    // A late, older event (seq 3) must not bring the old format back.
+    await emit(page, "camera-format", cameraFormatUpdate(cameraFormat(), 3));
+    await expect(chip).toHaveText("1280×720 · 16:9 · 30 fps");
+
+    // The session ends: a newer clear removes the chip.
+    await emit(page, "camera-format", cameraFormatUpdate(null, 6));
+    await expect(chip).toHaveCount(0);
   });
 
   test("nektet tilgang og «svarte ikke» er TO svar, ikke ett", async ({
