@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   buildExportRequest,
   exportLevelSummary,
+  type LevelExportRequest,
   jinglesSupportedForFile,
   toEditorExportRequest,
   EXPORT_PHASES,
@@ -9,7 +10,6 @@ import {
   EXPORT_PHASE_MEASURING,
   type ExportRequestInput,
 } from "./export-params";
-import type { EditorExportRequest } from "@legacy/bindings/EditorExportRequest";
 
 const base: ExportRequestInput = {
   kind: "audio",
@@ -172,13 +172,15 @@ describe("toEditorExportRequest — the seam to EditorExportRequest", () => {
       useIntro: false,
       useOutro: false,
       gainDb: null,
+      autoLevel: false,
+      trimDb: 0,
       title: "Søndag",
       speaker: null,
       description: null,
       album: null,
       date: null,
       videoCodec: null,
-    } satisfies EditorExportRequest);
+    } satisfies LevelExportRequest);
   });
 
   it("maps a full video buildExportRequest() — bitrate/bitDepth null, format+videoCodec from the video fields", () => {
@@ -203,13 +205,15 @@ describe("toEditorExportRequest — the seam to EditorExportRequest", () => {
       useIntro: false,
       useOutro: false,
       gainDb: null,
+      autoLevel: false,
+      trimDb: 0,
       title: "Søndag",
       speaker: null,
       description: null,
       album: null,
       date: null,
       videoCodec: "h265",
-    } satisfies EditorExportRequest);
+    } satisfies LevelExportRequest);
   });
 
   it("carries the folder token to the wire, and never a path someone slipped in", () => {
@@ -329,30 +333,71 @@ describe("jinglesSupportedForFile", () => {
   });
 });
 
-describe("exportLevelSummary", () => {
-  it("says the podcast recipe owns the level whenever it is on", () => {
-    // The backend SKIPS the normalize `volume=` filter under the recipe (its level step sets
-    // the delivery level), so the modal must not promise a gain the export never applies —
-    // even when one was computed.
-    expect(exportLevelSummary(true, 4.2)).toEqual({ kind: "masterOwnsLevel" });
-    expect(exportLevelSummary(true, 0)).toEqual({ kind: "masterOwnsLevel" });
+describe("Auto-nivå on the wire", () => {
+  it("sends autoLevel, trimDb and gainDb from the choice", () => {
+    const params = buildExportRequest({
+      ...base,
+      autoLevel: true,
+      trimDb: -1.5,
+      gainDb: 4,
+    });
+    expect(params.autoLevel).toBe(true);
+    expect(params.trimDb).toBe(-1.5);
+    expect(params.gainDb).toBe(4);
+    const wire = toEditorExportRequest("audio", params);
+    expect(wire).toMatchObject({ autoLevel: true, trimDb: -1.5, gainDb: 4 });
   });
 
-  it("reports the normalize gain when it is off", () => {
-    expect(exportLevelSummary(false, 4.2)).toEqual({
-      kind: "normalized",
-      gainDb: 4.2,
+  it("an explicit autoLevel: false is sent, never dropped", () => {
+    const params = buildExportRequest({ ...base, autoLevel: false });
+    expect("autoLevel" in params).toBe(true);
+    expect(params.autoLevel).toBe(false);
+    expect(toEditorExportRequest("video", params).autoLevel).toBe(false);
+  });
+
+  it("leaves the fields out when the caller does not know the choice", () => {
+    const wire = toEditorExportRequest("audio", buildExportRequest(base));
+    expect(wire.autoLevel).toBe(false);
+    expect(wire.trimDb).toBe(0);
+  });
+});
+
+describe("exportLevelSummary", () => {
+  it("Auto-nivå on: planned gain plus trim, or no number before the measurement", () => {
+    expect(exportLevelSummary(true, 0, 0, 9.5)).toEqual({
+      kind: "auto",
+      gainDb: 9.5,
     });
-    expect(exportLevelSummary(false, -1.5)).toEqual({
-      kind: "normalized",
+    expect(exportLevelSummary(true, -1.5, 0, 9.5)).toEqual({
+      kind: "auto",
+      gainDb: 8,
+    });
+    expect(exportLevelSummary(true, 2, 0, null)).toEqual({
+      kind: "auto",
+      gainDb: null,
+    });
+    expect(exportLevelSummary(true, 2, 0, Number.NaN)).toEqual({
+      kind: "auto",
+      gainDb: null,
+    });
+  });
+
+  it("Auto-nivå off: the raw gain, never the trim", () => {
+    expect(exportLevelSummary(false, 3, 4.5, 9.5)).toEqual({
+      kind: "manual",
+      gainDb: 4.5,
+    });
+    expect(exportLevelSummary(false, 0, -1.5, null)).toEqual({
+      kind: "manual",
       gainDb: -1.5,
     });
   });
 
-  it("hides the row when there is nothing to say", () => {
-    expect(exportLevelSummary(false, 0)).toEqual({ kind: "hidden" });
-    // A NaN gain (a failed peak probe) is "nothing to say", not "+NaN dB".
-    expect(exportLevelSummary(false, Number.NaN)).toEqual({ kind: "hidden" });
+  it("hides the line when there is nothing to say", () => {
+    expect(exportLevelSummary(false, 0, 0, 9.5)).toEqual({ kind: "hidden" });
+    expect(exportLevelSummary(false, 0, Number.NaN, null)).toEqual({
+      kind: "hidden",
+    });
   });
 });
 

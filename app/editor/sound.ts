@@ -1,9 +1,11 @@
 /**
- * Steg 2 — LYD. Tilstanden, analysen og lyttingen.
+ * LYD i editoren. Tilstanden, analysen og kjeden i avspillingsmotoren.
  *
- * Det som sendes med eksporten (én bryter, «Podkastklar lyd») bor i `sound-recipe.ts` og er
- * ren. Her er alt som har en bivirkning: et signal per ting treet viser, ÉN
- * memoisert kanalanalyse per fil, og lyttingen på avspillingsmotoren.
+ * Det som sendes med eksporten («Podkastklar lyd» og nivåvalget Auto-nivå) bor i
+ * `sound-recipe.ts` og `level-core.ts` og er rent. Her er alt som har en bivirkning: et signal
+ * per ting treet viser, ÉN memoisert kanalanalyse per fil, nivåmålingen, og kjeden på
+ * avspillingsmotoren. Selve «spill» eies av `playback.ts`: det finnes ÉN transport, og den
+ * spiller «Etter» (standard) eller «Før».
  *
  * ## «Før» og «Etter» er en bryter, ikke en gjengivelse (B5b)
  *
@@ -42,17 +44,27 @@
 
 import { computed, effect, signal } from "@preact/signals";
 import type { MasterPreviewParams } from "@lib/pages/editor/export-params";
+import type { LevelPlan } from "@lib/level-plan";
 
 import type { EditorTaleSaid } from "@legacy/bindings/EditorTaleSaid";
 import { isRecording } from "../state/recording";
 import type { EditorListenEvent } from "@legacy/bindings/EditorListenEvent";
 import { resetChannelCheck } from "./channel-check";
 import { cuts, E } from "./model";
-import { keepWindow } from "./editor-core";
+import {
+  DEFAULT_LEVEL,
+  effectiveGainDb,
+  GAIN_MAX_DB,
+  GAIN_MIN_DB,
+  levelExportFields,
+  needsChain,
+  snapDb,
+  TRIM_MAX_DB,
+  TRIM_MIN_DB,
+} from "./level-core";
 import {
   DEFAULT_PODCAST_AUDIO,
   LISTEN_SPAN_SEC,
-  listenStartSec,
   soundExportFields,
 } from "./sound-recipe";
 
@@ -61,14 +73,99 @@ import {
 /** «Podkastklar lyd». Av betyr at fila eksporteres slik den ble tatt opp. */
 export const podcastAudio = signal(DEFAULT_PODCAST_AUDIO);
 
-/** Har brukeren VÆRT på steget? Haken i stegstripa venter på det: «På» er
- *  standarden, og en hake fra første sekund ville påstått at noen bestemte
- *  seg. */
-export const soundVisited = signal(false);
-
 /** Bryteren «Podkastklar lyd». */
 export function setPodcastAudio(on: boolean): void {
   podcastAudio.value = on;
+}
+
+// ── Nivået: Auto-nivå ───────────────────────────────────────────────────────
+
+/** «Auto-nivå»: løft (eller senk) programmet til målet, som Premiere. På som standard. */
+export const autoLevel = signal(DEFAULT_LEVEL.autoLevel);
+/** Finjusteringen rundt målet når Auto-nivå er på (±6 dB). */
+export const trimDb = signal(DEFAULT_LEVEL.trimDb);
+/** Rå gevinst når Auto-nivå er av (−12…+24 dB). */
+export const gainDb = signal(DEFAULT_LEVEL.gainDb);
+/** Målingen fra `editor_level_plan`, eller `null` før svaret er inne (og når bakenden ikke kan). */
+export const levelPlan = signal<LevelPlan | null>(null);
+/** Målingen pågår: knappen sier «Måler lydnivå …». */
+export const levelMeasuring = signal(false);
+
+/** Gevinsten «Etter» har akkurat nå — det avspillingen, bølgeformen og eksporten leser. */
+export const effectiveGain = computed(() =>
+  effectiveGainDb(
+    {
+      autoLevel: autoLevel.value,
+      trimDb: trimDb.value,
+      gainDb: gainDb.value,
+    },
+    levelPlan.value?.plannedGainDb ?? null,
+  ),
+);
+
+/** Trengs det en kjede? Et boolsk signal, så en glider som dras ikke vekker målingen. */
+const chainWanted = computed(() =>
+  needsChain(
+    podcastAudio.value,
+    {
+      autoLevel: autoLevel.value,
+      trimDb: trimDb.value,
+      gainDb: gainDb.value,
+    },
+    effectiveGain.value,
+  ),
+);
+
+export function setAutoLevel(on: boolean): void {
+  autoLevel.value = on;
+}
+
+/** Finjusteringen (Auto på). Klemmes og rundes til halve dB. */
+export function setTrimDb(db: number): void {
+  trimDb.value = snapDb(db, TRIM_MIN_DB, TRIM_MAX_DB);
+}
+
+/** Rå gevinst (Auto av). Klemmes og rundes til halve dB. */
+export function setGainDb(db: number): void {
+  gainDb.value = snapDb(db, GAIN_MIN_DB, GAIN_MAX_DB);
+}
+
+/** Nivåvalget slik det sendes med en eksport eller en lytting. */
+export function levelChoice() {
+  return levelExportFields({
+    autoLevel: autoLevel.peek(),
+    trimDb: trimDb.peek(),
+    gainDb: gainDb.peek(),
+  });
+}
+
+let planFor = "";
+let planRun: Promise<void> | null = null;
+
+/**
+ * Mål nivået ÉN gang per fil og «Podkastklar lyd»-valg. Kjeden foran målingen avgjør hva
+ * programmet blir, så et bytte av bryteren måler på nytt. En feilet eller manglende måling er
+ * ikke en feil å vise: Auto-nivå står der likevel, bare uten tall.
+ */
+export function ensureLevelPlan(): Promise<void> {
+  const token = E.sourceToken;
+  if (!token) return Promise.resolve();
+  const podcast = podcastAudio.peek();
+  const key = `${token}|${podcast}`;
+  if (planFor === key && planRun) return planRun;
+  planFor = key;
+  levelMeasuring.value = true;
+  const run = (async () => {
+    const plan: LevelPlan | null = await Promise.resolve(
+      window.api.editorLevelPlan(token, podcast),
+    ).catch(() => null);
+    // Et nyere valg eller en annen fil tok over: svaret gjelder ikke lenger det som står på skjermen.
+    if (planFor !== key) return;
+    levelPlan.value = plan;
+    levelMeasuring.value = false;
+  })();
+  planRun = run;
+  return run;
 }
 
 // ── «Tale»-analysen ─────────────────────────────────────────────────────────
@@ -116,7 +213,6 @@ export function ensureSoundAnalysis(): Promise<void> {
 export type ListenSide = "before" | "after";
 
 export const listenSide = signal<ListenSide>("after");
-export const listenPlaying = signal(false);
 export const listenError = signal(false);
 /** Backenden stoppet lyttingen fordi et opptak startet (M4R #8). Ikke en feil: opptaket går
  *  foran, og neste «spill» åpner en ny økt. */
@@ -129,18 +225,8 @@ export const listenPreparing = computed(
   () => listenStale.value && listenSide.value === "after",
 );
 
-/** Hvor lyttingen begynner (kildesekunder): midt i det som beholdes. Linja «0:21:08 — midt i utdraget». */
-export const listenStart = signal(0);
-/** Spillehodet slik motoren melder det (kildesekunder), eller `null` før første melding. */
-export const listenAt = signal<number | null>(null);
 /** Hull i lyden motoren har telt (ringen gikk tom mens det spilte). Til diagnose. */
 const listenUnderruns = signal(0);
-
-/** Regn ut hvor lyttingen begynner, ut fra vinduet slik det står NÅ. */
-export function refreshListenStart(): void {
-  const window = keepWindow({ cuts: E.cuts, duration: E.duration });
-  listenStart.value = listenStartSec(window, E.duration);
-}
 
 /** Økta, når den er åpen: hvilken fil den hører til, og avmeldingen fra motorens hendelser. */
 let session: { token: string; unlisten: () => void } | null = null;
@@ -149,12 +235,8 @@ let openSeq = 0;
 let closing: Promise<void> | null = null;
 /** Halen av åpningene som er sendt til Rust: en ny åpning venter på den forrige (se `ensureSession`). */
 let openTail: Promise<unknown> = Promise.resolve();
-/** Hvilket «spill»-forsøk som gjelder: `stopListen` og et nyere forsøk gjør et eldre foreldet. */
-let toggleGen = 0;
 /** Høyeste generasjon sett: en posisjon fra en eldre er forsinket og ignoreres. */
 let maxGen = 0;
-/** Programmet er spilt ut: neste «spill» begynner på nytt. */
-let atEnd = false;
 /** Nøkkelen til kjeden som ligger i motoren, og telling av forespørsler om en ny. */
 let installedKey: string | null = null;
 let chainSeq = 0;
@@ -187,15 +269,12 @@ export function stopListen(): void {
   session = null;
   opening = null;
   openSeq++;
-  toggleGen++;
-  atEnd = false;
   installedKey = null;
   maxGen = 0;
   chainSeq++;
   chainInflight = null;
-  listenPlaying.value = false;
   listenStale.value = false;
-  listenAt.value = null;
+  lastSentGain = null;
   // Feilen hørte til steget man forlot; den skal ikke stå igjen når man kommer tilbake.
   listenError.value = false;
   if (!had) return;
@@ -212,23 +291,18 @@ function onListenEvent(raw: unknown): void {
     case "position":
       if (e.gen < maxGen) return;
       maxGen = e.gen;
-      listenAt.value = e.sourceSecs;
       break;
     case "ended":
-      listenPlaying.value = false;
-      atEnd = true;
       break;
     case "underrun":
       listenUnderruns.value = e.total;
       break;
     case "error":
       listenError.value = true;
-      listenPlaying.value = false;
       break;
     case "stopped":
       // Rust har allerede lukket økta og sluppet lydkortet; her slippes bare det som var igjen.
       listenStopped.value = true;
-      listenPlaying.value = false;
       break;
     default:
       return;
@@ -241,6 +315,9 @@ function onListenEvent(raw: unknown): void {
 function bareRequest(start: number): MasterPreviewParams {
   return {
     podcastAudio: false,
+    autoLevel: false,
+    trimDb: 0,
+    gainDb: 0,
     cutRegions: E.cuts.map((c) => ({ start: c.start, end: c.end })),
     fullLengthSec: E.duration,
     startSec: start,
@@ -249,13 +326,12 @@ function bareRequest(start: number): MasterPreviewParams {
 }
 
 /** Åpne økta hvis den ikke er åpen. Venter ikke på noe annet enn at lydkortet er åpnet.
- *  `startSec`: hvor den står (kildesekunder) når den åpnes; lyd-steget starter midt i det som beholdes,
- *  Klipp-steget der spillehodet står. */
+ *  `startSec`: hvor den står (kildesekunder) når den åpnes: der spillehodet står. */
 export function openEngine(startSec?: number): Promise<boolean> {
   return ensureSession(startSec);
 }
 
-async function ensureSession(startSec = listenStart.peek()): Promise<boolean> {
+async function ensureSession(startSec = E.playStartSec): Promise<boolean> {
   const token = E.sourceToken;
   if (!token) return false;
   if (session && session.token === token) return true;
@@ -286,9 +362,7 @@ async function ensureSession(startSec = listenStart.peek()): Promise<boolean> {
     if (!res) return false;
     if (!res.ok) return false;
     maxGen = 0;
-    atEnd = false;
     installedKey = null;
-    listenAt.value = startSec;
     session = {
       token,
       unlisten: window.api.on("editor-listen", onListenEvent) ?? (() => {}),
@@ -316,7 +390,7 @@ function chainKey(request: MasterPreviewParams): string {
 async function installChain(): Promise<ChainResult> {
   await ensureSoundAnalysis();
   const token = E.sourceToken;
-  const request = listenRequest(listenStart.peek());
+  const request = listenRequest(E.playStartSec);
   if (!session || !token || !request) return "failed";
   const key = chainKey(request);
   // Samme forespørsel er allerede på vei: vent på den i stedet for å bestille den en gang til.
@@ -330,6 +404,9 @@ async function installChain(): Promise<ChainResult> {
   // etter, så også et valg motoren allerede har bestilles på nytt (nyere forespørsel vinner).
   const my = ++chainSeq;
   listenStale.value = true;
+  // Kjeden bygges med gevinsten slik den står NÅ; flyttes glideren før den er inne, går det
+  // en live melding etterpå.
+  const gainAtRequest = effectiveGain.peek();
   const promise = (async (): Promise<ChainResult> => {
     const ok = await window.api.editorListenChain(token, request);
     if (my !== chainSeq) return "superseded";
@@ -340,6 +417,8 @@ async function installChain(): Promise<ChainResult> {
     installedKey = key;
     listenStale.value = false;
     await applySide();
+    lastSentGain = gainAtRequest;
+    sendLiveGain();
     return "ok";
   })();
   chainInflight = { key, promise };
@@ -352,7 +431,7 @@ async function installChain(): Promise<ChainResult> {
 /** Velg siden i motoren: «Etter» bare når kjeden for valget er inne. */
 async function applySide(): Promise<void> {
   if (!session) return;
-  const request = listenRequest(listenStart.peek());
+  const request = listenRequest(E.playStartSec);
   const ready = request !== null && installedKey === chainKey(request);
   await window.api.editorListenTransport({
     kind: "side",
@@ -374,73 +453,70 @@ export function setListenSide(side: ListenSide): void {
 }
 
 /**
- * Spill, eller pause.
- *
- * Økta åpnes av det første «spill». «Etter» venter på at kjeden er inne (målingen av
- * programmet, første gang); «Før» venter ikke. Etter en pause fortsetter det der det stod,
- * og etter at programmet er spilt ut begynner det på nytt der lyttingen begynner.
+ * Gjør kjeden klar i økta som akkurat ble åpnet av «spill» (`playback.ts`). «Etter» venter på at
+ * kjeden er inne (målingen av programmet, første gang); «Før» venter ikke, og kjeden settes inn
+ * i bakgrunnen så et bytte senere er hørt med en gang. `false` = kjeden lot seg ikke sette inn
+ * (feilen er meldt) eller økta er borte; da skal det ikke spilles.
  */
-export async function toggleListen(): Promise<void> {
-  if (listenPlaying.value) {
-    listenPlaying.value = false;
-    await window.api.editorListenTransport({ kind: "pause" });
-    return;
+export async function armChain(): Promise<boolean> {
+  if (!session) return false;
+  // Ingenting å høre «Etter» på: «Etter» er lik «Før». Lå det en kjede i økta fra før, tas den ut.
+  if (listenRequest(E.playStartSec) === null) {
+    if (installedKey !== null) {
+      installedKey = null;
+      await applySide();
+    }
+    return true;
   }
-  listenError.value = false;
-  listenStopped.value = false;
-  // Et nyere trykk (dobbeltklikk mens «Etter» måles) eller `stopListen` gjør dette forsøket
-  // foreldet: det avbrytes uten å spille og uten å melde feil, som `playGen` gjør for forhåndslyttingen.
-  const gen = ++toggleGen;
-  if (!(await ensureSession())) {
-    if (gen === toggleGen) listenError.value = true;
-    return;
-  }
-  if (gen !== toggleGen) return;
-  // Kjeden settes inn for begge sider: «Før» spiller med en gang og «Etter» er klar når man trykker.
   const chain = installChain();
-  if (listenSide.peek() === "after") {
-    let result = await chain;
-    while (result === "superseded" && chainInflight) {
-      result = await chainInflight.promise;
-    }
-    // Steget ble forlatt mens kjeden ventet, eller et nyere trykk tok over: ikke en feil.
-    if (!session || gen !== toggleGen) return;
-    if (result !== "ok") {
-      listenError.value = true;
-      return;
-    }
+  if (listenSide.peek() !== "after") return true;
+  let result = await chain;
+  while (result === "superseded" && chainInflight) {
+    result = await chainInflight.promise;
   }
-  if (!session || gen !== toggleGen) return;
-  if (atEnd) {
-    atEnd = false;
-    maxGen = 0;
-    await window.api.editorListenTransport({
-      kind: "seekSource",
-      secs: listenStart.peek(),
-    });
-    if (gen !== toggleGen) return;
+  if (!session) return false;
+  if (result !== "ok") {
+    listenError.value = true;
+    return false;
   }
-  await window.api.editorListenTransport({ kind: "play" });
-  if (gen !== toggleGen) return;
-  listenPlaying.value = true;
+  return true;
 }
 
 /**
- * Forespørselen kjeden bygges av: lydfeltene fra `soundExportFields` — den ENE
- * funksjonen eksporten også leser lyd-steget gjennom — og kuttene og lengden
- * eksporten sender, slik at bakenden kan måle programmet. `null` når valget ikke
- * gir noe å høre («Ingen»).
+ * Forespørselen kjeden bygges av: lydfeltene fra `soundExportFields` og nivåfeltene fra
+ * `levelExportFields` — de ENE funksjonene eksporten også leser lyden gjennom — og kuttene og
+ * lengden eksporten sender, slik at bakenden kan måle programmet. `null` når valget ikke gir
+ * noe å høre (ingen behandling og ingen nivåendring).
  */
 export function listenRequest(start: number): MasterPreviewParams | null {
   const fields = soundExportFields(podcastAudio.value);
-  if (!fields.podcastAudio) return null;
+  if (!chainWanted.value) return null;
+  const level = levelExportFields({
+    autoLevel: autoLevel.value,
+    trimDb: trimDb.value,
+    gainDb: gainDb.value,
+  });
   return {
-    podcastAudio: true,
+    podcastAudio: fields.podcastAudio === true,
+    ...level,
     cutRegions: E.cuts.map((c) => ({ start: c.start, end: c.end })),
     fullLengthSec: E.duration,
     startSec: start,
     durationSec: LISTEN_SPAN_SEC,
   };
+}
+
+// ── Glideren: gevinsten mens det spiller ────────────────────────────────────
+
+let lastSentGain: number | null = null;
+
+/** Send gevinsten «Etter» har nå til motoren — uten å bygge kjeden på nytt. */
+function sendLiveGain(): void {
+  if (!session) return;
+  const db = effectiveGain.peek();
+  if (lastSentGain === db) return;
+  lastSentGain = db;
+  void window.api.editorPlaybackSetGain(db);
 }
 
 // ── Lyttingen gjøres klar i bakgrunnen ──────────────────────────────────────
@@ -456,7 +532,15 @@ const pendingPlans = new Map<string, Promise<boolean>>();
 let prepareTimer = 0;
 
 function programKey(request: MasterPreviewParams): string {
-  const { startSec: _start, durationSec: _span, ...program } = request;
+  // Finjusteringen og den rå gevinsten er ikke en del av programmet: de går som en live
+  // melding (`sendLiveGain`), så en glider som dras aldri bestiller en ny måling.
+  const {
+    startSec: _start,
+    durationSec: _span,
+    trimDb: _trim,
+    gainDb: _gain,
+    ...program
+  } = request;
   return `${E.sourceToken}|${JSON.stringify(program)}`;
 }
 
@@ -467,10 +551,14 @@ async function prepareNow(): Promise<void> {
   if (isRecording.peek()) return;
   const token = E.sourceToken;
   if (!token) return;
-  const request = listenRequest(listenStart.peek());
+  const request = listenRequest(E.playStartSec);
   if (!request) {
-    // «Ingen»: det er ingenting å høre «Etter» på. Kortet er borte, og lyttingen med det.
-    if (session) stopListen();
+    // Ingen behandling og ingen nivåendring: «Etter» er lik «Før». En kjede som lå i økta
+    // fra før tas ut av lyden, men økta (og avspillingen) står.
+    if (session) {
+      installedKey = null;
+      void applySide();
+    }
     return;
   }
   const pk = programKey(request);
@@ -523,9 +611,24 @@ function cancelListenPrepare(): void {
  */
 export function watchListenPrepare(): () => void {
   let first = true;
+  const disposeLevel = effect(() => {
+    // Nivået måles på nytt når kjeden foran det endres; glideren er en live melding.
+    void podcastAudio.value;
+    void ensureLevelPlan();
+  });
+  const disposeGain = effect(() => {
+    void effectiveGain.value;
+    sendLiveGain();
+  });
   const dispose = effect(() => {
     // Det som avgjør forespørselen. `cuts` er speilet av `E.cuts`; resten er signaler.
-    void [podcastAudio.value, cuts.value, isRecording.value];
+    void [
+      podcastAudio.value,
+      autoLevel.value,
+      chainWanted.value,
+      cuts.value,
+      isRecording.value,
+    ];
     // Spiller økta den gamle kjeden, er den nye ikke inne før målingen er ferdig.
     if (session) listenStale.value = true;
     scheduleListenPrepare(first ? 0 : PREPARE_DEBOUNCE_MS);
@@ -533,6 +636,8 @@ export function watchListenPrepare(): () => void {
   });
   return () => {
     dispose();
+    disposeLevel();
+    disposeGain();
     cancelListenPrepare();
   };
 }
@@ -542,13 +647,18 @@ export function resetSound(): void {
   stopListen();
   resetChannelCheck();
   podcastAudio.value = DEFAULT_PODCAST_AUDIO;
-  soundVisited.value = false;
+  autoLevel.value = DEFAULT_LEVEL.autoLevel;
+  trimDb.value = DEFAULT_LEVEL.trimDb;
+  gainDb.value = DEFAULT_LEVEL.gainDb;
+  levelPlan.value = null;
+  levelMeasuring.value = false;
+  planFor = "";
+  planRun = null;
   taleSaid.value = null;
   analyzingSound.value = false;
   listenSide.value = "after";
   listenError.value = false;
   listenStopped.value = false;
-  listenStart.value = 0;
   listenUnderruns.value = 0;
   cancelListenPrepare();
   readyPlans.clear();

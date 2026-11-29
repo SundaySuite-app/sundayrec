@@ -370,6 +370,14 @@ declare global {
       ) => Promise<boolean>;
       /** Play, pause, jump (source seconds), choose Før/Etter or set new cuts. Never rejects. */
       editorListenTransport: (action: EditorListenAction) => Promise<void>;
+      /** Auto-nivå: the planned gain for the programme (LUFS target), or null when
+       *  the backend cannot say (missing command, failure). Never rejects. */
+      editorLevelPlan: (
+        sourceToken: string,
+        podcastAudio: boolean,
+      ) => Promise<import("./level-plan").LevelPlan | null>;
+      /** Live gain in dB for «Etter» while playing. Never rejects. */
+      editorPlaybackSetGain: (db: number) => Promise<void>;
       /** Stop the listening and release the sound card. Never rejects. */
       editorListenClose: () => Promise<void>;
       /** The one level stage's plan for this recording (see `editor_level_plan`):

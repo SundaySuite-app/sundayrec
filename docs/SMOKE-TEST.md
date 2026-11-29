@@ -149,7 +149,7 @@ Expect both green before spending time on a rig.
 - VERIFIED-BY: e2e/editor.spec.ts::wheel over the keep window pans, zooms and never scrolls the page
 - VERIFIED-BY: app/editor/wheel-gesture.test.ts::akselås: den andre aksen ignoreres resten av gesten
 - VERIFIED-BY: app/editor/viewport.test.ts::følgingen pauser når brukeren panorerer under avspilling
-- VERIFIED-BY: e2e/editor.spec.ts::lyd-steget sier i tre ord hva «Tale» gjorde — og «rent» når ingenting
+- VERIFIED-BY: e2e/editor.spec.ts::verktøyraden sier i tre ord hva «Tale» gjorde — og «rent» når ingenting
 - VERIFIED-BY: e2e/editor.spec.ts::eksportsteget er ærlig om hvor filen havner
 - VERIFIED-BY: src-tauri/src/editor/mod.rs::a_cut_only_video_export_copies_the_picture_and_keeps_every_cut_in_sync_or_skips
 - VERIFIED-BY: src-tauri/src/editor/mod.rs::a_source_that_starts_late_is_copied_in_sync_too_or_skips

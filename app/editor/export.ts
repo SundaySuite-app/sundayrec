@@ -63,7 +63,7 @@ import { DEFAULT_EXPORT_FORMAT } from "./export-core";
 import { jingleFlags, jinglePatch, type JingleSlot } from "./jingles-core";
 import { clearDirty, E, mediaInfo } from "./model";
 import { clearDraft } from "./cuts";
-import { podcastAudio } from "./sound";
+import { levelChoice, podcastAudio } from "./sound";
 import { soundExportFields } from "./sound-recipe";
 
 // ── Valgene ─────────────────────────────────────────────────────────────────
@@ -438,7 +438,10 @@ export async function runExport(
   exportPhase.value = null;
 
   const video = isVideoExport();
-  const sound = soundExportFields(podcastAudio.value);
+  const sound = {
+    ...soundExportFields(podcastAudio.value),
+    ...levelChoice(),
+  };
 
   // Innholdet slik det står NÅ, trimmet i endene. Datoen følger med uansett
   // om noe er skrevet: `date`-taggen er sann for enhver eksport av et opptak

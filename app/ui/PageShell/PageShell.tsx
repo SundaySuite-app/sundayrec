@@ -110,9 +110,19 @@ export interface PageShellProps {
    * sløret skal være utenfor både fokus og klikk.
    */
   inert?: boolean;
+  /**
+   * Redigeringen er åpen: ingen lesebredde og smalere sidegater, så bølgeformen tar
+   * vinduets bredde. Settes som `data-editor` på `<main>`.
+   */
+  editor?: boolean;
 }
 
-export function PageShell({ children, heading, inert }: PageShellProps) {
+export function PageShell({
+  children,
+  heading,
+  inert,
+  editor,
+}: PageShellProps) {
   const current = route.value;
   const recording = isRecording.value;
   const s = settings.value;
@@ -210,6 +220,7 @@ export function PageShell({ children, heading, inert }: PageShellProps) {
         ref={mainRef}
         data-testid="main"
         data-page={current.page}
+        data-editor={editor ? "true" : undefined}
         data-tab={current.tab}
         data-panel={current.panel}
         data-anchor={current.anchor}

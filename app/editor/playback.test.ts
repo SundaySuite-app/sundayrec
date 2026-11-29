@@ -29,7 +29,7 @@ import {
   teardownPlayback,
   togglePlay,
 } from "./playback";
-import { resetSound } from "./sound";
+import { autoLevel, podcastAudio, resetSound } from "./sound";
 import { fakeListen, type FakeListen } from "./test-support/fake-listen-api";
 
 const TOKEN = "44444444-4444-4444-8444-444444444444";
@@ -64,6 +64,9 @@ beforeEach(() => {
     api: { ...engine.api },
   };
   resetSound();
+  // Ingen kjede: disse testene gjelder transporten, ikke «Etter» (se sound-engine.test.ts).
+  podcastAudio.value = false;
+  autoLevel.value = false;
   E.sourceToken = TOKEN;
   E.filePath = "/Opptak/2026-08-23.flac";
   E.duration = 3600;

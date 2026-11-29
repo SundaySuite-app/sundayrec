@@ -41,4 +41,4 @@ En `console.error` derfra er riktig oppførsel, ikke gjeld.
 
 ---
 
-Scener fotografert: 137. Ekte funn: 4. Støy-treff: 4.
+Scener fotografert: 135. Ekte funn: 4. Støy-treff: 4.

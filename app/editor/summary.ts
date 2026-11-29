@@ -12,10 +12,14 @@
  * det, og da er det brukeren som oppdager forskjellen.
  */
 
-import { t, tf } from "../i18n";
+import { exportLevelSummary } from "@lib/pages/editor/export-params";
+import { DOT } from "@lib/ui/dot";
+
+import { locale, t, tf } from "../i18n";
 import { exactSpan, keptSeconds } from "./editor-core";
 import { cuts, duration } from "./model";
-import { podcastAudio } from "./sound";
+import { formatDb } from "./level-core";
+import { autoLevel, gainDb, levelPlan, podcastAudio, trimDb } from "./sound";
 import { spanLabel } from "./span";
 
 /** «Resultat: X (av Y)» — hva som blir igjen etter kuttene. */
@@ -27,9 +31,31 @@ export function resultLine(): string {
   });
 }
 
-/** Hva eksporten gjør med lyden: «Podkastklar lyd», eller «Uten lydbehandling». */
+/** Nivået eksporten gir: «Auto-nivå +9,5 dB», «Nivå +3 dB», eller ingenting. Samme tall som kontrollen i editoren. */
+export function levelLabel(): string {
+  const sep = locale.value === "en" ? "." : ",";
+  const summary = exportLevelSummary(
+    autoLevel.value,
+    trimDb.value,
+    gainDb.value,
+    levelPlan.value?.plannedGainDb ?? null,
+  );
+  switch (summary.kind) {
+    case "auto":
+      return summary.gainDb === null
+        ? t("app.editor.autoLevel")
+        : `${t("app.editor.autoLevel")} ${formatDb(summary.gainDb, sep)}`;
+    case "manual":
+      return `${t("app.editor.levelManual")} ${formatDb(summary.gainDb, sep)}`;
+    default:
+      return "";
+  }
+}
+
+/** Hva eksporten gjør med lyden: «Podkastklar lyd» og nivået, eller «Uten lydbehandling». */
 export function profileLabel(): string {
-  return podcastAudio.value
+  const base = podcastAudio.value
     ? t("app.editor.podcastAudio")
     : t("app.editor.podcastOff");
+  return [base, levelLabel()].filter(Boolean).join(DOT);
 }

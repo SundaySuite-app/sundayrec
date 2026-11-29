@@ -12,9 +12,9 @@
  * hoppløkke og ingen mellomfil: kuttene er en del av programmet motoren spiller.
  *
  * Økta er den samme som Lyd-steget bruker (`sound.ts`, `openEngine`): én motor, ett lydkort.
- * Den åpnes av første «spill» (eller første hopp mens den er åpen) og lukkes når steget
- * forlates eller fila byttes. Klipp-steget ber ikke om noen kjede: det lytter til opptaket
- * slik det er, med kuttene.
+ * Den åpnes av første «spill» (eller første hopp mens den er åpen) og lukkes når editoren
+ * forlates eller fila byttes. Transporten spiller ferdig lyd: kjeden («Podkastklar lyd» og
+ * Auto-nivå) settes inn av `armChain`, og «Etter» er standard — «Før» er ett trykk unna.
  *
  * ## Forhåndslytting er den eneste modusen
  *
@@ -58,7 +58,15 @@ import {
   playing,
   type PlaybackSource,
 } from "./model";
-import { engineIsOpen, openEngine, stopListen, subscribeEngine } from "./sound";
+import {
+  armChain,
+  engineIsOpen,
+  listenError,
+  listenStopped,
+  openEngine,
+  stopListen,
+  subscribeEngine,
+} from "./sound";
 import { followPlayhead, resumeFollow } from "./viewport";
 import { scheduleDraw } from "./waveform";
 
@@ -192,6 +200,8 @@ export function startPlay(): void {
   const gen = ++playGen;
   if (!E.sourceToken) return;
   maxGenSeen = 0;
+  listenError.value = false;
+  listenStopped.value = false;
 
   let from = snapOutOfCut(clampToFile(E.playStartSec));
   // Spilt ut: begynn på nytt, som et medieelement gjør.
@@ -222,6 +232,14 @@ export function startPlay(): void {
     flushCuts();
     if (wasOpen && Math.abs(engineAt - from) > 0.02) sendSeek(from);
     else engineAt = from;
+    // «Etter» (standard) venter på kjeden: nivået man hører er nivået eksporten gir. «Før»
+    // venter ikke. Feilet kjeden, spilles det ikke — beskjeden står under transporten.
+    const armed = await armChain();
+    if (gen !== playGen || !E.isPlaying) return;
+    if (!armed) {
+      stopPlay();
+      return;
+    }
     await window.api.editorListenTransport({ kind: "play" });
   })();
 }

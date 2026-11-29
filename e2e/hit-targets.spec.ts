@@ -392,7 +392,7 @@ test.describe("treffflater", () => {
     await nobodyStolen(page);
   });
 
-  test("editoren: bryterne i lyd-steget", async ({ page }) => {
+  test("editoren: bryterne i verktøyraden", async ({ page }) => {
     await boot(page, {
       fixtures: editorFixtures(),
       settings: SETTLED_SETTINGS,
@@ -409,7 +409,6 @@ test.describe("treffflater", () => {
       "data-state",
       "ready",
     );
-    await page.getByTestId("editor-steps-row-sound").click();
     await expect(page.getByTestId("editor-podcast-toggle")).toBeVisible();
 
     const toggles = await measure(page, 'button[role="switch"]');
@@ -420,9 +419,10 @@ test.describe("treffflater", () => {
       );
       expect(t.boxH, `editor/${t.id}: boksen står stille`).toBe(22);
     }
-    // F1-UX1/W2: én — «Lukk» øverst (mikserens «Åpne miksepanelet» er borte siden F3).
+    // F1-UX1/W2: to — «Opptak» øverst og «Angre alle klipp» i verktøyraden (Klipp og Lyd er
+    // én flate, så begge står på samme skjerm).
     const ghosts = await measure(page, 'button[data-variant="ghost"]');
-    expect(ghosts.length).toBe(1);
+    expect(ghosts.length).toBe(2);
     for (const g of ghosts) {
       expect(g.hitH, `editor/${g.id}: treffhøyde`).toBeGreaterThanOrEqual(
         GHOST_FLOOR - PROBE_STEP,

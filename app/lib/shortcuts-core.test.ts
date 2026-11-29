@@ -25,7 +25,6 @@ const START_READY: ShortcutInput = {
   shift: false,
   alt: false,
   targetIsSlider: false,
-  editorStep: "cut",
   canUndo: false,
   canRedo: false,
 };
@@ -45,7 +44,6 @@ const SEARCH_READY: ShortcutInput = {
   shift: false,
   alt: false,
   targetIsSlider: false,
-  editorStep: "cut",
   canUndo: false,
   canRedo: false,
 };
@@ -211,12 +209,6 @@ describe("decideShortcut — Redigering (spill/pause, hopp, angre)", () => {
     expect(decideShortcut(EDITOR)).toBe("togglePlay");
   });
 
-  it("mellomrom spiller også i Lyd-steget (Før/Etter)", () => {
-    expect(decideShortcut({ ...EDITOR, editorStep: "sound" })).toBe(
-      "togglePlay",
-    );
-  });
-
   it("mellomrom på en fokusert knapp SPILLER — klikker ikke knappen", () => {
     // Etter et klikk på «Angre» står fokus der. Et redigeringsprogram spiller.
     expect(decideShortcut({ ...EDITOR, targetIsInteractive: true })).toBe(
@@ -274,7 +266,6 @@ describe("decideShortcut — Redigering (spill/pause, hopp, angre)", () => {
       "på et preken-håndtak (håndtaket eier piltastene)",
       { targetIsSlider: true },
     ],
-    ["i Lyd-steget (ingen tidslinje)", { editorStep: "sound" }],
     ["i et tekstfelt", { targetIsEditable: true }],
     ["med Cmd (linjestart/-slutt i OS-et)", { meta: true }],
     ["med Alt", { alt: true }],
