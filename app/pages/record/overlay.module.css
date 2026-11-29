@@ -173,9 +173,6 @@
 }
 
 .clockChip {
-  position: absolute;
-  left: 18px;
-  top: var(--sp-4);
   display: inline-flex;
   align-items: center;
   gap: var(--sp-3);
@@ -185,14 +182,6 @@
   background: var(--scrim-chip-strong);
   font-size: 18px;
   font-variant-numeric: tabular-nums;
-}
-
-.panelMeter {
-  position: absolute;
-  right: 22px;
-  top: 70px;
-  bottom: 40px;
-  display: flex;
 }
 
 .bottom {

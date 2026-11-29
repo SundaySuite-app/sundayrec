@@ -27,7 +27,10 @@ import { fn } from "./harness";
  * refuse, with the sentence the backend uses: `denied` is the OS saying no,
  * `failed` is a camera that would not open.
  */
-export function cameraFixtures(mode?: "denied" | "failed"): Fixtures {
+export function cameraFixtures(
+  mode?: "denied" | "failed",
+  format?: Record<string, unknown> | null,
+): Fixtures {
   const refuse =
     mode === "denied"
       ? `throw { code: "recording", message: "camera_open_failed: camera access is not allowed (Denied)" };`
@@ -44,6 +47,11 @@ export function cameraFixtures(mode?: "denied" | "failed"): Fixtures {
       ${refuse}
       return null;
     }`),
+    // The format the camera session delivers (`CameraFormat`); `null` = unknown,
+    // which is what an older backend answers — no chip.
+    camera_current_format: fn(
+      `() => (${JSON.stringify(format ? cameraFormatUpdate(format) : null)})`,
+    ),
     camera_preview_stop: fn(`() => {
       const cam = (window.__E2E_CAM__ ||= { starts: 0, stops: 0, log: [], channel: null, index: 0 });
       cam.stops += 1;
@@ -127,6 +135,37 @@ export async function pushColorFrame(
  * bytes into an `<img>`, so a header-only stub would measure correctly and then
  * render as a broken image. This one decodes.
  */
+/**
+ * What `camera_current_format` / `camera://format` carry: `{ seq, format }`
+ * (`format: null` = the session is gone). `seq` rises with every change.
+ */
+export function cameraFormatUpdate(
+  format: Record<string, unknown> | null,
+  seq = 1,
+): Record<string, unknown> {
+  return { seq, format };
+}
+
+/** A `CameraFormat` as the backend sends it; override what a spec cares about. */
+export function cameraFormat(
+  over: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    width: 1920,
+    height: 1080,
+    fpsActual: 29.97,
+    fpsTarget: 30,
+    pixelFormat: "NV12",
+    codec: null,
+    flip: false,
+    requestedQuality: "1080p30",
+    mismatch: false,
+    previewFps: 30,
+    previewReduced: false,
+    ...over,
+  };
+}
+
 export const FRAME_16_9 =
   "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx8lJCIf" +
   "IiEmKzcvJik0KSEiMEExNDk7Pj4+JS5ESUM8SDc9Pjv/2wBDAQoLCw4NDhwQEBw7KCIoOzs7Ozs7" +
@@ -167,8 +206,12 @@ export async function trackTiles(page: Page): Promise<void> {
         const el = document.querySelector<HTMLElement>(`[data-testid="${t}"]`);
         let state = "absent";
         if (el) {
+          // Lerret (`data-painted` etter første tegning) eller `<img>`-reserven.
+          const cv = el.querySelector("canvas");
           const img = el.querySelector("img");
-          const shown = !!img?.getAttribute("src") && img.naturalWidth > 0;
+          const shown = cv
+            ? cv.dataset.painted === "true"
+            : !!img?.getAttribute("src") && img.naturalWidth > 0;
           state = `${el.dataset.phase}${shown ? "+img" : "-img"}`;
         }
         const list = seen[t];
@@ -180,7 +223,7 @@ export async function trackTiles(page: Page): Promise<void> {
         subtree: true,
         childList: true,
         attributes: true,
-        attributeFilter: ["data-phase", "src"],
+        attributeFilter: ["data-phase", "src", "data-painted"],
       });
       // A decoded image changes nothing in the DOM: listen for the load too.
       document.addEventListener("load", sample, true);
@@ -208,11 +251,18 @@ export async function tileColor(
   page: Page,
   tile: Tile,
 ): Promise<[number, number, number]> {
-  return page.evaluate((id: string) => {
-    const img = document.querySelector<HTMLImageElement>(
-      `[data-testid="${id}"] img`,
+  return page.evaluate(async (id: string) => {
+    const img = document.querySelector<HTMLImageElement | HTMLCanvasElement>(
+      `[data-testid="${id}"] canvas, [data-testid="${id}"] img`,
     );
     if (!img) throw new Error(`no picture in ${id}`);
+    // Lerretet males asynkront (dekoding + animasjonsramme): vent på tegningen,
+    // ellers leses en tom flate.
+    if (img instanceof HTMLCanvasElement) {
+      for (let n = 0; n < 100 && img.dataset.painted !== "true"; n++) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    }
     const c = document.createElement("canvas");
     c.width = 8;
     c.height = 8;

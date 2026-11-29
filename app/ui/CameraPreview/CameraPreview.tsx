@@ -31,12 +31,12 @@
  *      stemmer med det som tas opp.
  */
 
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 
 import { tDyn, tf } from "../../i18n";
 import { videoDevices, videoDevicesFailed } from "../../state/devices";
 import { settings } from "../../state/settings";
-import { CameraFrame } from "./CameraFrame";
+import { CameraFrame, pictureClass, type FrameSlots } from "./CameraFrame";
 import { cameraFeed } from "./camera-feed";
 import type { FeedState } from "./camera-feed-core";
 import {
@@ -45,6 +45,15 @@ import {
   type CameraTextKey,
   type StreamState,
 } from "./camera-preview-core";
+import { formatAspect } from "./camera-format-core";
+import { useCameraFormat } from "./camera-format";
+import {
+  canDecodeToBitmap,
+  canvasSurface,
+  createFramePainter,
+  decodeJpeg,
+  type FramePainter,
+} from "./frame-painter";
 import { readJpegDims } from "./jpeg-dims";
 
 export interface CameraPreviewProps {
@@ -57,6 +66,8 @@ export interface CameraPreviewProps {
   knownCamera?: boolean;
   /** Fyll flaten rammen står i — se `CameraFrame`. */
   fill?: boolean;
+  /** Chips og måler på bildet (monitoren, `fill`) — se `CameraFrame`. */
+  slots?: FrameSlots;
 }
 
 /** Hvor mange byte av en JPEG som leses for å finne størrelsen. */
@@ -66,14 +77,22 @@ export function CameraPreview({
   testId = "record-camera-preview",
   knownCamera = false,
   fill = false,
+  slots,
 }: CameraPreviewProps) {
   const s = settings.value;
   const enabled = s.videoEnabled === true;
   const savedName = (s.videoDeviceName ?? "").trim();
-  const flip = s.videoFlip === true;
+  // Under opptak er det opptakets egen vending som gjelder (frosset ved
+  // fragmentstart i planen); ellers innstillingen.
+  const format = useCameraFormat();
+  const flip = format?.codec != null ? format.flip : s.videoFlip === true;
   const devices = videoDevices.value;
   const devicesFailed = videoDevicesFailed.value;
 
+  // Lerret når nettleseren kan dekode til bitmap; ellers `<img>`-reserven.
+  const useCanvas = canDecodeToBitmap();
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const painter = useRef<FramePainter | null>(null);
   const measured = useRef(false);
   // Monteres vi midt i en økt (overlegget i Start), står siste bilde i FØRSTE
   // render — ellers ville flaten stått tom til neste bilde, og det er blinket.
@@ -82,10 +101,14 @@ export function CameraPreview({
   const [feed, setFeed] = useState<FeedState>(() =>
     enabled && savedName ? first.current!.state : "idle",
   );
+  // `<img>`-reserven: `blob:`-URL. Lerretet bruker `hasFrame` alene.
   const [src, setSrc] = useState<string | null>(() => {
     const frame = enabled && savedName ? first.current!.frame : null;
-    return frame ? frameUrl(frame) : null;
+    return frame && !useCanvas ? frameUrl(frame) : null;
   });
+  const [hasFrame, setHasFrame] = useState<boolean>(() =>
+    Boolean(enabled && savedName && first.current!.frame),
+  );
   const [aspect, setAspect] = useState<string | null>(() => {
     const frame = enabled && savedName ? first.current!.frame : null;
     return frame ? aspectOf(frame) : null;
@@ -96,6 +119,39 @@ export function CameraPreview({
   // et «kameraet svarte ikke» fra bakenden ville dekket det til.
   const present =
     knownCamera || (devices?.some((d) => d.name === savedName) ?? false);
+
+  // Maleren: eid av lerretet, lever så lenge lerretet gjør. Deklarert FØR
+  // feed-effekten, som skyver bilder inn i den.
+  useLayoutEffect(() => {
+    const el = canvas.current;
+    if (!useCanvas || !el) return;
+    const surface = canvasSurface(el);
+    const p = createFramePainter({
+      decode: decodeJpeg,
+      surface,
+      raf: (cb) => requestAnimationFrame(cb),
+      caf: (h) => cancelAnimationFrame(h),
+      hidden: () => document.hidden,
+    });
+    p.setFlip(flipRef.current);
+    painter.current = p;
+    // Midt i en økt står siste bilde klart: mal det med én gang (synkront,
+    // før første tegning), og ellers dekod det som ligger i `snapshot`.
+    if (enabled && savedName && !surface.restore()) {
+      const frame = first.current?.frame;
+      if (frame) p.push(frame);
+    }
+    return () => {
+      p.dispose();
+      painter.current = null;
+    };
+    // `enabled`/`savedName` leses bare for første bilde ved montering.
+  }, [useCanvas, enabled && savedName !== ""]);
+  const flipRef = useRef(flip);
+  flipRef.current = flip;
+  useEffect(() => {
+    painter.current?.setFlip(flip);
+  }, [flip]);
 
   useEffect(() => {
     if (!enabled || !savedName || !present) return;
@@ -110,13 +166,16 @@ export function CameraPreview({
             setAspect(ratio);
           }
         }
-        setSrc(frameUrl(jpeg));
+        if (painter.current) painter.current.push(jpeg);
+        else setSrc(frameUrl(jpeg));
+        setHasFrame(true);
       },
     });
     return () => {
       release();
       setFeed("idle");
       setSrc(null);
+      setHasFrame(false);
       setAspect(null);
     };
   }, [enabled, savedName, present]);
@@ -126,7 +185,11 @@ export function CameraPreview({
   // Bildet har ankommet ⇒ `live`, uansett hva økta ellers sier: et bilde
   // på skjermen er den eneste påstanden som ikke kan være usann.
   const stream: StreamState =
-    feed === "live" && src ? "live" : feed === "idle" ? "none" : "starting";
+    feed === "live" && (useCanvas ? hasFrame : src)
+      ? "live"
+      : feed === "idle"
+        ? "none"
+        : "starting";
   const view = previewState({
     enabled,
     savedName,
@@ -143,13 +206,23 @@ export function CameraPreview({
       testId={testId}
       phase={view.phase}
       message={messageOf(view.key, savedName)}
-      aspect={aspect}
+      // Opptakets format (bredde/høyde) går foran JPEG-headeren: preview kan
+      // være nedskalert, men sideforholdet er det samme, og formatet er
+      // sannheten om det som tas opp.
+      aspect={formatAspect(format) ?? aspect}
       flip={flip}
       fill={fill}
+      slots={slots}
     >
-      {/* Tom `alt`: et kamerabilde har ingen tekstversjon, og en påfunnet
-          beskrivelse ville vært en påstand om noe vi ikke har sett. */}
-      <img src={src ?? undefined} alt="" />
+      {useCanvas ? (
+        // Lerret, tegnet av `frame-painter.ts`. `aria-hidden`: et kamerabilde
+        // har ingen tekstversjon, og en påfunnet beskrivelse ville vært en
+        // påstand om noe vi ikke har sett.
+        <canvas ref={canvas} class={pictureClass} aria-hidden="true" />
+      ) : (
+        /* Reserven: tom `alt`, samme grunn. */
+        <img class={pictureClass} src={src ?? undefined} alt="" />
+      )}
     </CameraFrame>
   );
 }

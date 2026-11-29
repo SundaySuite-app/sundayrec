@@ -50,6 +50,7 @@ pub mod alerts;
 pub mod audio;
 pub mod av_clock;
 pub mod camera_format;
+pub mod camera_monitor;
 pub mod camera_reconnect;
 pub mod capture;
 pub mod chain;

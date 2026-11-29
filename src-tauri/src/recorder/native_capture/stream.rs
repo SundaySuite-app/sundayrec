@@ -604,6 +604,8 @@ pub fn classify_stream_error_counting(
         StreamFaultAction::KeepRecording => {
             if let (StreamFault::Xrun, Some(counter)) = (fault, xruns) {
                 let n = counter.fetch_add(1, Ordering::Relaxed).saturating_add(1);
+                // The live camera picture steps down: the recording has priority.
+                crate::camera::preview::note_recorder_pressure();
                 if !n.is_power_of_two() {
                     return None;
                 }
