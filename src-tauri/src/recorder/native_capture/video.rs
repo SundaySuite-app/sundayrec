@@ -853,6 +853,9 @@ pub fn open_camera(
         fps_den: fps.den,
         input: raw_format_of(format.pixel_format).unwrap_or(RawPixelFormat::Nv12),
         flip: false,
+        // The camera mode's own rate (the monitor shows it; `fps` above is the
+        // constant rate the track encodes).
+        source_fps_milli: (format.fps * 1000.0).round() as u32,
     };
     Ok((capture, spec))
 }
@@ -1015,6 +1018,7 @@ mod tests {
             fps_den: 1,
             input: RawPixelFormat::Nv12,
             flip: false,
+            source_fps_milli: 0,
         }
     }
 

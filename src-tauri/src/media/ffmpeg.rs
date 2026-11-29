@@ -615,6 +615,7 @@ pub(crate) mod tests {
             fps_den: 1,
             input: RawPixelFormat::Nv12,
             flip: true,
+            source_fps_milli: 0,
         };
         let args = video_track_args(&spec, VideoEncoder::Software, &mkv.to_string_lossy());
         let mut child = std::process::Command::new(&ffmpeg)

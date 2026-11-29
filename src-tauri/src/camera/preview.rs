@@ -6,17 +6,17 @@
 //! ```text
 //! camera callback ─push─▶ FrameQueue ─▶ (drain | video track)     ← the recorder's
 //!                    │                                                only consumer
-//!                    └─ tap: 12/s by capture time, a SHARE ─▶ mailbox (1 slot)
+//!                    └─ tap: ≤30/s by capture time, a SHARE ─▶ mailbox (1 slot)
 //!                                                                 │
 //!                          preview worker: scale to 1280 px, JPEG ◀┘
 //!                                                                 │
-//!                                          Tauri channel ◀────────┘  (~12 frames/s)
+//!                                          Tauri channel ◀────────┘  (≤30 frames/s)
 //! ```
 //!
 //! **The preview never reads the recorder's queue and never slows it.** The tap
 //! ([`FrameQueue::set_tap`]) runs on the camera's callback thread and does
-//! three cheap things: count, and — for one frame per ~83 ms of capture time
-//! ([`preview_due`]) — `try_lock` a
+//! three cheap things: count, and — for one frame per preview period of capture
+//! time ([`pace_due`], the period is the brake's) — `try_lock` a
 //! one-slot mailbox and put a *clone* of the frame in it (a reference count,
 //! [`Frame`]'s `Clone` never copies pixels). A busy mailbox or a slow worker
 //! just means a preview frame is replaced or skipped; the recording sees
@@ -24,11 +24,26 @@
 //! (`video_conform`) holds each slot back 0.5 s for the audio; the preview does
 //! not go through it, so it is as live as the camera.
 //!
-//! **While a recording runs the picture is small and rare**: 640 px wide, 4/s
-//! ([`LOW_PREVIEW_WIDTH`], [`LOW_TARGET_FPS`]) instead of 1280 px at 12/s. It is
-//! only a sign of life then, and each JPEG competes with the recorder's own
-//! encoder for the CPU. The mode follows the session ([`Session::Recording`]),
-//! so the page cannot forget to ask.
+//! **The rate follows the camera, and gives way to the recording.** The picture
+//! aims at the camera's OWN rate, at most 30/s, 1280 px wide — the same idle and
+//! while recording, so the monitor is smooth when it matters most. It never
+//! competes with the recorder: [`PreviewBrake`] steps the picture down a ladder
+//! (30 → 20 → 15 → 10 fps, 1280 → 960 px) when the recorder's camera queue
+//! fills or drops, when an audio xrun is reported
+//! ([`note_recorder_pressure`]), or when the preview's own work takes more
+//! than 60 % of its frame budget — and back up one step per 10 s of calm.
+//! The tap stays zero-copy and non-blocking whatever the level; the brake is
+//! evaluated on the worker thread and only publishes two atomics (period,
+//! width). Frames are chosen by [`pace_due`]: an accumulated time budget that
+//! takes the frame NEAREST each due time, so 30 → 15 fps is exactly even and
+//! 30 → 20 or 25 → 20 never jitters by more than one camera frame.
+//!
+//! **What is shown is what is recorded.** The camera mode (size, its own fps,
+//! pixel format), the recording's codec, `videoFlip`, whether it differs from
+//! the requested «Videokvalitet» ([`CameraFormat`]) and the picture's own rate
+//! go out as the event `camera://format` (and `camera_current_format`)
+//! whenever one changes: open, takeover by a recording
+//! ([`note_recording_format`], from the track's actual spec), release, brake step.
 //!
 //! # One session, no hand-over, in either direction
 //!
@@ -62,71 +77,62 @@
 //! Everything is turned into tight NV12 first (the recorder's own
 //! `pack_tight`), the two planes are scaled with `fast_image_resize` (luma
 //! `U8`, chroma `U8x2`) so the YUV→RGB step only touches at most 1280×720 pixels, and
-//! `jpeg-encoder` codes the RGB. MJPEG cameras are passed through as the
-//! camera's own JPEG (no decoder in the tree; the webview scales it).
+//! `jpeg-encoder` codes the RGB. MJPEG cameras: a JPEG no wider than the
+//! preview's current width is passed through as the camera made it; a wider one
+//! (1080p MJPEG, or a braked 960 px picture) is decoded (`zune-jpeg`), scaled
+//! and coded again, so a recording never pays for 1920 px JPEGs over the channel.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use fast_image_resize::images::Image;
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
+use sundayrec_core::camera_monitor::{
+    CameraFormat, MAX_FPS, MAX_WIDTH, Pressure, PreviewBrake, format_mismatch, pace_due,
+    quality_tag,
+};
 use sundayrec_core::video_track::{RawPixelFormat, VideoTrackSpec, pack_tight};
 
 use super::queue::FrameQueue;
 use super::{Frame, PixelFormat};
 use crate::recorder::native_capture::video::{VideoSource, raw_format_of};
 
-/// The width of a preview picture.
-pub const PREVIEW_WIDTH: u32 = 1280;
-/// Preview pictures per second the tap aims at.
-pub const TARGET_FPS: f64 = 12.0;
+/// The width of a preview picture (the brake may lower it, see
+/// [`sundayrec_core::camera_monitor::BRAKE_LADDER`]).
+pub const PREVIEW_WIDTH: u32 = MAX_WIDTH;
+/// Preview pictures per second the tap aims at, at most: the camera's own rate,
+/// capped here. The same target idle and while recording — only pressure lowers
+/// it ([`PreviewBrake`]). (Idle could be lighter, but the picture on the
+/// Opptak page is what the volunteer judges the camera by, and the JPEG work of
+/// a 1280 px / 30 fps picture is a fraction of a core; the brake covers a
+/// machine where it is not.)
+pub const TARGET_FPS: f64 = MAX_FPS;
 /// JPEG quality: a 1280 px picture for the stage, not an archive.
 pub const JPEG_QUALITY: u8 = 70;
-
-/// While a recording runs the picture is only a check that the camera delivers
-/// ("kommer det noe fra det"), and every JPEG competes with the recorder's own
-/// encoder for the CPU — on a weak Windows machine that is the difference
-/// between a clean take and dropped frames. So the preview of a session that a
-/// recording holds ([`Session::Recording`]) is made at [`LOW_PREVIEW_WIDTH`]
-/// and [`LOW_TARGET_FPS`]: a sixth of the pixels, a third of the pictures.
-pub const LOW_PREVIEW_WIDTH: u32 = 640;
-/// Preview pictures per second while a recording runs.
-pub const LOW_TARGET_FPS: f64 = 4.0;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The time between preview pictures: 1 / [`TARGET_FPS`].
+/// The time between preview pictures at [`TARGET_FPS`].
 pub const PREVIEW_PERIOD_NS: u64 = (1_000_000_000.0 / TARGET_FPS) as u64;
-/// The time between preview pictures while a recording runs.
-pub const LOW_PERIOD_NS: u64 = (1_000_000_000.0 / LOW_TARGET_FPS) as u64;
 
 /// Whether the frame captured at `t_ns` becomes a preview picture, given the
 /// next due time `due_ns` (0 = none yet); returns the new due time when it
-/// does. Chosen by the frame's CAPTURE time, not by counting frames: a camera
-/// that slows down in poor light (FaceTime HD at ~22 fps) still gives ~12/s,
-/// where "every 7th frame" gave 3.1/s. The due time advances by one period per
-/// picture, so the AVERAGE is exactly 12/s at any camera rate ≥ 12 fps; after a
-/// gap longer than a period it restarts from the frame instead of catching
-/// up with a burst.
+/// does. Chosen by the frame's CAPTURE time, not by counting frames, with an
+/// accumulated time budget ([`pace_due`]). This form does not know the
+/// previous frame, so it takes the first frame at or after the due time; the
+/// tap itself uses [`pace_due`] with the neighbour, which picks the frame
+/// NEAREST the due time (even intervals at 30 → 20 fps and the like).
 pub fn preview_due(t_ns: u64, due_ns: u64) -> Option<u64> {
     preview_due_at(t_ns, due_ns, PREVIEW_PERIOD_NS)
 }
 
-/// [`preview_due`] for any `period_ns` (the recording rate is another period).
+/// [`preview_due`] for any `period_ns` (the brake changes it while it runs).
 pub fn preview_due_at(t_ns: u64, due_ns: u64, period_ns: u64) -> Option<u64> {
-    if due_ns != 0 && t_ns < due_ns {
-        return None;
-    }
-    let next = due_ns.saturating_add(period_ns);
-    Some(if due_ns == 0 || t_ns >= next {
-        t_ns.saturating_add(period_ns)
-    } else {
-        next
-    })
+    pace_due(t_ns, due_ns, 0, period_ns)
 }
 
 // ── Making the picture ──────────────────────────────────────────────────────
@@ -248,8 +254,8 @@ impl PreviewEncoder {
     /// [`Self::encode`] at most `max_w` wide.
     pub fn encode_within(&mut self, frame: &Frame, max_w: u32) -> Option<Vec<u8>> {
         if frame.pixel_format == PixelFormat::Mjpeg {
-            // The camera already made a JPEG; pass it through.
-            return frame.with_planes(|p| p.first().map(|b| b.to_vec()))?;
+            let jpeg = frame.with_planes(|p| p.first().map(|b| b.to_vec()))??;
+            return Some(self.mjpeg_within(jpeg, max_w));
         }
         let (w, h) = (frame.width, frame.height);
         let (dw, dh) = preview_size_within(w, h, max_w)?;
@@ -260,6 +266,48 @@ impl PreviewEncoder {
             .encode(&rgb, dw as u16, dh as u16, jpeg_encoder::ColorType::Rgb)
             .ok()?;
         Some(jpeg)
+    }
+}
+
+/// A camera's JPEG made to fit `max_w`: a picture that is already narrow
+/// enough is passed through untouched (no decode, no loss); a wider one (a
+/// 1080p MJPEG camera, 960 px braked) is decoded, scaled and coded again, so
+/// the picture costs what the preview asked for and not what the camera sends
+/// (a 1920 px JPEG per frame over the channel is the stutter this replaces).
+/// A JPEG that cannot be decoded goes through as it is.
+impl PreviewEncoder {
+    fn mjpeg_within(&mut self, jpeg: Vec<u8>, max_w: u32) -> Vec<u8> {
+        self.try_mjpeg_within(&jpeg, max_w).unwrap_or(jpeg)
+    }
+
+    fn try_mjpeg_within(&mut self, jpeg: &[u8], max_w: u32) -> Option<Vec<u8>> {
+        use zune_jpeg::JpegDecoder;
+        use zune_jpeg::zune_core::colorspace::ColorSpace;
+        use zune_jpeg::zune_core::options::DecoderOptions;
+        let opts = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGB);
+        let mut dec = JpegDecoder::new_with_options(jpeg, opts);
+        dec.decode_headers().ok()?;
+        let (w, h) = dec.dimensions()?;
+        let (w, h) = (w as u32, h as u32);
+        let (dw, dh) = preview_size_within(w, h, max_w)?;
+        if w <= max_w {
+            return None;
+        }
+        let rgb = dec.decode().ok()?;
+        let src = Image::from_vec_u8(w, h, rgb, PixelType::U8x3).ok()?;
+        let mut dst = Image::new(dw, dh, PixelType::U8x3);
+        let opts = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Hamming));
+        self.resizer.resize(&src, &mut dst, &opts).ok()?;
+        let mut out = Vec::with_capacity(32 * 1024);
+        jpeg_encoder::Encoder::new(&mut out, JPEG_QUALITY)
+            .encode(
+                dst.buffer(),
+                dw as u16,
+                dh as u16,
+                jpeg_encoder::ColorType::Rgb,
+            )
+            .ok()?;
+        Some(out)
     }
 }
 
@@ -299,6 +347,30 @@ struct Counters {
 /// Receives each finished picture; `false` ends the preview (the page is gone).
 pub type Sink = Box<dyn FnMut(Vec<u8>) -> bool + Send>;
 
+/// What the tap, the worker and the outside share about the picture's rate.
+struct Shared {
+    /// A recording holds the camera: queue pressure counts, and the worker
+    /// watches the recorder's queue (the camera queue the track reads).
+    recording: AtomicBool,
+    /// The brake's current time between pictures. Read by the tap on every frame.
+    period_ns: AtomicU64,
+    /// The brake's current maximum width. Read by the worker on every picture.
+    max_w: AtomicU32,
+    /// The recorder said "I am struggling" (an audio xrun): the next brake
+    /// evaluation counts it as pressure. See [`note_recorder_pressure`].
+    external: AtomicBool,
+    /// Brake level, for stats and tests.
+    level: AtomicU32,
+}
+
+impl Shared {
+    fn apply(&self, brake: &PreviewBrake) {
+        self.period_ns.store(brake.period_ns(), Ordering::Relaxed);
+        self.max_w.store(brake.width(), Ordering::Relaxed);
+        self.level.store(brake.level() as u32, Ordering::Relaxed);
+    }
+}
+
 /// A running preview on one camera queue. Dropping it stops it.
 pub struct Preview {
     queue: Arc<FrameQueue<Frame>>,
@@ -307,40 +379,54 @@ pub struct Preview {
     /// Where the pictures go. `None` = nobody is watching: the worker then
     /// makes no picture at all (the camera stays open for the recording).
     sink: Arc<Mutex<Option<Sink>>>,
-    /// A recording holds the camera: make small, rare pictures
-    /// ([`LOW_PREVIEW_WIDTH`], [`LOW_TARGET_FPS`]). Read by the tap and the
-    /// worker on every frame, so a switch takes effect at the next picture.
-    low: Arc<AtomicBool>,
+    /// The adaptive rate ([`PreviewBrake`], decided by the worker).
+    shared: Arc<Shared>,
+    /// The camera's own rate (the brake's target).
+    camera_fps: f64,
     join: Option<JoinHandle<()>>,
 }
 
 impl Preview {
-    /// Watch `queue` (a camera at `camera_fps`) and send pictures to `sink`.
-    pub fn attach(queue: &Arc<FrameQueue<Frame>>, _camera_fps: f64, sink: Option<Sink>) -> Self {
+    /// Watch `queue` (a camera mode at `camera_fps`) and send pictures to
+    /// `sink`. The picture aims at the camera's own rate, at most
+    /// [`TARGET_FPS`], [`PREVIEW_WIDTH`] wide; the brake lowers it under
+    /// pressure ([`PreviewBrake`]).
+    pub fn attach(queue: &Arc<FrameQueue<Frame>>, camera_fps: f64, sink: Option<Sink>) -> Self {
         let sink = Arc::new(Mutex::new(sink));
-        // Only the camera's callback thread touches it; atomic for `Sync`.
+        // Only the camera's callback thread touches these; atomics for `Sync`.
         let due = AtomicU64::new(0);
+        let prev_t = AtomicU64::new(0);
         let mailbox = Arc::new(Mailbox {
             slot: Mutex::new(None),
             ready: Condvar::new(),
             closed: AtomicBool::new(false),
         });
         let counters = Arc::new(Counters::default());
-        let low = Arc::new(AtomicBool::new(false));
+        let brake = PreviewBrake::new(camera_fps);
+        let shared = Arc::new(Shared {
+            recording: AtomicBool::new(false),
+            period_ns: AtomicU64::new(brake.period_ns()),
+            max_w: AtomicU32::new(brake.width()),
+            external: AtomicBool::new(false),
+            level: AtomicU32::new(0),
+        });
+        publish_preview_rate(brake.fps(), brake.reduced());
         {
-            let (mailbox, counters, low) = (
+            let (mailbox, counters, shared) = (
                 Arc::clone(&mailbox),
                 Arc::clone(&counters),
-                Arc::clone(&low),
+                Arc::clone(&shared),
             );
             queue.set_tap(Some(Arc::new(move |frame: &Frame| {
                 counters.seen.fetch_add(1, Ordering::Relaxed);
-                let period = if low.load(Ordering::Relaxed) {
-                    LOW_PERIOD_NS
-                } else {
-                    PREVIEW_PERIOD_NS
-                };
-                match preview_due_at(frame.host_time_ns, due.load(Ordering::Relaxed), period) {
+                let t = frame.host_time_ns;
+                let before = prev_t.swap(t, Ordering::Relaxed);
+                match pace_due(
+                    t,
+                    due.load(Ordering::Relaxed),
+                    before,
+                    shared.period_ns.load(Ordering::Relaxed),
+                ) {
                     Some(next) => due.store(next, Ordering::Relaxed),
                     None => return,
                 }
@@ -361,43 +447,75 @@ impl Preview {
             })));
         }
         let join = {
-            let (mailbox, counters, sink, low) = (
+            let (mailbox, counters, sink, shared, queue) = (
                 Arc::clone(&mailbox),
                 Arc::clone(&counters),
                 Arc::clone(&sink),
-                Arc::clone(&low),
+                Arc::clone(&shared),
+                Arc::clone(queue),
             );
             std::thread::Builder::new()
                 .name("camera-preview".into())
                 .spawn(move || {
                     let mut encoder = PreviewEncoder::default();
+                    let mut brake = brake;
+                    let epoch = Instant::now();
+                    let mut last_dropped = queue.stats().dropped;
                     loop {
                         let frame = {
                             let mut slot = lock(&mailbox.slot);
-                            loop {
-                                if mailbox.closed.load(Ordering::Acquire) {
-                                    return;
-                                }
-                                if let Some(f) = slot.take() {
-                                    break f;
-                                }
+                            if mailbox.closed.load(Ordering::Acquire) {
+                                return;
+                            }
+                            let mut f = slot.take();
+                            if f.is_none() {
                                 slot = mailbox
                                     .ready
                                     .wait_timeout(slot, Duration::from_millis(250))
                                     .unwrap_or_else(PoisonError::into_inner)
                                     .0;
+                                if mailbox.closed.load(Ordering::Acquire) {
+                                    return;
+                                }
+                                f = slot.take();
                             }
+                            f
                         };
+                        // The brake looks at the recorder's side between every
+                        // picture (and every 250 ms when none comes): its queue
+                        // filling or dropping is the sign that the machine cannot
+                        // carry both, and the recording wins.
+                        let dropped = queue.stats().dropped;
+                        let recording = shared.recording.load(Ordering::Relaxed);
+                        let pressure = Pressure {
+                            queue_fill: if recording {
+                                queue.len() as f64 / queue.capacity().max(1) as f64
+                            } else {
+                                0.0
+                            },
+                            drops: if recording {
+                                dropped.saturating_sub(last_dropped)
+                            } else {
+                                0
+                            },
+                            external: shared.external.swap(false, Ordering::Relaxed),
+                        };
+                        last_dropped = dropped;
+                        let now = epoch.elapsed().as_nanos() as u64;
+                        if brake.evaluate(now, pressure) {
+                            shared.apply(&brake);
+                            publish_preview_rate(brake.fps(), brake.reduced());
+                        }
+                        let Some(frame) = frame else { continue };
                         if lock(&sink).is_none() {
                             // Nobody is watching: no scaling, no JPEG.
                             continue;
                         }
-                        let max_w = if low.load(Ordering::Relaxed) {
-                            LOW_PREVIEW_WIDTH
-                        } else {
-                            PREVIEW_WIDTH
-                        };
-                        match encoder.encode_within(&frame, max_w) {
+                        let max_w = shared.max_w.load(Ordering::Relaxed);
+                        let began = Instant::now();
+                        let made = encoder.encode_within(&frame, max_w);
+                        brake.note_work(began.elapsed().as_nanos() as u64);
+                        match made {
                             Some(jpeg) => {
                                 drop(frame);
                                 let mut slot = lock(&sink);
@@ -428,19 +546,43 @@ impl Preview {
             mailbox,
             counters,
             sink,
-            low,
+            shared,
+            camera_fps,
             join: Some(join),
         }
     }
 
-    /// Switch between the stage picture and the recording picture.
-    pub fn set_low_rate(&self, low: bool) {
-        self.low.store(low, Ordering::Relaxed);
+    /// A recording holds the camera (`true`) or gives it back (`false`). The
+    /// brake then also watches the recorder's queue; the rate is NOT lowered
+    /// by this alone — only pressure lowers it.
+    pub fn set_recording(&self, recording: bool) {
+        self.shared.recording.store(recording, Ordering::Relaxed);
     }
 
-    /// Whether the preview is in the recording (small, rare) mode.
-    pub fn is_low_rate(&self) -> bool {
-        self.low.load(Ordering::Relaxed)
+    /// Whether a recording holds the camera.
+    pub fn is_recording_mode(&self) -> bool {
+        self.shared.recording.load(Ordering::Relaxed)
+    }
+
+    /// The recorder is struggling (an xrun): count it as pressure at the next
+    /// brake evaluation. Never blocks.
+    pub fn note_pressure(&self) {
+        self.shared.external.store(true, Ordering::Relaxed);
+    }
+
+    /// The rate now: (pictures per second, widest picture, brake level).
+    pub fn rate(&self) -> (f64, u32, u32) {
+        let period = self.shared.period_ns.load(Ordering::Relaxed).max(1);
+        (
+            1e9 / period as f64,
+            self.shared.max_w.load(Ordering::Relaxed),
+            self.shared.level.load(Ordering::Relaxed),
+        )
+    }
+
+    /// The camera's own rate this preview was attached with.
+    pub fn camera_fps(&self) -> f64 {
+        self.camera_fps
     }
 
     /// Send the pictures somewhere else from now on (the page was reopened
@@ -538,6 +680,153 @@ impl Drain {
         }
         // Frames the drain had not reached are older than the recording.
         while queue.try_pop().is_some() {}
+    }
+}
+
+// ── What the camera really delivers (`camera://format`) ─────────────────────
+
+/// Called with the new format whenever it changes (the app emits it as the
+/// Tauri event `camera://format`). Set once at startup; absent in tests.
+pub type FormatHook = Box<dyn Fn(&CameraFormat) + Send + Sync>;
+
+static FORMAT_HOOK: OnceLock<FormatHook> = OnceLock::new();
+
+/// The monitor's state: the camera format (`None` = no camera session) and the
+/// preview's own rate, which the brake changes independently of the format.
+struct FormatState {
+    format: Option<CameraFormat>,
+    preview_fps: f64,
+    preview_reduced: bool,
+}
+
+static FORMAT: Mutex<FormatState> = Mutex::new(FormatState {
+    format: None,
+    preview_fps: 0.0,
+    preview_reduced: false,
+});
+
+/// Register the emitter ([`FormatHook`]). Only the first call counts.
+pub fn set_format_hook(hook: FormatHook) {
+    let _ = FORMAT_HOOK.set(hook);
+}
+
+/// The format of the camera session that is open (idle or recording), or
+/// `None`. The command `camera_current_format` returns this.
+pub fn current_format() -> Option<CameraFormat> {
+    lock(&FORMAT).format.clone()
+}
+
+fn emit_format(f: Option<CameraFormat>) {
+    if let (Some(f), Some(hook)) = (f, FORMAT_HOOK.get()) {
+        hook(&f);
+    }
+}
+
+/// Set the format (or clear it: `None`, the session is gone — no event, the
+/// command then answers `None`); emits when it changed.
+fn set_format(next: Option<CameraFormat>) {
+    let changed = {
+        let mut st = lock(&FORMAT);
+        let mut next = next;
+        if let Some(f) = next.as_mut() {
+            f.preview_fps = st.preview_fps;
+            f.preview_reduced = st.preview_reduced;
+        }
+        if st.format == next {
+            None
+        } else {
+            st.format = next.clone();
+            Some(next)
+        }
+    };
+    if let Some(f) = changed {
+        emit_format(f);
+    }
+}
+
+/// The brake changed the picture's rate.
+fn publish_preview_rate(fps: f64, reduced: bool) {
+    // One decimal: no event for noise.
+    let fps = (fps * 10.0).round() / 10.0;
+    let changed = {
+        let mut st = lock(&FORMAT);
+        st.preview_fps = fps;
+        st.preview_reduced = reduced;
+        match st.format.as_mut() {
+            Some(f) if f.preview_fps != fps || f.preview_reduced != reduced => {
+                f.preview_fps = fps;
+                f.preview_reduced = reduced;
+                Some(f.clone())
+            }
+            _ => None,
+        }
+    };
+    emit_format(changed);
+}
+
+/// The [`CameraFormat`] of a spec. `codec` is `None` until a recording encodes
+/// it; `requested` is the «Videokvalitet» tag asked for.
+pub fn format_of(
+    spec: &VideoTrackSpec,
+    pixel_format: &str,
+    codec: Option<String>,
+    requested: Option<&str>,
+) -> CameraFormat {
+    let fps_target = f64::from(spec.fps_num) / f64::from(spec.fps_den.max(1));
+    let fps_actual = spec.source_fps();
+    CameraFormat {
+        width: spec.width,
+        height: spec.height,
+        fps_actual,
+        fps_target,
+        pixel_format: pixel_format.to_string(),
+        codec,
+        flip: spec.flip,
+        requested_quality: requested.map(str::to_string),
+        mismatch: format_mismatch(spec.width, spec.height, fps_actual, fps_target, requested),
+        preview_fps: 0.0,
+        preview_reduced: false,
+    }
+}
+
+/// The camera session is idle (the page watches): what it delivers, before any
+/// recording encodes it. The page asked for the default recording quality, so
+/// that is what a mismatch is judged against.
+fn note_idle_format(key: &SessionKey, spec: &VideoTrackSpec) {
+    let requested = quality_tag(key.width, key.height, key.fps_num, key.fps_den);
+    set_format(Some(format_of(spec, raw_name(spec), None, requested)));
+}
+
+fn raw_name(spec: &VideoTrackSpec) -> &'static str {
+    match spec.input {
+        RawPixelFormat::Nv12 => "NV12",
+        RawPixelFormat::Uyvy422 => "UYVY",
+        RawPixelFormat::Yuyv422 => "YUY2",
+        RawPixelFormat::Mjpeg => "MJPEG",
+    }
+}
+
+/// A recording encodes the camera session: the format is now the ACTUAL track
+/// spec (`spec`, with the camera's real mode and `videoFlip`), the codec the
+/// recording's encoder, and the quality the slot's «Videokvalitet». Called by
+/// the video track when it starts a fragment.
+pub fn note_recording_format(spec: &VideoTrackSpec, codec: &str, requested: Option<&str>) {
+    set_format(Some(format_of(
+        spec,
+        raw_name(spec),
+        Some(codec.to_string()),
+        requested,
+    )));
+}
+
+/// The recorder is struggling (an audio xrun, a dropped frame): the preview
+/// counts it as pressure and steps down. Never blocks (callable from an audio
+/// callback's error handler): a busy session lock just loses the hint.
+pub fn note_recorder_pressure() {
+    if let Ok(guard) = SESSION.try_lock()
+        && let Some(Session::Recording { preview, .. }) = guard.as_ref()
+    {
+        preview.note_pressure();
     }
 }
 
@@ -670,8 +959,7 @@ pub fn start(
         }
     };
     let queue = source.frames();
-    let fps = f64::from(spec.fps_num) / f64::from(spec.fps_den.max(1));
-    let preview = Preview::attach(&queue, fps, Some(sink));
+    let preview = Preview::attach(&queue, spec.source_fps(), Some(sink));
     let drain = Drain::start(queue);
     let session = Session::Idle {
         key,
@@ -682,6 +970,9 @@ pub fn start(
     };
     let mut guard = lock(&SESSION);
     if mine(&guard) {
+        if let Session::Idle { key, spec, .. } = &session {
+            note_idle_format(key, spec);
+        }
         *guard = Some(session);
         CHANGED.notify_all();
         return Ok(());
@@ -768,8 +1059,8 @@ pub fn take_for_recording(key: &SessionKey) -> Taken {
             drain,
         }) if &k == key => {
             drain.finish(&source.frames());
-            // The picture is only a sign of life from here on.
-            preview.set_low_rate(true);
+            // The recorder has priority from here on: the brake watches its queue.
+            preview.set_recording(true);
             *guard = Some(Session::Recording {
                 key: k,
                 spec: spec.clone(),
@@ -817,9 +1108,8 @@ pub fn adopt_for_recording(
     if guard.is_some() {
         return;
     }
-    let fps = f64::from(spec.fps_num) / f64::from(spec.fps_den.max(1));
-    let preview = Preview::attach(queue, fps, carried);
-    preview.set_low_rate(true);
+    let preview = Preview::attach(queue, spec.source_fps(), carried);
+    preview.set_recording(true);
     *guard = Some(Session::Recording {
         key,
         spec: spec.clone(),
@@ -843,8 +1133,9 @@ pub fn release_after_recording(source: Box<dyn VideoSource>) {
             // The recording closed the queue when it stopped; the camera did
             // not stop. Start from a clean queue, drained until the next taker.
             queue.reopen();
-            // Back to the stage picture for the page.
-            preview.set_low_rate(false);
+            // Back to the page: the recorder no longer needs the brake's eye.
+            preview.set_recording(false);
+            note_idle_format(&key, &spec);
             let drain = Drain::start(queue);
             *guard = Some(Session::Idle {
                 key,
@@ -863,6 +1154,7 @@ pub fn release_after_recording(source: Box<dyn VideoSource>) {
         Some(Session::Recording { preview, .. }) => {
             drop(guard);
             preview.stop();
+            set_format(None);
             source.stop();
         }
         other => {
@@ -883,12 +1175,16 @@ pub fn end_recording_session(queue: &Arc<FrameQueue<Frame>>) {
         Some(Session::Recording { preview, .. }) if preview.taps(queue) => {
             drop(guard);
             preview.stop();
+            set_format(None);
         }
         other => *guard = other,
     }
 }
 
 fn close(s: Session) -> PreviewStats {
+    if !matches!(s, Session::Opening { .. }) {
+        set_format(None);
+    }
     match s {
         Session::Idle {
             source,
@@ -994,76 +1290,66 @@ mod tests {
     }
 
     #[test]
-    fn the_tap_takes_twelve_pictures_a_second_from_any_camera_rate() {
+    fn the_tap_takes_thirty_pictures_a_second_from_any_camera_at_or_above_30() {
         // Count picks over 60 s of frames at `fps`, stamped on their capture
-        // times; the average is TARGET_FPS (12/s) whether the camera runs at 60, 30, a
-        // dim-light 22 or 15 fps.
-        for fps in [60.0, 30.0, 29.97, 25.0, 22.0, 15.0] {
-            let period = 1e9 / fps;
-            let (mut due, mut picks) = (0u64, 0u32);
-            let mut k = 0u64;
-            while (k as f64) * period < 60e9 {
-                if let Some(next) = preview_due(((k as f64) * period) as u64, due) {
-                    due = next;
-                    picks += 1;
-                }
-                k += 1;
-            }
-            let rate = f64::from(picks) / 60.0;
+        // times: 30/s from a 60 or 30 fps camera; a slower camera (a dim-light
+        // 22, 15 fps) gives every frame, never more than it delivers.
+        for fps in [60.0, 30.0, 29.97] {
+            let rate = picks_per_second(fps, PREVIEW_PERIOD_NS);
             assert!(
                 (TARGET_FPS - 0.4..=TARGET_FPS + 0.4).contains(&rate),
                 "{fps} fps → {rate:.2}/s"
             );
         }
-        // Slower than the target (10 fps): every frame.
-        let (mut due, mut picks) = (0u64, 0u32);
-        for k in 0..20u64 {
-            if let Some(next) = preview_due(k * 100_000_000, due) {
-                due = next;
-                picks += 1;
-            }
+        for fps in [25.0, 22.0, 15.0] {
+            let rate = picks_per_second(fps, PREVIEW_PERIOD_NS);
+            assert!(
+                (fps - 0.4..=fps + 0.4).contains(&rate),
+                "{fps} fps → {rate:.2}/s"
+            );
         }
-        assert_eq!(picks, 20);
         // After a 5 s gap: one picture, not a burst of 20 to catch up.
         let due = preview_due(0, 0).unwrap();
         let after_gap = preview_due(5_000_000_000, due).unwrap();
         assert!(preview_due(5_010_000_000, after_gap).is_none());
     }
 
-    #[test]
-    fn the_recording_picture_is_four_a_second_and_640_wide() {
-        // Same selection by capture time, the longer period: ~4/s from any
-        // camera rate.
-        for fps in [60.0, 30.0, 25.0, 15.0] {
-            let period = 1e9 / fps;
-            let (mut due, mut picks) = (0u64, 0u32);
-            let mut k = 0u64;
-            while (k as f64) * period < 60e9 {
-                if let Some(next) = preview_due_at(((k as f64) * period) as u64, due, LOW_PERIOD_NS)
-                {
-                    due = next;
-                    picks += 1;
-                }
-                k += 1;
+    /// Picks per second over 60 s of a camera at `fps` sampled at `period_ns`
+    /// the way the tap does (with the time of the frame before).
+    fn picks_per_second(fps: f64, period_ns: u64) -> f64 {
+        let period = 1e9 / fps;
+        let (mut due, mut prev, mut picks) = (0u64, 0u64, 0u32);
+        let mut k = 0u64;
+        while (k as f64) * period < 60e9 {
+            let t = ((k as f64) * period) as u64 + 1;
+            if let Some(next) = pace_due(t, due, prev, period_ns) {
+                due = next;
+                picks += 1;
             }
-            let rate = f64::from(picks) / 60.0;
-            assert!(
-                (LOW_TARGET_FPS - 0.2..=LOW_TARGET_FPS + 0.2).contains(&rate),
-                "{fps} fps → {rate:.2}/s"
-            );
+            prev = t;
+            k += 1;
         }
-        assert_eq!(
-            preview_size_within(1920, 1080, LOW_PREVIEW_WIDTH),
-            Some((640, 360))
-        );
-        assert_eq!(
-            preview_size_within(320, 240, LOW_PREVIEW_WIDTH),
-            Some((320, 240))
-        );
+        f64::from(picks) / 60.0
+    }
+
+    #[test]
+    fn a_braked_picture_is_960_wide_and_keeps_its_pace() {
+        // The brake's slower steps (20/15/10 fps) from 30, 25 and 60 fps cameras.
+        for cam in [60.0, 30.0, 25.0] {
+            for fps in [20.0, 15.0, 10.0] {
+                let rate = picks_per_second(cam, sundayrec_core::camera_monitor::period_ns(fps));
+                assert!(
+                    (fps - 0.3..=fps + 0.3).contains(&rate),
+                    "{cam}→{fps}: {rate:.2}"
+                );
+            }
+        }
+        assert_eq!(preview_size_within(1920, 1080, 960), Some((960, 540)));
+        assert_eq!(preview_size_within(640, 360, 960), Some((640, 360)));
         let jpeg = PreviewEncoder::default()
-            .encode_within(&nv12(1920, 1080, 128, 128, 128), LOW_PREVIEW_WIDTH)
+            .encode_within(&nv12(1920, 1080, 128, 128, 128), 960)
             .expect("a jpeg");
-        assert_eq!(jpeg_size(&jpeg), Some((640, 360)));
+        assert_eq!(jpeg_size(&jpeg), Some((960, 540)));
     }
 
     #[test]
@@ -1180,6 +1466,166 @@ mod tests {
         assert_eq!(PreviewEncoder::default().encode(&f), Some(jpg));
     }
 
+    /// A real JPEG of a `w`×`h` flat grey picture.
+    fn real_jpeg(w: u32, h: u32) -> Vec<u8> {
+        let rgb = vec![128u8; (w * h * 3) as usize];
+        let mut out = Vec::new();
+        jpeg_encoder::Encoder::new(&mut out, 80)
+            .encode(&rgb, w as u16, h as u16, jpeg_encoder::ColorType::Rgb)
+            .unwrap();
+        out
+    }
+
+    #[test]
+    fn a_wide_motion_jpeg_is_decoded_and_scaled_a_narrow_one_passes_through() {
+        let wide = real_jpeg(1920, 1080);
+        let f = Frame::from_bytes(1, 1920, 1080, PixelFormat::Mjpeg, false, wide.clone());
+        let mut enc = PreviewEncoder::default();
+        // 1280 px (idle, or not braked): scaled down, not the camera's 1920.
+        let out = enc.encode_within(&f, 1280).expect("a jpeg");
+        assert_eq!(jpeg_size(&out), Some((1280, 720)));
+        assert!(out.len() < wide.len(), "smaller than the camera's own JPEG");
+        // Braked to 960 px.
+        let out = enc.encode_within(&f, 960).expect("a jpeg");
+        assert_eq!(jpeg_size(&out), Some((960, 540)));
+        // Already narrow enough: byte-for-byte what the camera made.
+        let narrow = real_jpeg(640, 360);
+        let f = Frame::from_bytes(1, 640, 360, PixelFormat::Mjpeg, false, narrow.clone());
+        assert_eq!(enc.encode_within(&f, 1280), Some(narrow));
+        // A JPEG that cannot be decoded is still passed through.
+        let junk = vec![0xFF, 0xD8, 9, 9, 9, 0xFF, 0xD9];
+        let f = Frame::from_bytes(1, 1920, 1080, PixelFormat::Mjpeg, false, junk.clone());
+        assert_eq!(enc.encode_within(&f, 1280), Some(junk));
+    }
+
+    fn spec_of(w: u32, h: u32, target: u32, camera_milli: u32, flip: bool) -> VideoTrackSpec {
+        VideoTrackSpec {
+            width: w,
+            height: h,
+            fps_num: target,
+            fps_den: 1,
+            input: RawPixelFormat::Nv12,
+            flip,
+            source_fps_milli: camera_milli,
+        }
+    }
+
+    #[test]
+    fn the_format_comes_from_the_actual_track_spec() {
+        // A webcam that only gives 720p at 24 fps although 1080p30 was asked for.
+        let f = format_of(
+            &spec_of(1280, 720, 30, 24_000, true),
+            "NV12",
+            Some("h264_videotoolbox".into()),
+            Some("1080p30"),
+        );
+        assert_eq!((f.width, f.height), (1280, 720));
+        assert_eq!((f.fps_actual, f.fps_target), (24.0, 30.0));
+        assert_eq!(f.codec.as_deref(), Some("h264_videotoolbox"));
+        assert!(f.flip && f.mismatch);
+        assert_eq!(f.requested_quality.as_deref(), Some("1080p30"));
+        // What was asked for, delivered.
+        let f = format_of(
+            &spec_of(1920, 1080, 30, 30_000, false),
+            "MJPEG",
+            None,
+            Some("1080p30"),
+        );
+        assert!(!f.mismatch && !f.flip && f.codec.is_none());
+        assert_eq!(f.pixel_format, "MJPEG");
+        // Unknown camera rate: the target stands in.
+        assert_eq!(
+            format_of(&spec_of(1920, 1080, 30, 0, false), "NV12", None, None).fps_actual,
+            30.0
+        );
+    }
+
+    /// The events the test hook saw. The hook is process-wide and set once.
+    static EVENTS: Mutex<Vec<CameraFormat>> = Mutex::new(Vec::new());
+
+    #[test]
+    fn the_format_is_set_on_open_changes_on_takeover_and_clears_on_close() {
+        let _g = serial();
+        set_format_hook(Box::new(|f| lock(&EVENTS).push(f.clone())));
+        lock(&EVENTS).clear();
+        assert!(current_format().is_none());
+
+        // Open: the camera mode (24 fps, 640×360) against the default quality.
+        let key = synthetic_key();
+        start(
+            key.clone(),
+            move || {
+                let mut spec = synthetic_spec();
+                spec.source_fps_milli = 24_000;
+                Ok((
+                    Box::new(SyntheticSource::start(640, 360, 24.0, QUEUE_FRAMES))
+                        as Box<dyn VideoSource>,
+                    spec,
+                ))
+            },
+            Box::new(|_| true),
+        )
+        .expect("starts");
+        let f = current_format().expect("a format once the camera is open");
+        assert_eq!((f.width, f.height, f.fps_actual), (640, 360, 24.0));
+        assert!(f.codec.is_none());
+        assert!(f.preview_fps > 0.0 && !f.preview_reduced);
+        assert!(lock(&EVENTS).iter().any(|e| e.width == 640), "open emitted");
+
+        // Takeover: the recording's spec, encoder and flip.
+        let (source, mut spec) = take_for_recording(&key).opened.expect("takes the session");
+        spec.flip = true;
+        note_recording_format(&spec, "h264_videotoolbox", Some("1080p30"));
+        let f = current_format().unwrap();
+        assert_eq!(f.codec.as_deref(), Some("h264_videotoolbox"));
+        assert!(f.flip && f.mismatch, "{f:?}");
+        assert!(
+            lock(&EVENTS).last().is_some_and(|e| e.flip),
+            "takeover emitted"
+        );
+
+        // Release: back to the idle format, then closed with the page.
+        source.frames().close();
+        release_after_recording(source);
+        // The page's sink is `|_| true`, so the camera stays open.
+        let f = current_format().unwrap();
+        assert!(f.codec.is_none() && !f.flip);
+        stop();
+        assert!(current_format().is_none());
+    }
+
+    #[test]
+    fn pressure_steps_the_preview_down_and_the_format_says_so() {
+        let _g = serial();
+        let queue: Arc<FrameQueue<Frame>> = Arc::new(FrameQueue::new(4));
+        let preview = Preview::attach(&queue, 60.0, None);
+        // The target: the camera's own rate capped at 30, 1280 px.
+        let (fps, w, level) = preview.rate();
+        assert!(
+            (fps - 30.0).abs() < 0.01 && w == 1280 && level == 0,
+            "{fps} {w}"
+        );
+        // The recorder says it struggles (an xrun): one step down within a poll.
+        preview.note_pressure();
+        wait_for("the brake steps down on an xrun", || preview.rate().2 >= 1);
+        let (fps, w, _) = preview.rate();
+        assert!((fps - 20.0).abs() < 0.5 && w == 1280, "{fps} {w}");
+        preview.stop();
+
+        // A recording whose queue fills (nobody reads it): the same.
+        let queue: Arc<FrameQueue<Frame>> = Arc::new(FrameQueue::new(4));
+        let preview = Preview::attach(&queue, 30.0, None);
+        preview.set_recording(true);
+        assert!(preview.is_recording_mode());
+        for _ in 0..4 {
+            queue.push(nv12(64, 64, 1, 128, 128));
+        }
+        wait_for("the brake steps down on a full queue", || {
+            preview.rate().2 >= 1
+        });
+        preview.stop();
+    }
+
     /// A slot sink that counts what the recording writes.
     struct Count(Arc<AtomicU64>);
     impl SlotSink for Count {
@@ -1195,7 +1641,7 @@ mod tests {
     const RATE: u32 = 48_000;
 
     /// THE proof for C4a, for any camera: one session, opened for the preview,
-    /// then recorded from. The preview holds ~12 pictures per second before AND
+    /// then recorded from. The preview holds the target rate (≤30/s, braked under load) before AND
     /// during the recording, the recording writes exactly one frame per audio
     /// slot and drops none, the camera's push never waited (when the source
     /// reports it). Returns the two measured rates.
@@ -1236,12 +1682,13 @@ mod tests {
         let before = sent.load(Ordering::Relaxed) - first;
         let secs0 = t0.elapsed().as_secs_f64();
         let rate_before = before as f64 / secs0;
-        // The SELECTION is by capture time and holds ~12/s on any machine; how
+        // The SELECTION is by capture time and holds the target rate on any machine; how
         // many of those a slow runner manages to JPEG-encode in time is the
         // machine's business (`min_sent`: 3 on a real Mac, 2 on CI).
         let offered_before = (current_stats().map_or(0, |s| s.offered) - offered0) as f64 / secs0;
         assert!(
-            (TARGET_FPS - 1.0..=TARGET_FPS + 1.0).contains(&offered_before),
+            // A debug-build runner may brake down to the ladder's 10 fps floor.
+            (9.0..=TARGET_FPS + 1.0).contains(&offered_before),
             "{offered_before:.2} pictures/s offered before the recording"
         );
         assert!(
@@ -1290,13 +1737,14 @@ mod tests {
         let secs1 = t1.elapsed().as_secs_f64();
         let rate_during = (sent.load(Ordering::Relaxed) - mid) as f64 / secs1;
         let offered_during = (current_stats().map_or(0, |s| s.offered) - offered1) as f64 / secs1;
-        // DURING the recording the picture is the small, rare one.
+        // DURING the recording the picture goes on at the same target (smooth;
+        // only pressure lowers it, down to the ladder's 10 fps floor).
         assert!(
-            (LOW_TARGET_FPS - 1.0..=LOW_TARGET_FPS + 1.0).contains(&offered_during),
+            (9.0..=TARGET_FPS + 1.0).contains(&offered_during),
             "{offered_during:.2} pictures/s offered DURING the recording"
         );
         assert!(
-            (min_sent.min(2.5)..=LOW_TARGET_FPS + 1.0).contains(&rate_during),
+            (min_sent.min(2.5)..=TARGET_FPS + 1.0).contains(&rate_during),
             "{rate_during:.2} pictures/s DURING the recording"
         );
         let preview_stats = current_stats().expect("still previewing");
@@ -1418,13 +1866,14 @@ mod tests {
                         fps_den: 1,
                         input: RawPixelFormat::Nv12,
                         flip: false,
+                        source_fps_milli: 0,
                     },
                 ))
             },
             Duration::from_secs(3),
             Some(&meter),
             // A shared CI runner, in a debug build, may not JPEG-encode every
-            // 720p pick in time (2.00/s seen on Linux). The tap's 12/s is held
+            // 720p pick in time (2.00/s seen on Linux). The tap's target rate is held
             // by the `offered` bound above; the sent rate is proved on a real
             // camera (3.0). Here it only proves pictures keep flowing.
             1.0,
@@ -1440,6 +1889,7 @@ mod tests {
             fps_den: 1,
             input: RawPixelFormat::Nv12,
             flip: false,
+            source_fps_milli: 0,
         }
     }
 

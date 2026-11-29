@@ -722,6 +722,7 @@ async fn start_video_track(
         fps_den: plan.fps.den,
         input: sundayrec_core::video_track::RawPixelFormat::Nv12,
         flip: plan.flip,
+        source_fps_milli: 0,
     };
     let source: Option<Box<dyn VideoSource>> = match opened {
         Ok(Ok(Ok((capture, cam_spec)))) => {
@@ -773,6 +774,22 @@ async fn start_video_track(
             None
         }
     };
+    if source.is_some() {
+        // The camera monitor shows what is REALLY recorded: the track's spec
+        // (the camera's own mode, `videoFlip`), the encoder's codec and the
+        // slot's quality — not what was asked for.
+        crate::camera::preview::note_recording_format(
+            &spec,
+            plan.encoder
+                .ffmpeg_name(sundayrec_core::capture::RECORDING_VIDEO_CODEC),
+            sundayrec_core::camera_monitor::quality_tag(
+                plan.width,
+                plan.height,
+                plan.fps.num,
+                plan.fps.den,
+            ),
+        );
+    }
     let mkv_path = std::path::PathBuf::from(mkv);
     let factory_path = mkv_path.clone();
     let child = std::sync::Arc::new(std::sync::Mutex::new(None));
@@ -821,6 +838,7 @@ pub(crate) fn lost_start_spec(
         input: crate::recorder::native_capture::video::raw_format_of(format.pixel_format)
             .unwrap_or(sundayrec_core::video_track::RawPixelFormat::Nv12),
         flip: plan.flip,
+        source_fps_milli: (format.fps * 1000.0).round() as u32,
     }
 }
 

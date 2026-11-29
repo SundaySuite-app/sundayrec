@@ -52,6 +52,7 @@ import type { EditorMediaInfo } from "../../legacy/bindings/EditorMediaInfo";
 import type { ChosenPlace } from "../../legacy/bindings/ChosenPlace";
 import type { OpenedRecording } from "../../legacy/bindings/OpenedRecording";
 import type { DroppedRecording } from "../../legacy/bindings/DroppedRecording";
+import type { CameraFormat } from "../../legacy/bindings/CameraFormat";
 import {
   toEditorExportRequest,
   type MasterPreviewParams,
@@ -1231,9 +1232,14 @@ const api: Record<string, unknown> = {
   // Returns null on failure → caller offers everything.
   getCameraCapabilities: async (token: string) =>
     call("get_camera_capabilities", { deviceToken: token }, null),
+  // What the open camera session REALLY delivers/encodes (same value as the
+  // event `camera://format`, camelCase), or null when no camera session is open.
+  cameraCurrentFormat: async (): Promise<CameraFormat | null> =>
+    call("camera_current_format", {}, null),
   // The live camera picture, made in Rust from the camera session the recording
   // records from (C4a/C4b) — before AND during a recording, one session. Each
-  // message on `onFrame` is one JPEG, at most 640 px wide, ~4 per second.
+  // message on `onFrame` is one JPEG, at most 1280 px wide, up to 30 per second
+  // (the camera's own rate; braked under load — see `camera/preview.rs`).
   //
   // ⚠️ NOT through `call()`: a failure here is not "something in the
   // background did not answer" (the generic toast) — the picture says what

@@ -1,5 +1,7 @@
 //! The live camera picture (C4a): `camera_preview_start` opens the camera and
-//! streams a small JPEG, ~4 per second, down a Tauri channel;
+//! streams a JPEG (up to 1280 px, up to 30 per second, braked under load — see
+//! `camera::preview`) down a Tauri channel; `camera_current_format` (and the
+//! event `camera://format`) say what the camera really delivers;
 //! `camera_preview_stop` closes it. The work is `crate::camera::preview`; this
 //! file only opens the camera by the recorder's own rule and wires the channel.
 //!
@@ -39,7 +41,7 @@ fn recording_target() -> (u32, u32, sundayrec_core::video_conform::Fps) {
 
 /// Show the camera `device_token` (the picker's index, or a name — the same
 /// token `get_camera_capabilities` takes) on `on_frame`. Each message is one
-/// JPEG, at most 640 px wide.
+/// JPEG, at most 1280 px wide.
 #[tauri::command]
 pub async fn camera_preview_start(
     recorder: State<'_, RecorderEngine>,
@@ -101,6 +103,14 @@ pub async fn camera_preview_start(
         ))),
         Err(_) => Err(AppError::Recording("camera_open_timeout".into())),
     }
+}
+
+/// What the open camera session REALLY delivers and encodes (the same value
+/// the event `camera://format` carries), or `None` when no camera session is
+/// open. Read-only.
+#[tauri::command]
+pub fn camera_current_format() -> Option<sundayrec_core::camera_monitor::CameraFormat> {
+    preview::current_format()
 }
 
 /// Stop the picture and release the camera. A camera a recording holds is not
