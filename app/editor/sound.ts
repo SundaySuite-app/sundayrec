@@ -44,7 +44,7 @@
 
 import { computed, effect, signal } from "@preact/signals";
 import type { MasterPreviewParams } from "@lib/pages/editor/export-params";
-import type { LevelPlan } from "@lib/level-plan";
+import type { LevelPlan } from "@legacy/bindings/LevelPlan";
 
 import type { EditorTaleSaid } from "@legacy/bindings/EditorTaleSaid";
 import { isRecording } from "../state/recording";
@@ -90,6 +90,10 @@ export const gainDb = signal(DEFAULT_LEVEL.gainDb);
 export const levelPlan = signal<LevelPlan | null>(null);
 /** Målingen pågår: knappen sier «Måler lydnivå …». */
 export const levelMeasuring = signal(false);
+/** Bakenden sa `level_plan_busy` (opptak eller eksport går foran): vi prøver igjen senere. */
+export const levelBusy = signal(false);
+/** «Gjør klar lyd … NN %»: kjeden for «Etter» bygges (`chainProgress`), `null` ellers. */
+export const chainPct = signal<number | null>(null);
 
 /** Gevinsten «Etter» har akkurat nå — det avspillingen, bølgeformen og eksporten leser. */
 export const effectiveGain = computed(() =>
@@ -99,7 +103,8 @@ export const effectiveGain = computed(() =>
       trimDb: trimDb.value,
       gainDb: gainDb.value,
     },
-    levelPlan.value?.plannedGainDb ?? null,
+    // Stille opptak (`measurable: false`) har ingenting å normalisere: ingen gevinst.
+    levelPlan.value?.measurable ? levelPlan.value.plannedGainDb : null,
   ),
 );
 
@@ -141,28 +146,58 @@ export function levelChoice() {
 
 let planFor = "";
 let planRun: Promise<void> | null = null;
+let planRetry = 0;
+/** Ventetid før en måling som bakenden avviste (opptak/eksport går) bestilles på nytt. */
+export const LEVEL_BUSY_RETRY_MS = 4000;
+
+/** Kuttene slik bakenden leser dem: de bestemmer programmet nivået måles på. */
+function planCuts(): {
+  cutRegions: Array<{ start: number; end: number }>;
+  fullLengthSec: number;
+} {
+  return {
+    cutRegions: E.cuts.map((c) => ({ start: c.start, end: c.end })),
+    fullLengthSec: E.duration,
+  };
+}
 
 /**
- * Mål nivået ÉN gang per fil og «Podkastklar lyd»-valg. Kjeden foran målingen avgjør hva
- * programmet blir, så et bytte av bryteren måler på nytt. En feilet eller manglende måling er
- * ikke en feil å vise: Auto-nivå står der likevel, bare uten tall.
+ * Mål nivået ÉN gang per fil, «Podkastklar lyd»-valg og kuttliste. Kjeden foran målingen og
+ * kuttene avgjør hva programmet blir, så et bytte av en av dem måler på nytt. En feilet eller
+ * manglende måling er ikke en feil å vise: Auto-nivå står der likevel, bare uten tall. Er
+ * bakenden opptatt (opptak/eksport), sies det rolig og målingen prøves igjen etter en stund.
  */
 export function ensureLevelPlan(): Promise<void> {
   const token = E.sourceToken;
   if (!token) return Promise.resolve();
   const podcast = podcastAudio.peek();
-  const key = `${token}|${podcast}`;
+  const cutsNow = planCuts();
+  const key = `${token}|${podcast}|${JSON.stringify(cutsNow)}`;
   if (planFor === key && planRun) return planRun;
   planFor = key;
+  window.clearTimeout(planRetry);
+  planRetry = 0;
   levelMeasuring.value = true;
+  levelBusy.value = false;
   const run = (async () => {
-    const plan: LevelPlan | null = await Promise.resolve(
-      window.api.editorLevelPlan(token, podcast),
+    const answer = await Promise.resolve(
+      window.api.editorLevelPlan(token, podcast, cutsNow),
     ).catch(() => null);
     // Et nyere valg eller en annen fil tok over: svaret gjelder ikke lenger det som står på skjermen.
     if (planFor !== key) return;
-    levelPlan.value = plan;
     levelMeasuring.value = false;
+    if (answer === "busy") {
+      levelBusy.value = true;
+      // Glem nøkkelen så neste forsøk faktisk spør igjen.
+      planFor = "";
+      planRun = null;
+      planRetry = window.setTimeout(() => {
+        planRetry = 0;
+        void ensureLevelPlan();
+      }, LEVEL_BUSY_RETRY_MS);
+      return;
+    }
+    levelPlan.value = answer;
   })();
   planRun = run;
   return run;
@@ -274,6 +309,7 @@ export function stopListen(): void {
   chainSeq++;
   chainInflight = null;
   listenStale.value = false;
+  chainPct.value = null;
   lastSentGain = null;
   // Feilen hørte til steget man forlot; den skal ikke stå igjen når man kommer tilbake.
   listenError.value = false;
@@ -300,6 +336,16 @@ function onListenEvent(raw: unknown): void {
     case "error":
       listenError.value = true;
       break;
+    case "chainProgress":
+      // Bare mens kjeden for det som er valgt nå ventes på; en eldre målings fremdrift er støy.
+      if (listenStale.peek()) chainPct.value = Math.round(e.pct);
+      return;
+    case "chainReady":
+      chainPct.value = null;
+      // Kjeden er bakt på nøytralt punkt: forskyvningen må sendes på nytt etter den.
+      lastSentGain = null;
+      sendLiveGain();
+      return;
     case "stopped":
       // Rust har allerede lukket økta og sluppet lydkortet; her slippes bare det som var igjen.
       listenStopped.value = true;
@@ -404,9 +450,6 @@ async function installChain(): Promise<ChainResult> {
   // etter, så også et valg motoren allerede har bestilles på nytt (nyere forespørsel vinner).
   const my = ++chainSeq;
   listenStale.value = true;
-  // Kjeden bygges med gevinsten slik den står NÅ; flyttes glideren før den er inne, går det
-  // en live melding etterpå.
-  const gainAtRequest = effectiveGain.peek();
   const promise = (async (): Promise<ChainResult> => {
     const ok = await window.api.editorListenChain(token, request);
     if (my !== chainSeq) return "superseded";
@@ -416,8 +459,11 @@ async function installChain(): Promise<ChainResult> {
     }
     installedKey = key;
     listenStale.value = false;
+    chainPct.value = null;
     await applySide();
-    lastSentGain = gainAtRequest;
+    // Kjeden er bakt på nøytralt punkt: send forskyvningen slik den står NÅ (også om glideren
+    // ble flyttet mens kjeden bygdes).
+    lastSentGain = null;
     sendLiveGain();
     return "ok";
   })();
@@ -465,7 +511,9 @@ export async function armChain(): Promise<boolean> {
     if (installedKey !== null) {
       installedKey = null;
       await applySide();
+      sendLiveGain();
     }
+    listenStale.value = false;
     return true;
   }
   const chain = installChain();
@@ -510,10 +558,28 @@ export function listenRequest(start: number): MasterPreviewParams | null {
 
 let lastSentGain: number | null = null;
 
-/** Send gevinsten «Etter» har nå til motoren — uten å bygge kjeden på nytt. */
+/**
+ * Forskyvningen motoren skal ha på «Etter»: finjusteringen med Auto-nivå, den rå gevinsten uten.
+ * Kjeden har selv bakt det nøytrale punktet (Auto: −16 LUFS ved trim 0; rå: ingen gevinst), så
+ * den ABSOLUTTE gevinsten (`effectiveGain`) ville blitt lagt oppå gevinsten som allerede er der.
+ */
+export function liveOffsetDb(): number {
+  return autoLevel.peek() ? trimDb.peek() : gainDb.peek();
+}
+
+/** Send forskyvningen «Etter» har nå til motoren — uten å bygge kjeden på nytt. Ligger det en
+ *  kjede av et ANNET valg i motoren (Auto/Podkastklar byttet, ny kjede på vei), venter den: da
+ *  ville forskyvningen truffet feil nøytralpunkt. Den sendes når den nye kjeden er inne. */
 function sendLiveGain(): void {
   if (!session) return;
-  const db = effectiveGain.peek();
+  const request = listenRequest(E.playStartSec);
+  if (
+    installedKey !== null &&
+    (request === null || installedKey !== chainKey(request))
+  ) {
+    return;
+  }
+  const db = liveOffsetDb();
   if (lastSentGain === db) return;
   lastSentGain = db;
   void window.api.editorPlaybackSetGain(db);
@@ -530,6 +596,7 @@ export const PREPARE_DEBOUNCE_MS = 800;
 const readyPlans = new Set<string>();
 const pendingPlans = new Map<string, Promise<boolean>>();
 let prepareTimer = 0;
+let levelTimer = 0;
 
 function programKey(request: MasterPreviewParams): string {
   // Finjusteringen og den rå gevinsten er ikke en del av programmet: de går som en live
@@ -557,7 +624,9 @@ async function prepareNow(): Promise<void> {
     // fra før tas ut av lyden, men økta (og avspillingen) står.
     if (session) {
       installedKey = null;
+      listenStale.value = false;
       void applySide();
+      sendLiveGain();
     }
     return;
   }
@@ -611,13 +680,29 @@ function cancelListenPrepare(): void {
  */
 export function watchListenPrepare(): () => void {
   let first = true;
+  let firstLevel = true;
   const disposeLevel = effect(() => {
-    // Nivået måles på nytt når kjeden foran det endres; glideren er en live melding.
+    // Nivået måles på nytt når kjeden foran det eller kuttene endres (med ventetid, så flere
+    // kutt på rad ikke bestiller en måling hver); glideren er en live melding.
     void podcastAudio.value;
-    void ensureLevelPlan();
+    void cuts.value;
+    void isRecording.value;
+    window.clearTimeout(levelTimer);
+    levelTimer = 0;
+    if (firstLevel) {
+      firstLevel = false;
+      void ensureLevelPlan();
+      return;
+    }
+    levelTimer = window.setTimeout(() => {
+      levelTimer = 0;
+      void ensureLevelPlan();
+    }, PREPARE_DEBOUNCE_MS);
   });
   const disposeGain = effect(() => {
-    void effectiveGain.value;
+    void autoLevel.value;
+    void trimDb.value;
+    void gainDb.value;
     sendLiveGain();
   });
   const dispose = effect(() => {
@@ -638,6 +723,8 @@ export function watchListenPrepare(): () => void {
     dispose();
     disposeLevel();
     disposeGain();
+    window.clearTimeout(levelTimer);
+    levelTimer = 0;
     cancelListenPrepare();
   };
 }
@@ -652,6 +739,12 @@ export function resetSound(): void {
   gainDb.value = DEFAULT_LEVEL.gainDb;
   levelPlan.value = null;
   levelMeasuring.value = false;
+  levelBusy.value = false;
+  chainPct.value = null;
+  window.clearTimeout(planRetry);
+  planRetry = 0;
+  window.clearTimeout(levelTimer);
+  levelTimer = 0;
   planFor = "";
   planRun = null;
   taleSaid.value = null;

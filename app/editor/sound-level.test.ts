@@ -7,7 +7,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { E, resetFileState } from "./model";
+import { cuts, E, resetFileState } from "./model";
 import { startPlay, teardownPlayback } from "./playback";
 import {
   autoLevel,
@@ -15,6 +15,8 @@ import {
   ensureLevelPlan,
   gainDb,
   levelChoice,
+  chainPct,
+  levelBusy,
   levelMeasuring,
   levelPlan,
   podcastAudio,
@@ -24,6 +26,8 @@ import {
   setTrimDb,
   trimDb,
   watchListenPrepare,
+  LEVEL_BUSY_RETRY_MS,
+  PREPARE_DEBOUNCE_MS,
 } from "./sound";
 import { fakeListen, type FakeListen } from "./test-support/fake-listen-api";
 
@@ -33,6 +37,7 @@ const PLAN = {
   plannedGainDb: 9.5,
   truePeakDb: -8,
   limiterNeeded: false,
+  measurable: true,
 };
 
 let engine: FakeListen;
@@ -135,8 +140,57 @@ describe("målingen", () => {
     await settle();
     expect(n).toBe(1);
     podcastAudio.value = false;
-    await settle();
+    await settle(PREPARE_DEBOUNCE_MS + 10);
     expect(n).toBe(2);
+  });
+
+  it("sender kuttene og lengden, og måler på nytt (med ventetid) når kuttene endres", async () => {
+    const calls: Array<{ cutRegions: unknown; fullLengthSec: number }> = [];
+    (
+      globalThis as unknown as { window: { api: Record<string, unknown> } }
+    ).window.api.editorLevelPlan = (
+      _t: string,
+      _p: boolean,
+      c: { cutRegions: unknown; fullLengthSec: number },
+    ) => {
+      calls.push(c);
+      return Promise.resolve(PLAN);
+    };
+    stop = watchListenPrepare();
+    await settle();
+    expect(calls).toEqual([{ cutRegions: [], fullLengthSec: 3600 }]);
+    E.cuts = [{ id: "c1", start: 10, end: 20 } as never];
+    cuts.value = E.cuts.slice();
+    await settle(PREPARE_DEBOUNCE_MS + 10);
+    expect(calls.at(-1)).toEqual({
+      cutRegions: [{ start: 10, end: 20 }],
+      fullLengthSec: 3600,
+    });
+  });
+
+  it("opptatt (opptak/eksport): stille tilstand uten plan, og nytt forsøk senere", async () => {
+    let n = 0;
+    (
+      globalThis as unknown as { window: { api: Record<string, unknown> } }
+    ).window.api.editorLevelPlan = () => {
+      n++;
+      return Promise.resolve(n === 1 ? "busy" : PLAN);
+    };
+    await ensureLevelPlan();
+    expect(levelBusy.value).toBe(true);
+    expect(levelPlan.value).toBeNull();
+    expect(effectiveGain.value).toBe(0);
+    await settle(LEVEL_BUSY_RETRY_MS + 10);
+    expect(levelBusy.value).toBe(false);
+    expect(levelPlan.value).toEqual(PLAN);
+  });
+
+  it("stille opptak (measurable: false): ingen gevinst", async () => {
+    engine.setPlan({ ...PLAN, plannedGainDb: 0, measurable: false });
+    await ensureLevelPlan();
+    expect(effectiveGain.value).toBe(0);
+    setTrimDb(1);
+    expect(effectiveGain.value).toBe(1);
   });
 
   it("en bakende uten kommandoen gir stille «ingen plan», ikke en feil", async () => {
@@ -164,7 +218,7 @@ describe("glideren er en live melding", () => {
 
     setTrimDb(1.5);
     await settle(1000);
-    expect(engine.gains().at(-1)).toBe(11);
+    expect(engine.gains().at(-1)).toBe(1.5);
     expect(engine.gains().length).toBeGreaterThan(before);
     expect(engine.chains()).toHaveLength(chains);
   });
@@ -188,12 +242,61 @@ describe("glideren er en live melding", () => {
     expect(engine.gains()).toEqual([]);
   });
 
-  it("Auto av: den rå gevinsten er det som sendes", async () => {
+  it("Auto av: den rå gevinsten er det som sendes — etter at en ny kjede er inne", async () => {
     await playing();
+    const chains = engine.chains().length;
     setAutoLevel(false);
     setGainDb(-4);
     await settle(1000);
+    // Auto på/av er en ny kjede (nytt nøytralpunkt), og forskyvningen sendes på nytt etter den.
+    expect(engine.chains().length).toBeGreaterThan(chains);
+    expect(engine.chains().at(-1)).toMatchObject({ autoLevel: false });
     expect(engine.gains().at(-1)).toBe(-4);
+  });
+
+  it("forskyvningen er trimmen, aldri den absolutte gevinsten", async () => {
+    await playing();
+    setTrimDb(2);
+    await settle(1000);
+    expect(effectiveGain.value).toBe(11.5);
+    expect(engine.gains()).not.toContain(11.5);
+    expect(engine.gains().at(-1)).toBe(2);
+  });
+
+  it("venter med forskyvningen mens en kjede av et annet valg ligger i motoren", async () => {
+    await playing();
+    const release = engine.holdChain();
+    setAutoLevel(false);
+    setGainDb(5);
+    await settle(1000);
+    expect(engine.gains()).not.toContain(5);
+    release(true);
+    await settle();
+    expect(engine.gains().at(-1)).toBe(5);
+  });
+
+  it("chainReady sender forskyvningen på nytt", async () => {
+    await playing();
+    setTrimDb(1);
+    await settle(1000);
+    const n = engine.gains().length;
+    engine.emit({ kind: "chainReady" });
+    expect(engine.gains().length).toBe(n + 1);
+    expect(engine.gains().at(-1)).toBe(1);
+  });
+
+  it("chainProgress vises mens kjeden venter, og slukkes av chainReady", async () => {
+    stop = watchListenPrepare();
+    await settle();
+    const release = engine.holdChain();
+    startPlay();
+    await settle();
+    engine.emit({ kind: "chainProgress", pct: 40.4 });
+    expect(chainPct.value).toBe(40);
+    release(true);
+    await settle();
+    engine.emit({ kind: "chainReady" });
+    expect(chainPct.value).toBeNull();
   });
 });
 

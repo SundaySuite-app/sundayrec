@@ -181,23 +181,15 @@ export function buildExportRequest(
  * inline, one copy each, silently drifted apart — the audio copy never sent
  * `videoCodec` at all).
  *
- * `autoLevel` and `trimDb` are not in the generated binding until the Rust side lands and
- * `npm run bindings` runs; `LevelExportRequest` adds them by hand — drop it then.
- *
  * The return type is the GENERATED `EditorExportRequest` binding, so a Rust
  * rename of any field fails `npm run typecheck` right here — the same class
  * of bug a `kind`/`type` split once was for a wire struct: the shim would go on building a payload the backend can no
  * longer parse, quietly, with every other gate green.
  */
-export type LevelExportRequest = EditorExportRequest & {
-  autoLevel: boolean;
-  trimDb: number;
-};
-
 export function toEditorExportRequest(
   kind: "audio" | "video",
   params: Record<string, unknown>,
-): LevelExportRequest {
+): EditorExportRequest {
   const o = params;
   const m = (o.metadata ?? {}) as Record<string, unknown>;
 
@@ -217,9 +209,9 @@ export function toEditorExportRequest(
     podcastAudio: o.podcastAudio === true,
     useIntro: o.useIntro === true,
     useOutro: o.useOutro === true,
-    gainDb: (o.gainDb ?? null) as number | null,
-    autoLevel: o.autoLevel === true,
+    autoLevel: o.autoLevel !== false,
     trimDb: (o.trimDb ?? 0) as number,
+    gainDb: (o.gainDb ?? 0) as number,
     title: (m.title as string) || null,
     speaker: (m.speaker as string) || null,
     description: (m.description as string) || null,

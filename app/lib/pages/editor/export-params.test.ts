@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
+import type { EditorExportRequest } from "@legacy/bindings/EditorExportRequest";
 import {
   buildExportRequest,
   exportLevelSummary,
-  type LevelExportRequest,
   jinglesSupportedForFile,
   toEditorExportRequest,
   EXPORT_PHASES,
@@ -171,16 +171,16 @@ describe("toEditorExportRequest — the seam to EditorExportRequest", () => {
       podcastAudio: false,
       useIntro: false,
       useOutro: false,
-      gainDb: null,
-      autoLevel: false,
+      autoLevel: true,
       trimDb: 0,
+      gainDb: 0,
       title: "Søndag",
       speaker: null,
       description: null,
       album: null,
       date: null,
       videoCodec: null,
-    } satisfies LevelExportRequest);
+    } satisfies EditorExportRequest);
   });
 
   it("maps a full video buildExportRequest() — bitrate/bitDepth null, format+videoCodec from the video fields", () => {
@@ -204,16 +204,16 @@ describe("toEditorExportRequest — the seam to EditorExportRequest", () => {
       podcastAudio: false,
       useIntro: false,
       useOutro: false,
-      gainDb: null,
-      autoLevel: false,
+      autoLevel: true,
       trimDb: 0,
+      gainDb: 0,
       title: "Søndag",
       speaker: null,
       description: null,
       album: null,
       date: null,
       videoCodec: "h265",
-    } satisfies LevelExportRequest);
+    } satisfies EditorExportRequest);
   });
 
   it("carries the folder token to the wire, and never a path someone slipped in", () => {
@@ -355,10 +355,11 @@ describe("Auto-nivå on the wire", () => {
     expect(toEditorExportRequest("video", params).autoLevel).toBe(false);
   });
 
-  it("leaves the fields out when the caller does not know the choice", () => {
+  it("defaults to Auto-nivå on with no trim and no raw gain when the caller does not know the choice", () => {
     const wire = toEditorExportRequest("audio", buildExportRequest(base));
-    expect(wire.autoLevel).toBe(false);
+    expect(wire.autoLevel).toBe(true);
     expect(wire.trimDb).toBe(0);
+    expect(wire.gainDb).toBe(0);
   });
 });
 

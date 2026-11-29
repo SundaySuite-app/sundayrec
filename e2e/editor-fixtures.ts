@@ -2,7 +2,7 @@ import { BOOT_FIXTURES, fn, type Fixtures } from "./harness";
 import type { EditorMediaInfo } from "../legacy/bindings/EditorMediaInfo";
 import type { EditorExportResult } from "../legacy/bindings/EditorExportResult";
 import type { OpenedRecording } from "../legacy/bindings/OpenedRecording";
-import type { LevelPlan } from "../app/lib/level-plan";
+import type { LevelPlan } from "../legacy/bindings/LevelPlan";
 
 // The editor's fixtured recording — ONE recipe, read by both shells.
 //
@@ -114,12 +114,13 @@ export function editorFixtures(over: Fixtures = {}): Fixtures {
   };
 }
 
-/** `editor_level_plan` — typed as the hand-written `LevelPlan` (swap for the ts-rs binding). */
+/** `editor_level_plan` — typed as the generated `LevelPlan` binding. */
 export const LEVEL_PLAN: LevelPlan = {
   integratedLufs: -25.5,
   plannedGainDb: 9.5,
   truePeakDb: -8,
   limiterNeeded: false,
+  measurable: true,
 };
 
 /** The token `editor_export` puts in its result for the delivered file — what

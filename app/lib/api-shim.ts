@@ -33,7 +33,6 @@ import {
 } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { t } from "./i18n";
-import type { LevelPlan } from "./level-plan";
 import type { PruneSummary } from "../../legacy/bindings/PruneSummary";
 import type { TrashEntry } from "../../legacy/bindings/TrashEntry";
 import type { EditorListenAction } from "../../legacy/bindings/EditorListenAction";
@@ -1588,32 +1587,6 @@ const api: Record<string, unknown> = {
       /* a transport click with nothing to act on */
     }
   },
-  /** Auto-nivå: measure the programme and plan the gain to the target. `null` when the command
-   *  is missing (older backend) or fails — QUIETLY, no toast: Auto-nivå then shows without
-   *  numbers and the export still carries the choice. Arg naming follows `editor_tale_said`. */
-  editorLevelPlan: async (
-    sourceToken: string,
-    podcastAudio: boolean,
-  ): Promise<LevelPlan | null> => {
-    try {
-      const plan = await invoke<LevelPlan | null>("editor_level_plan", {
-        sourceToken,
-        podcastAudio,
-      });
-      return plan && Number.isFinite(plan.plannedGainDb) ? plan : null;
-    } catch {
-      return null;
-    }
-  },
-  /** Live gain (dB, absolute, on the «Etter» side) while the engine plays — no chain rebuild.
-   *  Never rejects: a missing command just means the new level is heard from the next play. */
-  editorPlaybackSetGain: async (db: number) => {
-    try {
-      await invoke("editor_playback_set_gain", { db });
-    } catch {
-      /* older backend, or nothing playing */
-    }
-  },
   /** Stop the listening and let go of the sound card. Never rejects. */
   editorListenClose: async () => {
     try {
@@ -1626,26 +1599,29 @@ const api: Record<string, unknown> = {
    *  after the clean-up chain (`podcastAudio`), the gain to −16 LUFS (trim 0), the true peak,
    *  and whether the −1 dBTP limiter is needed. One streamed pass, cached per recording + chain
    *  choice + cuts. `cuts`/`fullLengthSec` are optional (default: the whole recording).
-   *  Resolves to `null` when it cannot be measured (busy, gone, failed). */
+   *  Resolves to `"busy"` while a recording or export runs (`level_plan_busy`: try again later) and
+   *  to `null` when it cannot be measured (older backend without the command, gone, failed) —
+   *  both QUIETLY, no toast. */
   editorLevelPlan: async (
     sourceToken: string,
     podcastAudio: boolean,
     cuts?: { cutRegions: EditorCutRegion[]; fullLengthSec: number },
-  ): Promise<LevelPlan | null> => {
+  ): Promise<LevelPlan | "busy" | null> => {
     try {
-      return await invoke<LevelPlan>("editor_level_plan", {
+      const plan = await invoke<LevelPlan>("editor_level_plan", {
         sourceToken,
         podcastAudio,
         cutRegions: cuts?.cutRegions ?? null,
         fullLengthSec: cuts?.fullLengthSec ?? null,
       });
-    } catch {
-      return null;
+      return plan && Number.isFinite(plan.plannedGainDb) ? plan : null;
+    } catch (e) {
+      return ipcErrText(e).includes("level_plan_busy") ? "busy" : null;
     }
   },
-  /** The live level in dB on «Etter» of the open listening session: the trim slider with
-   *  «Auto-nivå» on, the raw gain with it off. Audible at once (smoothed, nothing re-rendered).
-   *  Never rejects. */
+  /** The live level OFFSET in dB on «Etter» of the open listening session, relative to the
+   *  chain's baked neutral point: the trim slider with «Auto-nivå» on, the raw gain with it off
+   *  (never the absolute gain). Audible at once (smoothed, nothing re-rendered). Never rejects. */
   editorPlaybackSetGain: async (db: number) => {
     try {
       await invoke("editor_playback_set_gain", { db });

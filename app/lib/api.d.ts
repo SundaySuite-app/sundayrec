@@ -370,25 +370,18 @@ declare global {
       ) => Promise<boolean>;
       /** Play, pause, jump (source seconds), choose Før/Etter or set new cuts. Never rejects. */
       editorListenTransport: (action: EditorListenAction) => Promise<void>;
-      /** Auto-nivå: the planned gain for the programme (LUFS target), or null when
-       *  the backend cannot say (missing command, failure). Never rejects. */
-      editorLevelPlan: (
-        sourceToken: string,
-        podcastAudio: boolean,
-      ) => Promise<import("./level-plan").LevelPlan | null>;
-      /** Live gain in dB for «Etter» while playing. Never rejects. */
-      editorPlaybackSetGain: (db: number) => Promise<void>;
       /** Stop the listening and release the sound card. Never rejects. */
       editorListenClose: () => Promise<void>;
       /** The one level stage's plan for this recording (see `editor_level_plan`):
        *  loudness after the clean-up chain, the gain to −16 LUFS, true peak, limiter
-       *  needed. `null` when it cannot be measured. */
+       *  needed. `"busy"` during a recording/export, `null` when it cannot be measured. */
       editorLevelPlan: (
         sourceToken: string,
         podcastAudio: boolean,
         cuts?: { cutRegions: EditorCutRegion[]; fullLengthSec: number },
-      ) => Promise<LevelPlan | null>;
-      /** Live level in dB on «Etter» (trim with Auto-nivå, raw gain without). Never rejects. */
+      ) => Promise<LevelPlan | "busy" | null>;
+      /** Live level OFFSET in dB on «Etter», relative to the chain's baked neutral point (trim with
+       *  Auto-nivå, raw gain without). Never rejects. */
       editorPlaybackSetGain: (db: number) => Promise<void>;
       /** Reveal the rotating log folder in Finder/Explorer (falls back to the
        *  folder itself before the first line is written). No path in, none out —

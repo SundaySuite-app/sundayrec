@@ -29,7 +29,7 @@ import { effect } from "@preact/signals";
 import { videoSyncAction } from "@lib/pages/editor/video-sync";
 import { useEffect, useRef } from "preact/hooks";
 
-import { t } from "../i18n";
+import { t, tf } from "../i18n";
 import { Icon } from "../ui/Icon/Icon";
 import { Segmented } from "../ui/Segmented/Segmented";
 import { keepWindow, timecode } from "./editor-core";
@@ -45,6 +45,7 @@ import { togglePlay } from "./playback";
 import { PLAY_KEYS_ARIA, playShortcutHint } from "./shortcut-labels";
 import {
   listenError,
+  chainPct,
   listenPreparing,
   listenSide,
   listenStopped,
@@ -131,9 +132,12 @@ export function Transport() {
 /** Én ærlig setning under transporten når «Etter» venter, feilet eller ble stoppet. */
 function ListenNotice() {
   if (listenPreparing.value) {
+    const pct = chainPct.value;
     return (
       <p data-testid="editor-listen-busy" class={styles.hint}>
-        {t("app.editor.listenPreparing")}
+        {pct === null
+          ? t("app.editor.listenPreparing")
+          : tf("app.editor.chainProgress", { pct })}
       </p>
     );
   }

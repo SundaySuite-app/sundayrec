@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 
+import { emit, spyEvents } from "./events";
 import { boot, fn, SETTLED_SETTINGS, type Fixtures } from "./harness";
 import { DURATION, editorFixtures, RECORDING_ID } from "./editor-fixtures";
 
@@ -22,6 +23,7 @@ const PLAN_6 = {
   plannedGainDb: 6,
   truePeakDb: -12,
   limiterNeeded: false,
+  measurable: true,
 };
 
 async function openEditor(page: Page, over: Fixtures = {}): Promise<void> {
@@ -168,7 +170,7 @@ test.describe("Auto-nivå", () => {
     await expect(page.getByTestId("editor-level-slider")).toBeVisible();
   });
 
-  test("glideren er en live melding mens det spiller — ingen ny kjede", async ({
+  test("glideren er en live forskyvning mens det spiller: Auto på sender trimmen, Auto av den rå gevinsten", async ({
     page,
   }) => {
     await openEditor(page, { editor_level_plan: PLAN_6 });
@@ -186,17 +188,58 @@ test.describe("Auto-nivå", () => {
             }
           ).__E2E_LISTEN__.filter((c) => c.cmd === "chain").length,
       );
-    const before = await chains();
-    await setSlider(page, 2);
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () =>
-            (window as unknown as { __E2E_GAINS__?: number[] }).__E2E_GAINS__,
+    const lastGain = () =>
+      page.evaluate(() =>
+        (window as unknown as { __E2E_GAINS__?: number[] }).__E2E_GAINS__?.at(
+          -1,
         ),
-      )
-      .toEqual([8]);
+      );
+    const before = await chains();
+    // Auto på: trimmen (+2), ikke den absolutte gevinsten (6 + 2 = 8). Ingen ny kjede.
+    await setSlider(page, 2);
+    await expect.poll(lastGain).toBe(2);
     expect(await chains()).toBe(before);
+
+    // Auto av er et nytt nøytralpunkt, altså en ny kjede; så går den rå gevinsten.
+    await page.getByTestId("editor-autolevel").click();
+    await setSlider(page, 3);
+    await expect.poll(lastGain).toBe(3);
+    expect(await chains()).toBeGreaterThan(before);
+  });
+
+  test("stille opptak: rolig tekst, ingen gevinst", async ({ page }) => {
+    await openEditor(page, {
+      editor_level_plan: { ...PLAN_6, plannedGainDb: 0, measurable: false },
+    });
+    await expect(page.getByTestId("editor-autolevel-state")).toHaveText(
+      "Ingen lyd å justere – opptaket er stille.",
+    );
+    await expect.poll(() => canvasAttr(page, "data-gain")).toBe("1.000");
+  });
+
+  test("chainProgress og chainReady: «Gjør klar lyd … 40 %» til kjeden er inne", async ({
+    page,
+  }) => {
+    await spyEvents(page);
+    await openEditor(page, {
+      editor_level_plan: PLAN_6,
+      editor_listen_chain: fn(`() => new Promise((resolve) => {
+        (window.__E2E_LISTEN__ ||= []).push({ cmd: "chain" });
+        window.__E2E_FINISH_CHAIN__ = () => resolve(true);
+      })`),
+    });
+    await page.getByTestId("editor-play").click();
+    await emit(page, "editor-listen", { kind: "chainProgress", pct: 40 });
+    await expect(page.getByTestId("editor-listen-busy")).toHaveText(
+      "Gjør klar lyd … 40 %",
+    );
+    await page.evaluate(() =>
+      (
+        window as unknown as { __E2E_FINISH_CHAIN__: () => void }
+      ).__E2E_FINISH_CHAIN__(),
+    );
+    await emit(page, "editor-listen", { kind: "chainReady" });
+    await expect(page.getByTestId("editor-listen-busy")).toHaveCount(0);
   });
 
   test("nivåvalget følger eksporten, og eksportarket sier det samme", async ({

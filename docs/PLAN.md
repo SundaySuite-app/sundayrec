@@ -90,6 +90,11 @@ Ingenting av dette kan bevises i den headless gaten. Gå gjennom det på
 - [ ] **H.264-avspilling i redigeringen:** et videoopptak spilles i `<video>` i WKWebView (Mac) og WebView2 (Windows); spill, søk og pause følger spillehodet, og bildet står i takt med lyden etter klipp.
 - [ ] **Hold-for-stopp med VoiceOver og Narrator:** knappen leses opp som «Hold inne for å stoppe», et klikk fra skjermleseren åpner bekreftelsen, Escape lar opptaket gå; og med tastatur holder Mellomrom/Enter i ett sekund.
 - [ ] **Planlagt opptak med «+30» og «∞» på ekte utstyr:** en tid noen minutter fram; «+30» flytter slutten, «∞» gjør at det aldri stopper av seg selv, og Tab i opptaksmodus går bare mellom Hold, +30 og ∞.
+- [ ] **v0.35 Auto-nivå på ekte lydkort:** dra «Juster»-glideren mens det spiller og lytt etter at gevinsten glir uten klikk (~10 ms rampe); og at «Etter» krysstoner fra tørr til behandlet lyd når kjeden er klar («Gjør klar lyd … NN %» forsvinner). Bytt Auto-nivå av/på og «Podkastklar lyd» mens det spiller: ny kjede, og forskyvningen skal ligge riktig etterpå.
+- [ ] **v0.35 målingen på en 90 minutter lang fil:** tid og minne for `editor_level_plan` (strømmet, ingen hel-fil-buffer) og for kjeden til «Etter»; opptak og eksport skal gå foran (`level_plan_busy` gir rolig tekst og nytt forsøk).
+- [ ] **v0.35 oppsettet i WebView2 (Windows):** én flate på full bredde (data-editor), verktøyraden bryter under ~900 px, og bølgeformen tegner gevinsten med advarselskant.
+- [ ] **v0.35 gammel redigeringstilstand fra v0.34:** åpne et opptak med kutt/valg lagret i v0.34 og se at det leses uten feil (ingen Klipp/Lyd-steg, Auto-nivå på som standard).
+- [ ] **v0.35 forhåndslyttingen kan klippe hardt:** skyves den live gevinsten forbi begrenseren som er bakt i kjeden, kan lyttingen klippe; eksporten er eksakt (begrenser etter planen). Lytt og sammenlign med en eksportert fil.
 - [ ] Øvrige riggpunkter som alt sto åpne fra v0.30.x (Mac-boksen, Windows-boksen, videorunden, klappetesten over 90 min, Bluetooth-forsinkelse på spillehodet) — se [RIG-DAY.md](RIG-DAY.md).
 
 ## Åpent — eier (Richard)

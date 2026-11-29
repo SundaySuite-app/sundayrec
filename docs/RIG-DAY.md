@@ -1087,7 +1087,7 @@ hopp tok, og til slutt `underruns`, `xruns` og sanntidsfaktoren.
 
 ## (b) Før/Etter og profilbytte mens det spiller (B5b)
 
-Lyd-steget i Rediger lytter nå på avspillingsmotoren (B5a), ikke på en gjengitt
+Redigeringsflaten (én flate, uten eget Lyd-steg) lytter på avspillingsmotoren (B5a), ikke på en gjengitt
 mp3: «Før» (originalen, med kuttene) og «Etter» (gjennom profilens kjede, på
 nivået eksporten gir) ligger begge klare, og valget er en krysstoning på 20 ms i
 lydtråden. Ca. 15 min på Macen; samme på Windows-boksen. Hodetelefoner.
@@ -1106,13 +1106,13 @@ lydtråden. Ca. 15 min på Macen; samme på Windows-boksen. Hodetelefoner.
       og støyfjerner skal ikke «pumpe» rett etter bytte (den nye kjeden varmes opp
       på det siste sekundet før den slippes inn). **Forventet:** `underruns 0`,
       `last chain warm-up` under ca. 200 ms (målt på Macen: 75 ms).
-- [ ] **I appen.** Rediger → åpne et ekte opptak → steget Lyd → «Etter» → spill.
+- [ ] **I appen.** Rediger → åpne et ekte opptak → «Etter» står valgt på transporten → spill.
       Trykk «Før» og «Etter» om og om igjen mens det spiller: skal høres med en
       gang, uten ventetekst og uten pause. Bytt så mellom «Tale» og «Tale og
       musikk» mens det spiller: en kort melding om å gjøre klar lyttingen kan
       stå en stund første gang for hvert valg (hele opptaket måles), mens den
       gamle lyden fortsetter; så kommer den nye inn uten klikk. Trykk pause og
-      spill igjen (fortsetter der det stod), og forlat steget (lyden stopper).
+      spill igjen (fortsetter der det stod), og forlat redigeringen (lyden stopper).
       **Lytt etter:** klikk ved hvert bytte, ekko eller kam i overgangen,
       pumping etter profilbytte; og at tidspunktet ved knappen følger lyden.
       **Windows:** samme på rigg-PC-en; i tillegg at lyden ikke hakker mens

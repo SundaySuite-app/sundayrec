@@ -26,6 +26,7 @@ import {
   autoLevel,
   effectiveGain,
   gainDb,
+  levelBusy,
   levelMeasuring,
   levelPlan,
   setAutoLevel,
@@ -43,7 +44,11 @@ function decimalSeparator(): string {
 export function autoLevelState(): string {
   if (!autoLevel.value) return "";
   if (levelMeasuring.value) return t("app.editor.levelMeasuring");
-  if (levelPlan.value === null) return "";
+  if (levelBusy.value) return t("app.editor.levelBusy");
+  const plan = levelPlan.value;
+  if (plan === null) return "";
+  // Stille opptak: ingenting å normalisere, og ingen gevinst å love.
+  if (!plan.measurable) return t("app.editor.levelSilent");
   return tf("app.editor.autoLevelState", {
     gain: formatDb(effectiveGain.value, decimalSeparator()),
   });
