@@ -260,6 +260,91 @@ pub fn parse_pmset_repeating(stdout: &str) -> Vec<WeeklyWake> {
     out
 }
 
+/// One line of the «Repeating power events» section of `pmset -g sched`, of ANY
+/// kind — the wake ones [`parse_pmset_repeating`] reads, but also the shutdown,
+/// sleep and restart events an owner or an IT policy may have set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepeatingEvent {
+    /// The event type as `pmset` prints it, lower-cased (`wakepoweron`,
+    /// `shutdown`, `sleep` …); empty for a line that could not be read.
+    pub kind: String,
+    /// A wake / power-on event.
+    pub is_wake: bool,
+    /// When it repeats, if the line could be read.
+    pub weekly: Option<WeeklyWake>,
+}
+
+/// Every repeating event in `pmset -g sched`, wake or not. A line in the section
+/// that cannot be read is KEPT (as an unreadable event): it is somebody's, and
+/// [`repeat_is_safe`] treats it as foreign.
+pub fn parse_pmset_repeating_events(stdout: &str) -> Vec<RepeatingEvent> {
+    static ROW: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)^([a-z]+)\s+at\s+(\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?)\s+every\s+(.+?)\s*$",
+        )
+        .unwrap()
+    });
+    let mut out = Vec::new();
+    let mut in_repeating = false;
+    for raw in stdout.lines() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let lower = line.to_lowercase();
+        if lower.starts_with("repeating power events") {
+            in_repeating = true;
+            continue;
+        }
+        if lower.ends_with(':') {
+            in_repeating = false;
+            continue;
+        }
+        if !in_repeating {
+            continue;
+        }
+        let kind = ROW
+            .captures(line)
+            .map(|c| c[1].to_lowercase())
+            .unwrap_or_default();
+        let is_wake = matches!(
+            kind.as_str(),
+            "wake" | "wakeorpoweron" | "wakepoweron" | "poweron"
+        );
+        let weekly = parse_pmset_repeating(&format!("Repeating power events:\n{line}"))
+            .into_iter()
+            .next();
+        out.push(RepeatingEvent {
+            kind,
+            is_wake,
+            weekly,
+        });
+    }
+    out
+}
+
+/// May SundayRec install its `pmset repeat` wake? `pmset repeat` REPLACES the
+/// whole repeating set, so it is only safe when nothing in it belongs to
+/// somebody else: every event there must be a wake event that is ours — the one
+/// we would install, or (`had_repeat`) the one we installed earlier. A
+/// shutdown/sleep/restart event, an unreadable line, or a foreign wake event
+/// means «do not touch the repeat; use absolute events only».
+pub fn repeat_is_safe(events: &[RepeatingEvent], ours: &WeeklyWake, had_repeat: bool) -> bool {
+    events.iter().all(|e| {
+        e.is_wake
+            && (had_repeat
+                || e.weekly.as_ref().is_some_and(|w| {
+                    w.time == ours.time && {
+                        let mut a = w.days.clone();
+                        let mut b = ours.days.clone();
+                        a.sort_unstable();
+                        b.sort_unstable();
+                        a == b
+                    }
+                }))
+    })
+}
+
 fn parse_every_days(s: &str) -> Option<Vec<u8>> {
     let lower = s.to_lowercase();
     let t = lower.trim();
@@ -490,6 +575,50 @@ pub fn utf16le_with_bom(s: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sunday_wake() -> WeeklyWake {
+        WeeklyWake {
+            days: vec![6],
+            time: NaiveTime::from_hms_opt(10, 50, 0).unwrap(),
+        }
+    }
+
+    #[test]
+    fn a_foreign_repeating_event_blocks_the_pmset_repeat() {
+        let ours = sunday_wake();
+        let none = parse_pmset_repeating_events("Scheduled power events:\n [0] wake at 11/29/26\n");
+        assert!(repeat_is_safe(&none, &ours, false), "nothing there");
+        let mine = parse_pmset_repeating_events(
+            "Repeating power events:\n  wakepoweron at 10:50AM every Sunday\n",
+        );
+        assert_eq!(mine.len(), 1);
+        assert!(
+            repeat_is_safe(&mine, &ours, false),
+            "the very event we would set"
+        );
+        // An IT nightly shutdown.
+        let it = parse_pmset_repeating_events(
+            "Repeating power events:\n  shutdown at 11:00PM every day\n  wakepoweron at 10:50AM every Sunday\n",
+        );
+        assert_eq!(it.len(), 2);
+        assert!(!repeat_is_safe(&it, &ours, false));
+        assert!(
+            !repeat_is_safe(&it, &ours, true),
+            "had_repeat does not excuse a shutdown"
+        );
+        // A foreign wake: not ours unless we installed one earlier.
+        let other = parse_pmset_repeating_events(
+            "Repeating power events:\n  wakepoweron at 6:00AM every weekday\n",
+        );
+        assert!(!repeat_is_safe(&other, &ours, false));
+        assert!(
+            repeat_is_safe(&other, &ours, true),
+            "our older version, replaced in place"
+        );
+        // A line nobody can read is somebody's.
+        let odd = parse_pmset_repeating_events("Repeating power events:\n  something odd\n");
+        assert!(!repeat_is_safe(&odd, &ours, true));
+    }
 
     #[test]
     fn the_wake_task_is_named_per_user_and_the_task_misses_nothing() {

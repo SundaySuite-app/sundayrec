@@ -77,8 +77,8 @@ use sundayrec_core::wake::{
 };
 use sundayrec_core::wake_layout::{
     SCHEDULED_ARG, WAKE_HORIZON_DAYS, WIN_TASK_NAME_LEGACY, WakeLayout, coverage_end,
-    expand_weekly, layout_key, needs_renewal, parse_pmset_repeating, plan_wake_layout,
-    utf16le_with_bom, win_wake_task_xml,
+    expand_weekly, layout_key, needs_renewal, parse_pmset_repeating, parse_pmset_repeating_events,
+    plan_wake_layout, repeat_is_safe, utf16le_with_bom, win_wake_task_xml,
 };
 
 use crate::util::lock_recover;
@@ -241,6 +241,10 @@ struct Armed {
     /// root, and this pass may not ask. Kept (and persisted) until an
     /// admin-capable reschedule can do it; the plan health says so calmly.
     cancel_pending: bool,
+    /// macOS: somebody else's `pmset repeat` event exists (a nightly shutdown, a
+    /// foreign wake), and `pmset repeat` would replace it — so the layout is
+    /// absolute `schedule wake` events only.
+    repeat_blocked: bool,
 }
 
 /// The `app_setting` key the armed state is persisted under.
@@ -266,6 +270,9 @@ struct ArmedState {
     /// See [`Armed::cancel_pending`]. Absent in states an older build wrote.
     #[serde(default)]
     cancel_pending: bool,
+    /// See [`Armed::repeat_blocked`]. Absent in states an older build wrote.
+    #[serde(default)]
+    repeat_blocked: bool,
     armed_at: String,
 }
 
@@ -372,8 +379,8 @@ impl WakeEngine {
         if points.is_empty() {
             return (None, None);
         }
-        let key = layout_key(&layout_for(self.platform, &points));
         let armed = lock_recover(&self.armed).clone();
+        let key = layout_key(&layout_for(self.platform, &points, armed.repeat_blocked));
         (
             Some(armed.key.as_deref() == Some(key.as_str())),
             armed.valid_until,
@@ -409,6 +416,7 @@ impl WakeEngine {
             valid_until: armed.valid_until.as_ref().map(fmt_local),
             has_repeat: armed.has_repeat,
             cancel_pending: armed.cancel_pending,
+            repeat_blocked: armed.repeat_blocked,
             armed_at: fmt_local(&now),
         };
         let Ok(json) = serde_json::to_string(&state) else {
@@ -446,13 +454,13 @@ impl WakeEngine {
         } else {
             Vec::new()
         };
-        let layout = layout_for(self.platform, &points);
-        let key = layout_key(&layout);
-
         // Dedup / stale-clear decision (pure, tested in core). We read the last
         // applied key, then decide; a poisoned lock is recovered rather than
         // panicking the supervisor thread that calls this.
         let armed = lock_recover(&self.armed).clone();
+        let mut repeat_blocked = armed.repeat_blocked;
+        let mut layout = layout_for(self.platform, &points, repeat_blocked);
+        let mut key = layout_key(&layout);
         if !wake_from_sleep
             && armed.key.as_deref().is_none_or(str::is_empty)
             && !armed.has_repeat
@@ -473,6 +481,31 @@ impl WakeEngine {
             };
         }
 
+        // About to hand the OS a `pmset repeat`: it replaces EVERYTHING in the
+        // repeating set, so look first. Somebody else's event there (an IT
+        // shutdown, a foreign wake) and the layout becomes absolute events only.
+        let mac = matches!(self.platform, WakePlatform::MacArm | WakePlatform::MacIntel);
+        if mac && let Some(ours) = layout_for(self.platform, &points, false).weekly.first() {
+            let blocked = match run_text(self.shell.as_ref(), &plan_mac_sched()).await {
+                Ok(text) => {
+                    !repeat_is_safe(&parse_pmset_repeating_events(&text), ours, armed.has_repeat)
+                }
+                // Cannot read it: behave as before rather than lose the repeat.
+                Err(_) => false,
+            };
+            if blocked != repeat_blocked {
+                repeat_blocked = blocked;
+                layout = layout_for(self.platform, &points, repeat_blocked);
+                key = layout_key(&layout);
+                if blocked {
+                    tracing::warn!(
+                        "wake: another repeating power event exists — not touching `pmset \
+                         repeat`, using absolute wake events only"
+                    );
+                }
+            }
+        }
+
         let result = schedule_os_wakes(
             self.shell.as_ref(),
             self.timers.as_ref(),
@@ -481,10 +514,10 @@ impl WakeEngine {
             now,
             allow_admin,
             armed.has_repeat,
+            repeat_blocked,
             &self.task_env,
         )
         .await;
-        let mac = matches!(self.platform, WakePlatform::MacArm | WakePlatform::MacIntel);
         // A cancel that needs root, asked of a pass that may not ask: nothing
         // is wrong with any WAKE (there are none to arm) — remember that the
         // old one is still there, and do not retry on every pass.
@@ -499,6 +532,7 @@ impl WakeEngine {
                 valid_until: None,
                 has_repeat: armed.has_repeat,
                 cancel_pending: true,
+                repeat_blocked: false,
             };
             *lock_recover(&self.armed) = owed.clone();
             self.persist(&owed, now).await;
@@ -515,9 +549,14 @@ impl WakeEngine {
             let now_armed = Armed {
                 key: Some(key),
                 valid_until: coverage_end(&layout, now),
-                has_repeat: matches!(self.platform, WakePlatform::MacArm | WakePlatform::MacIntel)
-                    && !layout.weekly.is_empty(),
+                // Blocked: our repeat (if any) was left alone, not replaced.
+                has_repeat: if repeat_blocked {
+                    armed.has_repeat
+                } else {
+                    mac && !layout.weekly.is_empty()
+                },
                 cancel_pending: false,
+                repeat_blocked,
             };
             *lock_recover(&self.armed) = now_armed.clone();
             self.persist(&now_armed, now).await;
@@ -616,9 +655,15 @@ impl WakeEngine {
 
 /// The layout `platform` can hold: macOS has ONE repeating wake event, Windows
 /// a task with any number of weekly triggers.
-fn layout_for(platform: WakePlatform, points: &[NaiveDateTime]) -> WakeLayout {
+fn layout_for(
+    platform: WakePlatform,
+    points: &[NaiveDateTime],
+    repeat_blocked: bool,
+) -> WakeLayout {
     match platform {
-        WakePlatform::MacArm | WakePlatform::MacIntel => plan_wake_layout(points, 1),
+        WakePlatform::MacArm | WakePlatform::MacIntel => {
+            plan_wake_layout(points, if repeat_blocked { 0 } else { 1 })
+        }
         _ => plan_wake_layout(points, usize::MAX),
     }
 }
@@ -656,6 +701,7 @@ fn armed_from_state(
         valid_until,
         has_repeat: state.has_repeat,
         cancel_pending: state.cancel_pending,
+        repeat_blocked: state.repeat_blocked,
     })
 }
 
@@ -668,11 +714,12 @@ async fn schedule_os_wakes(
     now: NaiveDateTime,
     allow_admin: bool,
     had_repeat: bool,
+    repeat_blocked: bool,
     task_env: &TaskEnv,
 ) -> WakeResult {
     match platform {
         WakePlatform::MacArm | WakePlatform::MacIntel => {
-            schedule_mac(shell, points, allow_admin, had_repeat).await
+            schedule_mac(shell, points, allow_admin, had_repeat, repeat_blocked).await
         }
         WakePlatform::Win => schedule_windows_task(shell, timers, points, now, task_env).await,
         _ => WakeResult::fail(WakeErrorReason::Unsupported, None),
@@ -692,17 +739,20 @@ async fn schedule_mac(
     points: &[NaiveDateTime],
     allow_admin: bool,
     had_repeat: bool,
+    repeat_blocked: bool,
 ) -> WakeResult {
     // Clear our previously-scheduled wakes (best-effort). Scoped to
     // `WAKE_OWNER`, which the manual test-wake deliberately does NOT share: a
     // reschedule replaces the SCHEDULE's wakes, not every wake in the app.
     let _ = run_text(shell, &plan_mac_cancel_all(WAKE_OWNER)).await;
 
-    let layout = plan_wake_layout(points, 1);
+    // Blocked (somebody else's repeating event): no weekly part at all, and no
+    // `repeat cancel` either — it would clear THEIR event as well.
+    let layout = plan_wake_layout(points, if repeat_blocked { 0 } else { 1 });
     let mut cmds: Vec<MacWake> = Vec::new();
     match layout.weekly.first() {
         Some(w) => cmds.push(MacWake::Repeat(w.clone())),
-        None if had_repeat => cmds.push(MacWake::CancelRepeat),
+        None if had_repeat && !repeat_blocked => cmds.push(MacWake::CancelRepeat),
         None => {}
     }
     cmds.extend(layout.one_offs.iter().map(|d| MacWake::At(*d)));
@@ -1358,6 +1408,7 @@ mod tests {
             &[dtm("2026-05-31 10:20"), dtm("2026-06-10 10:20")],
             false,
             false,
+            false,
         )
         .await;
         assert!(res.ok);
@@ -1389,6 +1440,7 @@ mod tests {
             &[dtm("2026-05-31 10:20"), dtm("2026-06-10 10:20")],
             false,
             false,
+            false,
         )
         .await;
         assert!(!res.ok);
@@ -1405,7 +1457,7 @@ mod tests {
                 .otherwise(Ok(CmdOutput::ok(""))),
         );
         let points = [dtm("2026-05-31 10:20"), dtm("2026-06-10 10:20")];
-        let res = schedule_mac(shell.as_ref(), &points, true, false).await;
+        let res = schedule_mac(shell.as_ref(), &points, true, false, false).await;
         assert!(res.ok);
         assert_eq!(res.count, Some(2));
         // ONE prompt, not one per wake point — two password dialogs in a row is
@@ -1433,7 +1485,14 @@ mod tests {
                 )
                 .otherwise(Ok(CmdOutput::failed(1, "not authorized"))),
         );
-        let res = schedule_mac(shell.as_ref(), &[dtm("2026-05-31 10:20")], true, false).await;
+        let res = schedule_mac(
+            shell.as_ref(),
+            &[dtm("2026-05-31 10:20")],
+            true,
+            false,
+            false,
+        )
+        .await;
         assert!(!res.ok);
         assert_eq!(res.reason.as_deref(), Some("cancelled"));
         assert!(res.message.is_none());
@@ -1449,7 +1508,14 @@ mod tests {
                 )
                 .otherwise(Ok(CmdOutput::failed(1, "not authorized"))),
         );
-        let res = schedule_mac(shell.as_ref(), &[dtm("2026-05-31 10:20")], true, false).await;
+        let res = schedule_mac(
+            shell.as_ref(),
+            &[dtm("2026-05-31 10:20")],
+            true,
+            false,
+            false,
+        )
+        .await;
         assert_eq!(res.reason.as_deref(), Some("permission"));
         assert!(res.message.unwrap().contains("Operation not permitted"));
     }
@@ -1457,7 +1523,7 @@ mod tests {
     #[tokio::test]
     async fn mac_empty_schedule_cancels_and_registers_nothing() {
         let shell = Arc::new(FakeShell::new());
-        let res = schedule_mac(shell.as_ref(), &[], true, false).await;
+        let res = schedule_mac(shell.as_ref(), &[], true, false, false).await;
         assert!(res.ok);
         assert_eq!(res.count, Some(0));
         assert_eq!(shell.log(), vec!["pmset schedule cancelall SundayRec"]);
@@ -1543,6 +1609,7 @@ mod tests {
             &[dtm("2026-05-31 10:20")],
             dtm("2026-05-31 10:00"),
             true,
+            false,
             false,
             &test_task_env(),
         )
@@ -2066,6 +2133,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn mac_never_replaces_somebody_elses_repeating_event() {
+        let now = dtm("2026-05-30 12:00");
+        let shell = Arc::new(FakeShell::new().on(
+            "pmset -g sched",
+            Ok(CmdOutput::ok(
+                "Repeating power events:\n  shutdown at 11:00PM every day\n",
+            )),
+        ));
+        let engine = WakeEngine::with(shell.clone(), no_timers(), WakePlatform::MacArm);
+        let res = engine.reschedule(&eight_sundays(), now, true, false).await;
+        assert!(res.ok, "{res:?}");
+        assert_eq!(shell.count("pmset repeat"), 0, "{:?}", shell.log());
+        assert_eq!(shell.count("schedule wake"), 8, "absolute events instead");
+        // The decision is remembered, so the next pass is a no-op.
+        let n = shell.log().len();
+        assert!(
+            engine
+                .reschedule(&eight_sundays(), now, true, false)
+                .await
+                .ok
+        );
+        assert_eq!(shell.log().len(), n);
+        // …and emptying the plan does not `repeat cancel` their event either.
+        let _ = engine.reschedule(&[], now, true, true).await;
+        assert_eq!(shell.count("pmset repeat"), 0, "{:?}", shell.log());
+    }
+
+    #[tokio::test]
     async fn mac_files_one_repeating_event_for_a_weekly_slot_not_eight_absolute_ones() {
         let shell = Arc::new(FakeShell::new());
         let engine = WakeEngine::with(shell.clone(), no_timers(), WakePlatform::MacArm);
@@ -2240,6 +2335,7 @@ mod tests {
             valid_until: valid_until.map(String::from),
             has_repeat: true,
             cancel_pending: false,
+            repeat_blocked: false,
             armed_at: "2026-05-01T00:00:00".into(),
         };
         assert!(armed_from_state(&st("mac-arm", None), WakePlatform::MacArm, now).is_some());
