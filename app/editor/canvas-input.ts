@@ -32,6 +32,7 @@ import { seekTo, stopPlay } from "./playback";
 import { clearSelection, setSelection } from "./selection";
 import { centerOn, panBy, zoomAt } from "./viewport";
 import { scheduleDraw } from "./waveform";
+import { createWheelGesture } from "./wheel-gesture";
 
 /** Lerretets rektangel, målt høyst én gang per layout-endring. */
 let cachedRect: DOMRect | null = null;
@@ -108,23 +109,80 @@ export function onCanvasPointerLeave(): void {
   scheduleDraw();
 }
 
+/** Når siden sist rullet av seg selv (ikke inne i bølgeformen). Brukes til å la en
+ *  side-rulling som allerede pågår få slippe gjennom (`wheel-gesture` → «pass»). */
+let lastPageScrollAt = -Infinity;
+const wheelGesture = createWheelGesture(() => lastPageScrollAt);
+/** WebKit-pinch (`gesturestart`…) pågår: `ctrlKey`-hjulet som følger med ignoreres. */
+let webkitGestureActive = false;
+let gestureLastScale = 1;
+
+/** Scroll-lytteren på dokumentet: nullstill målingen, og noter side-rulling. */
+export function onDocumentScroll(event: Event, wave: HTMLElement | null): void {
+  invalidateCanvasRect();
+  const target = event.target;
+  if (wave && target instanceof Node && wave.contains(target)) return;
+  lastPageScrollAt = performance.now();
+}
+
 /**
- * Hjulet: zoom med modifikator, panorer uten.
+ * Hjulet og styreflaten, på HELE bølgeflaten (`.wave`, overlegg og håndtak inkludert —
+ * gullvinduet dekker det meste av lerretet, og en lytter bare på `<canvas>` så aldri et
+ * sveip over det). Tolkingen er `wheel-gesture`; her er bare utsnittet og `preventDefault`.
  *
- * Matematikken er synkron per hendelse — det er dét som holder zoomen forankret
- * i sekundet under pekeren. Bare tegningen er utsatt (`scheduleDraw`).
+ * `preventDefault` alltid når gesten er vår, også i endene av opptaket: ellers kjedes
+ * overscroll videre til siden, eller WebView-en tolker et vannrett sveip som «tilbake».
+ *
+ * Matematikken er synkron per hendelse — det er dét som holder zoomen forankret i
+ * sekundet under pekeren. Bare speilet og tegningen er utsatt (til neste frame).
  */
-export function onCanvasWheel(event: WheelEvent): void {
+export function onWaveWheel(event: WheelEvent): void {
+  const canvas = E.canvas;
+  if (!canvas || !E.peaks) return;
+  const box = rect(canvas);
+  if (box.width <= 0) return;
+  // Pinch i WKWebView sender både gesture* og ctrl-hjul: bare én av dem får zoome.
+  if (webkitGestureActive && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    return;
+  }
+  const action = wheelGesture.handle(event, box.width);
+  if (action.kind === "pass") return;
+  event.preventDefault();
+  const span = E.vpEnd - E.vpStart;
+  if (action.kind === "pan") {
+    panBy((action.px * span) / box.width, { defer: true });
+  } else if (action.kind === "zoom") {
+    zoomAt(xToSec(event.clientX - box.left, box.width), action.factor, {
+      defer: true,
+    });
+  }
+}
+
+/** WebKits pinch (WKWebView, Safari): `scale` er kumulativ fra `gesturestart`. */
+export function onWaveGesture(event: Event): void {
   const canvas = E.canvas;
   if (!canvas || !E.peaks) return;
   event.preventDefault();
-  const box = rect(canvas);
-  if (event.ctrlKey || event.metaKey) {
-    const at = xToSec(event.clientX - box.left, box.width);
-    zoomAt(at, event.deltaY > 0 ? 1.25 : 0.75);
+  if (event.type === "gestureend") {
+    webkitGestureActive = false;
     return;
   }
-  panBy((event.deltaY * (E.vpEnd - E.vpStart)) / 800);
+  const g = event as Event & { scale?: number; clientX?: number };
+  const scale = typeof g.scale === "number" && g.scale > 0 ? g.scale : 1;
+  if (event.type === "gesturestart") {
+    webkitGestureActive = true;
+    gestureLastScale = scale;
+    return;
+  }
+  const box = rect(canvas);
+  const x = Number.isFinite(g.clientX) ? (g.clientX as number) : NaN;
+  const at = Number.isFinite(x)
+    ? xToSec(x - box.left, box.width)
+    : (E.vpStart + E.vpEnd) / 2;
+  // Fingrene fra hverandre (scale øker) = zoom inn = faktor under 1.
+  zoomAt(at, gestureLastScale / scale, { defer: true });
+  gestureLastScale = scale;
 }
 
 // ── Minimapet ───────────────────────────────────────────────────────────────

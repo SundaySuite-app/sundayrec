@@ -123,6 +123,8 @@
   background: var(--surface);
   border: 1px solid var(--line);
   overflow: hidden;
+  /* Hjul-gesten er vår (se `onWaveWheel`): ingen overscroll-kjede, ingen tilbakesveip. */
+  overscroll-behavior: none;
 }
 
 .canvas {

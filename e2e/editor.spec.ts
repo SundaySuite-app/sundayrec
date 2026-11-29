@@ -132,6 +132,66 @@ test.describe("editor", () => {
     );
   });
 
+  test("wheel over the keep window pans, zooms and never scrolls the page", async ({
+    page,
+  }) => {
+    // Gullvinduet ligger OPPÅ lerretet; hjulet skal virke over det også, og
+    // aldri slippes til siden (`defaultPrevented`).
+    await openEditor(page);
+    await waitForEditor(page);
+    const wave = page.getByTestId("editor-wave");
+    const view = async () => ({
+      start: Number(await wave.getAttribute("data-vp-start")),
+      end: Number(await wave.getAttribute("data-vp-end")),
+    });
+    await page.evaluate(() => {
+      const w = window as unknown as { __wheelPrevented: boolean[] };
+      w.__wheelPrevented = [];
+      window.addEventListener("wheel", (e) =>
+        w.__wheelPrevented.push(e.defaultPrevented),
+      );
+    });
+    const keep = page.getByTestId("editor-keep");
+    const box = await keep.boundingBox();
+    if (!box) throw new Error("gullvinduet mangler");
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+
+    // ctrl + hjul zoomer (negativ delta = inn).
+    expect((await view()).end - (await view()).start).toBeCloseTo(DURATION, 0);
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, -100);
+    await page.keyboard.up("Control");
+    await expect
+      .poll(async () => (await view()).end - (await view()).start)
+      .toBeLessThan(DURATION * 0.9);
+
+    // Loddrett hjul panorerer framover.
+    const before = await view();
+    await page.waitForTimeout(250);
+    await page.mouse.wheel(0, 120);
+    await expect
+      .poll(async () => (await view()).start)
+      .toBeGreaterThan(before.start);
+
+    // Vannrett hjul panorerer, og tilbake igjen.
+    // Pause over gest-grensen (150 ms), ellers er det samme gest og aksen er låst.
+    await page.waitForTimeout(250);
+    const mid = await view();
+    await page.mouse.wheel(-60, 0);
+    await expect.poll(async () => (await view()).start).toBeLessThan(mid.start);
+
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (window as unknown as { __wheelPrevented: boolean[] })
+              .__wheelPrevented,
+        ),
+      )
+      .toEqual([true, true, true]);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  });
+
   test("a cut row shows its range and the ✕ really removes it", async ({
     page,
   }) => {

@@ -14,6 +14,39 @@ import { scheduleDraw } from "./waveform";
 /** Korteste utsnitt vi lar noen zoome til. Legacys eget tall. */
 const MIN_SPAN_SEC = 0.5;
 
+/**
+ * Følger utsnittet spillehodet? Brukerens panorering/zoom under avspilling setter den,
+ * så `followPlayhead` ikke hopper utsnittet tilbake hver frame mot en bruker som har
+ * panorert bort. Den slås av igjen når spillehodet kommer inn i utsnittet, eller ved
+ * ny avspilling/søk (`resumeFollow`).
+ */
+let followSuspended = false;
+
+export function isFollowSuspended(): boolean {
+  return followSuspended;
+}
+
+export function resumeFollow(): void {
+  followSuspended = false;
+}
+
+/** En bruker-handling på utsnittet: pause følgingen, men bare mens det spilles. */
+function userMovedView(): void {
+  if (E.isPlaying) followSuspended = true;
+}
+
+/** Hjul-gester sender opptil 120 hendelser i sekundet; speilet (og dermed
+ *  Preact-overleggene) skrives bare én gang per frame. Matematikken på `E` er fortsatt
+ *  synkron per hendelse. */
+let syncFrame = 0;
+function syncViewportSoon(): void {
+  if (syncFrame) return;
+  syncFrame = requestAnimationFrame(() => {
+    syncFrame = 0;
+    syncViewport();
+  });
+}
+
 /** Hele opptaket. */
 export function fitAll(): void {
   E.vpStart = 0;
@@ -23,23 +56,31 @@ export function fitAll(): void {
 }
 
 /** Zoom forankret i sekundet under pekeren. */
-export function zoomAt(atSec: number, factor: number): void {
+export function zoomAt(
+  atSec: number,
+  factor: number,
+  opts: { defer?: boolean } = {},
+): void {
   const span = E.vpEnd - E.vpStart;
   if (span <= 0) return;
   const frac = (atSec - E.vpStart) / span;
   const next = span * factor;
   E.vpStart = Math.max(0, atSec - frac * next);
   E.vpEnd = Math.min(E.duration, E.vpStart + next);
+  userMovedView();
   enforceMinSpan();
-  syncViewport();
+  if (opts.defer) syncViewportSoon();
+  else syncViewport();
   scheduleDraw();
 }
 
-export function panBy(deltaSec: number): void {
+export function panBy(deltaSec: number, opts: { defer?: boolean } = {}): void {
   const span = E.vpEnd - E.vpStart;
   E.vpStart = Math.max(0, Math.min(E.duration - span, E.vpStart + deltaSec));
   E.vpEnd = E.vpStart + span;
-  syncViewport();
+  userMovedView();
+  if (opts.defer) syncViewportSoon();
+  else syncViewport();
   scheduleDraw();
 }
 
@@ -48,6 +89,7 @@ export function centerOn(sec: number): void {
   const half = (E.vpEnd - E.vpStart) / 2;
   E.vpStart = Math.max(0, Math.min(E.duration - half * 2, sec - half));
   E.vpEnd = E.vpStart + half * 2;
+  userMovedView();
   syncViewport();
   scheduleDraw();
 }
@@ -55,6 +97,11 @@ export function centerOn(sec: number): void {
 /** Rull etter spillehodet, men bare når det er i ferd med å forsvinne ut. */
 export function followPlayhead(sec: number): void {
   const span = E.vpEnd - E.vpStart;
+  // Brukeren har panorert bort: la den være i fred til spillehodet er innenfor igjen.
+  if (followSuspended) {
+    if (sec >= E.vpStart && sec <= E.vpEnd) followSuspended = false;
+    return;
+  }
   if (sec >= E.vpStart && sec <= E.vpEnd - span * 0.1) return;
   E.vpStart = Math.max(0, Math.min(E.duration - span, sec - span * 0.05));
   E.vpEnd = E.vpStart + span;

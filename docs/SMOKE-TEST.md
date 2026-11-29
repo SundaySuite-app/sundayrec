@@ -115,6 +115,7 @@ Expect both green before spending time on a rig.
 
 - [ ] The list shows the recording; a click opens the editor on the same page, the back arrow returns to the list. «Åpne fil…» and a dropped file open too.
 - [ ] Waveform with two handles: drag across it for a selection with a «Klipp» bubble, undo, play before/after. «Podkastklar lyd» on by default (−16 LUFS), off = as recorded.
+- [ ] **Trackpad on the waveform** (real trackpad, in **WKWebView on Mac and WebView2 on Windows** — a synthetic wheel does not reproduce momentum or the browser's own scroll latching): a diagonal two-finger swipe over the gold keep window pans in time only (the page never scrolls, no rubber-banding, no horizontal swipe-back); a purely horizontal swipe pans; pinch zooms around the pointer (WKWebView sends `gesture*` events, WebView2 sends ctrl+wheel — check both zoom exactly once per pinch); Shift+mouse wheel pans; while playing, panning away stops the view snapping back until the playhead is in view again, and play/seek follows again.
 - [ ] **Silence suggestions:** the button shows dashed regions; nothing is cut until you accept one («Godta») or all; «Avvis» removes the suggestion.
 - [ ] A video recording shows a large 16:9 picture that follows the playhead (play, seek, pause) — check **H.264 playback in WKWebView (Mac) and WebView2 (Windows)**; an audio recording has no picture.
 - [ ] «Eksporter» (top right) opens the sheet **from the right** (focus lands in it and returns on close — check in WKWebView and WebView2). MP4 «Video» is a card only when the recording has a picture and dims Intro/Outro. Intro/outro via the native file dialog: choose, switch, and **«Fjern»** in the corner menu.
@@ -145,6 +146,9 @@ Expect both green before spending time on a rig.
 - VERIFIED-BY: src-tauri/src/editor/mod.rs::the_round_agrees_with_ffmpeg_itself_or_skips
 - VERIFIED-BY: src-tauri/src/editor/mod.rs::a_ninety_minute_recording_is_decoded_once_or_skips
 - VERIFIED-BY: e2e/editor.spec.ts::a cut row shows its range and the ✕ really removes it
+- VERIFIED-BY: e2e/editor.spec.ts::wheel over the keep window pans, zooms and never scrolls the page
+- VERIFIED-BY: app/editor/wheel-gesture.test.ts::akselås: den andre aksen ignoreres resten av gesten
+- VERIFIED-BY: app/editor/viewport.test.ts::følgingen pauser når brukeren panorerer under avspilling
 - VERIFIED-BY: e2e/editor.spec.ts::lyd-steget sier i tre ord hva «Tale» gjorde — og «rent» når ingenting
 - VERIFIED-BY: e2e/editor.spec.ts::eksportsteget er ærlig om hvor filen havner
 - VERIFIED-BY: src-tauri/src/editor/mod.rs::a_cut_only_video_export_copies_the_picture_and_keeps_every_cut_in_sync_or_skips
