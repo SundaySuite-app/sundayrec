@@ -117,3 +117,24 @@ pub async fn check_autostart<R: Runtime>(app: &AppHandle<R>) {
     };
     health.set_autostart(state);
 }
+
+/// A3 (Windows): read «Allow wake timers» from `powercfg` and record it. With it
+/// off, a Task Scheduler wake fires without resuming the machine and nothing
+/// about the arming reports that — the plan health (fase B) shows it. A no-op
+/// off Windows (`None` there).
+pub async fn check_wake_timers<R: Runtime>(app: &AppHandle<R>) {
+    if crate::wake::current_platform() != sundayrec_core::wake::WakePlatform::Win {
+        return;
+    }
+    let Some(health) = app.try_state::<PlanHealth>() else {
+        return;
+    };
+    let allowed = crate::wake::get_sleep_config().await.wake_timers_enabled;
+    if allowed == Some(false) {
+        tracing::warn!(
+            "plan health: «Allow wake timers» is OFF in the active power scheme — a scheduled \
+             wake will not resume this machine"
+        );
+    }
+    health.set_wake_timers_allowed(allowed);
+}

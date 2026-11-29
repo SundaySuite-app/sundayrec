@@ -185,7 +185,20 @@ pub fn run() {
     // focuses the existing window instead of starting another process — the
     // root-cause fix for the piled-up instances that crashed Windows Audio. (FIKS 1.)
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+        // The Windows wake task (A3) launches `SundayRec --scheduled` at T−10 to
+        // bring the machine's session up. The app is already running here, so
+        // there is nothing to do — and above all nothing to SHOW: a window
+        // popping up in front of the sound desk at 10:50 is not what a wake is for.
+        if argv
+            .iter()
+            .any(|a| a == sundayrec_core::wake_layout::SCHEDULED_ARG)
+        {
+            tracing::info!(
+                "the wake task launched SundayRec again — already running, nothing to show"
+            );
+            return;
+        }
         tracing::info!("a second SundayRec launch was blocked — focusing the existing window");
         // Also THE way back when the window was hidden by a close during a
         // recording: launching SundayRec again brings it up.
@@ -445,12 +458,22 @@ pub fn run() {
             app.state::<scheduler::SchedulerEngine>()
                 .start(app.handle().clone());
 
+            // A3: launched by the Windows wake task (`--scheduled`) with the app
+            // not running: come up in the tray, not in front of the sound desk.
+            if std::env::args().any(|a| a == sundayrec_core::wake_layout::SCHEDULED_ARG) {
+                tracing::info!("started by the wake task — hiding the window");
+                if let Some(w) = app.get_webview_window(window::MAIN_LABEL) {
+                    let _ = w.hide();
+                }
+            }
+
             // A2: read the login item back — a plan with no app to run it after a
             // reboot is the quiet way a Sunday is lost.
             {
                 let h = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
                     plan_health::check_autostart(&h).await;
+                    plan_health::check_wake_timers(&h).await;
                 });
             }
 

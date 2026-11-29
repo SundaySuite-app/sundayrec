@@ -25,8 +25,10 @@ use crate::wake::{
     TestWakeResult, WakeEngine, WakeResult, WakeStatus, current_platform, verify_scheduled_wakes,
 };
 
-/// How many days of upcoming starts wake scheduling/verification considers.
-const WAKE_HORIZON_DAYS: i64 = 14;
+/// How many days of upcoming starts wake scheduling/verification considers —
+/// 8 weeks since the A3 layout (a repeating OS event + absolute events over the
+/// same window), not the 14 days the one-event-per-start design reached.
+const WAKE_HORIZON_DAYS: i64 = sundayrec_core::wake_layout::WAKE_HORIZON_DAYS;
 
 /// What this host can do re: wake-from-sleep, plus the CODES for its limits
 /// and its advice — the shell renders those in the volunteer's own language

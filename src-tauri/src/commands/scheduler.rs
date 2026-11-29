@@ -30,6 +30,7 @@ pub async fn scheduler_reschedule(
     // A2: «after every save» — the slots/`launch_at_login` just changed, so the
     // login item is read back (and repaired once) against the new settings.
     crate::plan_health::check_autostart(&app).await;
+    crate::plan_health::check_wake_timers(&app).await;
     status(&db.pool).await
 }
 

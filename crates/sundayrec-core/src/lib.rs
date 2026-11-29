@@ -91,5 +91,6 @@ pub mod video_copy;
 pub mod video_encoder;
 pub mod video_track;
 pub mod wake;
+pub mod wake_layout;
 pub mod wav;
 pub mod window;

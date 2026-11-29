@@ -72,8 +72,8 @@ const HORIZON_DAYS: i64 = 8;
 /// How many days of upcoming starts the status command reports.
 const UPCOMING_DAYS: i64 = 14;
 
-/// How many days of upcoming starts wake scheduling considers.
-const WAKE_HORIZON_DAYS: i64 = 14;
+/// How many days of upcoming starts wake scheduling considers (8 weeks, A3).
+const WAKE_HORIZON_DAYS: i64 = sundayrec_core::wake_layout::WAKE_HORIZON_DAYS;
 
 /// How long the supervisor waits before reading the settings again after a
 /// failed read (a transient db error), keeping the last good plan meanwhile.
@@ -235,6 +235,8 @@ async fn supervisor(
     // here, not from «now», so events that share that instant are not
     // mistaken for the past (see `enumeration_base`).
     let mut fired_through: Option<NaiveDateTime> = None;
+    // A3: the armed wake layout is loaded (and read back) once per process.
+    let mut wake_restored = false;
     loop {
         let pool = match app.try_state::<Db>() {
             Some(db) => db.pool.clone(),
@@ -313,6 +315,30 @@ async fn supervisor(
         if settings.wake_from_sleep
             && let Some(wake) = app.try_state::<crate::wake::WakeEngine>()
         {
+            // A3: the first pass of the process loads what the last run armed
+            // (so a restart with an unchanged plan neither re-fails nor
+            // re-notifies) and reads the OS back once — if what we persisted is
+            // not what the OS holds (`pmset repeat cancel`, a deleted task), the
+            // state is dropped and this pass re-applies it.
+            if !wake_restored {
+                wake_restored = true;
+                wake.restore(&pool, now).await;
+                let expected = sundayrec_core::wake::wake_points(
+                    &upcoming,
+                    now,
+                    sundayrec_core::wake::WAKE_LEAD_MINUTES,
+                );
+                if !expected.is_empty()
+                    && crate::wake::verify_scheduled_wakes(&expected)
+                        .await
+                        .has_mismatch
+                {
+                    tracing::info!(
+                        "scheduler: the OS does not hold the wakes the last run armed — re-arming"
+                    );
+                    wake.invalidate();
+                }
+            }
             let res = wake.reschedule(&upcoming, now, true, false).await;
             // Best-effort from the supervisor (non-admin, no prompt) — but
             // "best-effort" used to mean `permission`/`disabled`/`cancelled`
