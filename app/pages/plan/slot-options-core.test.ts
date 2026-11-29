@@ -209,7 +209,7 @@ describe("skriving bevarer det sloten bærer", () => {
       first,
     ]);
     expect(out).toMatchObject({
-      days: [4],
+      days: [], // engangs-slot: ukedagen er datoens
       start: "18:00",
       stop: "19:00",
       date: "2026-12-25",
@@ -247,7 +247,7 @@ describe("skriving bevarer det sloten bærer", () => {
     };
     const [out] = withSlot([], 6, "19:00", 60, patch);
     expect(out).toMatchObject({
-      days: [6],
+      days: [], // engangs-slot: ukedagen er datoens
       start: "19:00",
       stop: "20:00",
       date: "2026-12-27",

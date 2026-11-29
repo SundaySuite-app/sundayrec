@@ -550,7 +550,8 @@ describe("flere valg følger sloten", () => {
       { index: 0, day: 3 },
       { day: 4, start: 1140, duration: 60 },
     );
-    expect(out.slots[0]).toMatchObject({ days: [4], date: "2026-12-25" });
+    // Uten ukedager: en eldre versjon leser `days` og skal aldri se en ukentlig slot.
+    expect(out.slots[0]).toMatchObject({ days: [], date: "2026-12-25" });
     expect(out.slots[0].options.name).toBe("Gudstjeneste");
     // …og over månedsskifte/årsskifte.
     const eve: ScheduleSlot = { ...once, date: "2026-12-31" };
@@ -601,6 +602,9 @@ describe("flere valg følger sloten", () => {
     );
     expect(back.slots[0].date).toBeNull();
     expect(back.slots[0].options.name).toBe("Påskeaften");
+    // Engangen er skrevet uten ukedager; ukentlig igjen får dagen tilbake.
+    expect(out.slots[0].days).toEqual([]);
+    expect(back.slots[0].days).toEqual([5]);
   });
 
   it("en ny slot kan bære valgene fra første lagring", () => {
@@ -614,6 +618,9 @@ describe("flere valg følger sloten", () => {
     );
     expect(out.slots[0].options.video).toBe(true);
     expect(out.slots[0].date).toBe("2026-12-27");
+    expect(out.slots[0].days).toEqual([]);
+    // …og den leses fortsatt på datoens ukedag (søndag).
+    expect(occurrencesOf(out.slots)[0].day).toBe(6);
     expect(out.slots[0].skipDates).toEqual([]);
   });
 

@@ -407,6 +407,12 @@ impl ScheduleSlot {
     /// «som vanlig»), bounded numbers, and sorted, de-duplicated, bounded
     /// skipped dates. Pure; runs from `Settings::validate`.
     pub fn normalize(&mut self) {
+        // A one-off is its date. Written with `days: []` it is NEVER a weekly
+        // slot to an older build (which reads `days` and knows no `date`);
+        // with a weekday in `days` it would repeat every week there.
+        if self.date.is_some() {
+            self.days.clear();
+        }
         let o = &mut self.options;
         o.name = o
             .name
@@ -2169,6 +2175,26 @@ mod tests {
             &HashSet::new(),
         );
         assert!(missed.is_empty(), "{missed:?}");
+    }
+
+    #[test]
+    fn a_one_off_is_stored_without_weekdays_so_an_older_build_never_repeats_it() {
+        let mut s = sunday_1100();
+        s.days = vec![6];
+        s.date = Some(day("2026-06-10")); // a Wednesday
+        s.normalize();
+        assert!(s.days.is_empty(), "{:?}", s.days);
+        // …and nothing about the new reading changes.
+        assert_eq!(s.effective_days(), vec![2]);
+        assert!(s.starts_on(day("2026-06-10")));
+        assert!(!s.starts_on(day("2026-06-17")));
+        let now = dt("2026-06-01 09:00");
+        let ev = upcoming_events(std::slice::from_ref(&s), now, 15, 60);
+        assert!(ev.iter().all(|e| e.at.date() == day("2026-06-10")));
+        // A weekly slot keeps its days.
+        let mut w = sunday_1100();
+        w.normalize();
+        assert_eq!(w.days, vec![6]);
     }
 
     #[test]

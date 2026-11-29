@@ -553,7 +553,8 @@ export function replaceOccurrence(
   if (patch?.skipDates) carried.skipDates = patch.skipDates;
   const moved: ScheduleSlot = {
     ...slot,
-    days: [next.day],
+    // En engangs-slot skrives uten ukedager (en eldre versjon leser `days`).
+    days: carried.date ? [] : [next.day],
     ...times,
     max: null,
     ...carried,

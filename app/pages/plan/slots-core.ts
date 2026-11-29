@@ -12,7 +12,12 @@
 import type { ScheduleSlot } from "@legacy/bindings/ScheduleSlot";
 
 import { stopFor, type Weekday } from "./schedule-core";
-import { newSlot, optionsOf, type SlotPatch } from "./slot-options-core";
+import {
+  newSlot,
+  optionsOf,
+  type SlotPatch,
+  weekdayOfIso,
+} from "./slot-options-core";
 
 /** Én rad i listen: verdien, og hvor den ligger LAGRET. */
 export interface Row<T> {
@@ -56,7 +61,13 @@ export function withSlot(
   minutes: number,
   patch?: SlotPatch,
 ): ScheduleSlot[] {
-  const fresh = newSlot([day], start, stopFor(start, minutes));
+  // En engangs-slot er datoen — `days: []`, så en eldre versjon aldri leser den
+  // som ukentlig. Ukedagen leses fra datoen (`slotDay`, `effective_days`).
+  const fresh = newSlot(
+    patch?.date ? [] : [day],
+    start,
+    stopFor(start, minutes),
+  );
   return [
     ...(slots ?? []),
     {
@@ -73,6 +84,9 @@ export function withSlot(
 /** Dagen en slot faktisk gjelder — den første valgte. `null` når den ikke har
  *  noen (en form fra en importert profil). */
 export function slotDay(slot: ScheduleSlot): Weekday | null {
+  // En engangs-slot er på datoens ukedag; `days` er tom (eller noe annet).
+  const dated = slot.date ? weekdayOfIso(slot.date) : null;
+  if (dated !== null) return dated;
   const day = (slot.days ?? []).find((d) => d >= 0 && d <= 6);
   return day === undefined ? null : (day as Weekday);
 }

@@ -57,6 +57,10 @@ describe("slot list", () => {
     expect(slotDay(slot(3, "10:00", "11:00"))).toBe(3);
     expect(slotDay(S([], "10:00", "11:00", null))).toBeNull();
     expect(slotDay(S([9], "10:00", "11:00", null))).toBeNull();
+    // En engangs-slot har ingen `days`; ukedagen kommer fra datoen (2026-12-24 = torsdag).
+    expect(
+      slotDay({ ...S([], "10:00", "11:00", null), date: "2026-12-24" }),
+    ).toBe(3);
   });
 });
 

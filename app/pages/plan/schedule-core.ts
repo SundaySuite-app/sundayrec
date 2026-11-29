@@ -178,7 +178,7 @@ export function slotsFromPlan(
       ? addDaysIso(first.date, plan.day - day)
       : (first?.date ?? null);
   const fresh = newSlot(
-    [plan.day],
+    moved ? [] : [plan.day],
     plan.start,
     stopFor(plan.start, plan.minutes),
   );
