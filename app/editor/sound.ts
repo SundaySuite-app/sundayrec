@@ -95,6 +95,12 @@ export const levelBusy = signal(false);
 /** «Gjør klar lyd … NN %»: kjeden for «Etter» bygges (`chainProgress`), `null` ellers. */
 export const chainPct = signal<number | null>(null);
 
+/** Målingen slik eksporten og oppsummeringen skal vise den: `null` mens en ny måling pågår
+ *  (eller bakenden er opptatt), så et utdatert tall aldri står som endelig. */
+export const levelPlanFresh = computed(() =>
+  levelMeasuring.value || levelBusy.value ? null : levelPlan.value,
+);
+
 /** Gevinsten «Etter» har akkurat nå — det avspillingen, bølgeformen og eksporten leser. */
 export const effectiveGain = computed(() =>
   effectiveGainDb(
@@ -564,7 +570,10 @@ let lastSentGain: number | null = null;
  * den ABSOLUTTE gevinsten (`effectiveGain`) ville blitt lagt oppå gevinsten som allerede er der.
  */
 export function liveOffsetDb(): number {
-  return autoLevel.peek() ? trimDb.peek() : gainDb.peek();
+  if (!autoLevel.peek()) return gainDb.peek();
+  // Stille opptak: bakenden legger ingen gevinst på, så en finjustering ville vært en gevinst
+  // av ingenting. Ingen forskyvning (samme tall som kjeden bærer i Rust).
+  return levelPlan.peek()?.measurable === false ? 0 : trimDb.peek();
 }
 
 /** Send forskyvningen «Etter» har nå til motoren — uten å bygge kjeden på nytt. Ligger det en
@@ -703,6 +712,7 @@ export function watchListenPrepare(): () => void {
     void autoLevel.value;
     void trimDb.value;
     void gainDb.value;
+    void levelPlan.value;
     sendLiveGain();
   });
   const dispose = effect(() => {

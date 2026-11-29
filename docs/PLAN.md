@@ -109,6 +109,7 @@ Ingenting av dette kan bevises i den headless gaten. Gå gjennom det på
 ## Kjent og akseptert
 
 - Intel/universal Mac-bygg finnes ikke (bare Apple Silicon).
+- Jingler (intro/outro) nivåjusteres til −16 LUFS når Auto-nivå ELLER «Podkastklar lyd» er på (med Auto på følger de glideren, med bare Podkast er trimmen 0); med begge av går de inn uendret fra disk, og rå gevinst legges ikke på jingler. Forhåndslyttingen har en fast −1 dBFS toppbegrenser etter live-gevinsten, ikke eksportens fulle sann-topp-begrenser med lookahead; topper kan derfor låte litt annerledes enn eksporten.
 - Videoopptak har en kort pause ved filbytte; rene lydopptak mister ingenting.
 - Varsel til mobil (ntfy/Pushover) er ikke planlagt — se [VARSLING.md](VARSLING.md) §Senere.
 - Testen `recorder::native_capture::segment::tests::split_gap` har en gang hengt mer enn 15 minutter i `cargo test --workspace`, men går på ca. 45 s alene. Alle `split_gap`-testene og rundt førti editor-/ffmpeg-tester deler ÉN prosess-global `ENV_LOCK` (en `std::sync::Mutex` som holdes over `.await`), så de kjører etter hverandre; en treg eller sultet kjøring ser ut som et hengt. Ikke gjenskapt i F7 (full gate på 282 s). Skjer det igjen: kjør `cargo test -p sundayrec --lib recorder::native_capture -- --test-threads=1` og se hvilken test som står.

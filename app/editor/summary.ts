@@ -19,7 +19,13 @@ import { locale, t, tf } from "../i18n";
 import { exactSpan, keptSeconds } from "./editor-core";
 import { cuts, duration } from "./model";
 import { formatDb } from "./level-core";
-import { autoLevel, gainDb, levelPlan, podcastAudio, trimDb } from "./sound";
+import {
+  autoLevel,
+  gainDb,
+  levelPlanFresh,
+  podcastAudio,
+  trimDb,
+} from "./sound";
 import { spanLabel } from "./span";
 
 /** «Resultat: X (av Y)» — hva som blir igjen etter kuttene. */
@@ -38,7 +44,9 @@ export function levelLabel(): string {
     autoLevel.value,
     trimDb.value,
     gainDb.value,
-    levelPlan.value?.plannedGainDb ?? null,
+    levelPlanFresh.value?.measurable
+      ? levelPlanFresh.value.plannedGainDb
+      : null,
   );
   switch (summary.kind) {
     case "auto":

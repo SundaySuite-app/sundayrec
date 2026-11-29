@@ -320,6 +320,19 @@ pub async fn set_chain(
     Ok(false)
 }
 
+/// The live offset a chain of this request wants: the trim with Auto-nivå (0 when the
+/// recording is silent: the backend applies no gain then, so a trim would be a gain from
+/// nothing), the raw gain without it. Pure.
+#[cfg_attr(not(feature = "editor"), allow(dead_code))]
+fn live_offset_db(auto_level: bool, trim_db: f64, gain_db: f64, measurable: bool) -> f64 {
+    let db = if auto_level {
+        if measurable { trim_db } else { 0.0 }
+    } else {
+        gain_db
+    };
+    if db.is_finite() { db } else { 0.0 }
+}
+
 #[cfg(feature = "editor")]
 mod real {
     use super::*;
@@ -436,6 +449,15 @@ mod real {
             return Ok(false);
         }
         s.installed = ticket;
+        // The new chain is baked at ITS neutral point: the offset for it goes out WITH the
+        // install, so the old mode's offset never rides on the new neutral point (a blip on
+        // an Auto-nivå / Podkastklar switch). The window sends the same number after.
+        s.player.set_gain_db(live_offset_db(
+            req.auto_level,
+            req.trim_db,
+            req.gain_db,
+            plan.measurable,
+        ));
         s.player.set_chain(chain);
         drop(g);
         emit(EditorListenEvent::ChainReady);
@@ -448,6 +470,22 @@ mod tests {
     use super::*;
     #[cfg(unix)]
     use crate::playback::Programme;
+
+    #[test]
+    fn a_chain_install_carries_its_own_live_offset() {
+        assert_eq!(live_offset_db(true, 2.0, 9.0, true), 2.0);
+        assert_eq!(
+            live_offset_db(true, 2.0, 9.0, false),
+            0.0,
+            "silent: no trim"
+        );
+        assert_eq!(
+            live_offset_db(false, 2.0, 9.0, false),
+            9.0,
+            "raw gain stays"
+        );
+        assert_eq!(live_offset_db(false, 0.0, f64::NAN, true), 0.0);
+    }
 
     #[test]
     fn engine_events_reach_the_window_in_their_own_words() {

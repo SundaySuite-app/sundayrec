@@ -193,16 +193,16 @@ describe("lyttingen gjøres klar i bakgrunnen", () => {
     startPlay();
     await settle();
     expect(listenPreparing.value).toBe(true);
-    // Venter på kjeden: ingenting spilles og «Etter» er ikke valgt i motoren ennå.
-    expect(engine.actions().some((a) => a.kind === "play")).toBe(false);
+    // Spiller tørt mens kjeden gjøres klar, og «Etter» er ikke valgt i motoren ennå.
+    expect(engine.actions().some((a) => a.kind === "play")).toBe(true);
     expect(engine.actions().some((a) => a.kind === "side")).toBe(false);
 
     release(true);
     await settle();
     expect(listenPreparing.value).toBe(false);
     expect(engine.actions()).toEqual([
-      { kind: "side", after: true },
       { kind: "play" },
+      { kind: "side", after: true },
     ]);
   });
 

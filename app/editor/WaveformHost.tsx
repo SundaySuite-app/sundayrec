@@ -60,7 +60,7 @@ import {
   viewport,
 } from "./model";
 import { gainLinear } from "./level-core";
-import { effectiveGain } from "./sound";
+import { effectiveGain, listenSide } from "./sound";
 import { spanLabel } from "./span";
 import { centerOn } from "./viewport";
 import styles from "./editor.module.css";
@@ -136,7 +136,9 @@ export function WaveformHost({ compact = false }: { compact?: boolean }) {
       void selection.value;
       // Nivået «Etter» har: tegningen ganger toppene med det. `scheduleDraw` er rAF-strupet,
       // så en glider som dras gir ett frame per frame, ikke en tegning per hendelse.
-      E.waveGainLin = gainLinear(effectiveGain.value);
+      // Bare med «Etter» valgt: «Før» er lyden slik den ble tatt opp, så der tegnes rå topper.
+      E.waveGainLin =
+        listenSide.value === "after" ? gainLinear(effectiveGain.value) : 1;
       scheduleDraw();
     });
 

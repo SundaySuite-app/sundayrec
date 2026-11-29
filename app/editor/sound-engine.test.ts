@@ -118,9 +118,10 @@ describe("Før og Etter er et bytte", () => {
     expect(engine.actions().filter((a) => a.kind === "side")).toEqual([]);
     release(true);
     await settle();
+    // Spillet startet tørt med én gang; «Etter» kommer inn når kjeden er det.
     expect(engine.actions()).toEqual([
-      { kind: "side", after: true },
       { kind: "play" },
+      { kind: "side", after: true },
     ]);
   });
 
@@ -260,7 +261,7 @@ describe("spillehodet er det motoren sier", () => {
         .actions()
         .slice(-3)
         .map((a) => a.kind),
-    ).toEqual(["seekSource", "side", "play"]);
+    ).toEqual(["seekSource", "play", "side"]);
     expect(engine.actions().at(-3)).toEqual({ kind: "seekSource", secs: 0 });
   });
 
@@ -293,8 +294,11 @@ describe("spillehodet er det motoren sier", () => {
     expect(playing.value).toBe(false);
     expect(engine.actions().at(-1)).toEqual({ kind: "pause" });
     await press();
-    expect(engine.actions().at(-1)).toEqual({ kind: "play" });
-    expect(engine.actions().some((a) => a.kind === "seekSource")).toBe(false);
+    const kinds = engine.actions().map((a) => a.kind);
+    expect(kinds.lastIndexOf("play")).toBeGreaterThan(
+      kinds.lastIndexOf("pause"),
+    );
+    expect(kinds.includes("seekSource")).toBe(false);
   });
 });
 
@@ -319,6 +323,21 @@ describe("økta", () => {
     expect(playbackSource.value).toBe("none");
     expect(playing.value).toBe(false);
     expect(engine.actions().some((a) => a.kind === "play")).toBe(false);
+  });
+
+  it("B1: «spill» sendes FØR kjeden er inne (avspilling venter aldri på målingen)", async () => {
+    stop = watchListenPrepare();
+    await settle();
+    const release = engine.holdChain();
+    togglePlay();
+    await settle();
+    // Kjeden er fortsatt på vei, men motoren har fått «spill» (spiller tørt).
+    expect(engine.actions().some((a) => a.kind === "play")).toBe(true);
+    expect(engine.actions().some((a) => a.kind === "side")).toBe(false);
+    expect(playing.value).toBe(true);
+    release(true);
+    await settle();
+    expect(playing.value).toBe(true);
   });
 
   it("en kjede som ikke kan settes inn sier fra, og «Etter» spilles ikke", async () => {
@@ -366,9 +385,15 @@ describe("foreldede trykk og åpninger (PLAN, audit 2026-11-11)", () => {
     await settle();
     startPlay(); // et nyere trykk gjør det første foreldet
     await settle();
+    const playsBefore = engine
+      .actions()
+      .filter((x) => x.kind === "play").length;
     release(true);
     await settle();
-    expect(engine.actions().filter((x) => x.kind === "play")).toHaveLength(1);
+    // Kjeden som kommer inn sender ikke «spill» en gang til.
+    expect(engine.actions().filter((x) => x.kind === "play")).toHaveLength(
+      playsBefore,
+    );
     expect(playing.value).toBe(true);
   });
 

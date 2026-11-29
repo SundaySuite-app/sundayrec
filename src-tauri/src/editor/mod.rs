@@ -1815,10 +1815,39 @@ pub async fn level_plan<P>(
 where
     P: Fn(f32, &str),
 {
-    let engine = ExportEngine::new();
-    let setup = listen_setup(&engine, req, input_path).await?;
-    let loud = program_loudness(&engine, input_path, &setup, on_progress).await?;
-    Ok(level_plan_from(&loud))
+    let work = async {
+        let engine = ExportEngine::new();
+        let setup = listen_setup(&engine, req, input_path).await?;
+        let loud = program_loudness(&engine, input_path, &setup, on_progress).await?;
+        Ok(level_plan_from(&loud))
+    };
+    superseding_level_plan(level_epoch(), work).await
+}
+
+/// Race a level-plan pass against a newer one (or an export / a starting recording, which bump
+/// the same epoch through [`cancel_listen_prepare`]). A superseded pass is dropped (its ffmpeg
+/// dies with the future) and answers `level_plan_superseded`, which the page treats like
+/// «busy»: the caller that still wants the plan asks again.
+#[cfg(any(feature = "editor", test))]
+async fn superseding_level_plan<F>(
+    tx: &tokio::sync::watch::Sender<u64>,
+    work: F,
+) -> AppResult<LevelPlan>
+where
+    F: std::future::Future<Output = AppResult<LevelPlan>>,
+{
+    until_superseded(tx, work)
+        .await
+        .unwrap_or_else(|| Err(AppError::Validation("level_plan_superseded".into())))
+}
+
+/// Which level-plan pass is the latest (see [`level_plan`]). Its own epoch, so a listen
+/// preparation and a level plan of the same programme do not end each other (they share the
+/// measurement through [`LOUD_BOOK`]); bumped by a newer plan and by [`cancel_listen_prepare`].
+#[cfg(any(feature = "editor", test))]
+fn level_epoch() -> &'static tokio::sync::watch::Sender<u64> {
+    static EPOCH: std::sync::OnceLock<tokio::sync::watch::Sender<u64>> = std::sync::OnceLock::new();
+    EPOCH.get_or_init(|| tokio::sync::watch::channel(0).0)
 }
 
 /// Which preparation is the latest. A new one, an export and a starting recording all bump it;
@@ -1844,6 +1873,7 @@ pub fn cancel_listen_prepare() {
     {
         prepare_epoch().send_modify(|v| *v += 1);
         tale_epoch().send_modify(|v| *v += 1);
+        level_epoch().send_modify(|v| *v += 1);
     }
 }
 
@@ -2179,6 +2209,22 @@ struct AudioParams {
     /// «Podkastklar lyd» is on: the chain takes along what the analysis of the file finds
     /// («Tale»: hum, noise, a long room, clicks) in front of the preset's own chain.
     tale: bool,
+}
+
+/// How the intro/outro jingles are levelled (S3): `None` = exactly as on disk.
+/// - Auto-nivå on: like the sermon (−16 LUFS + the same trim).
+/// - Auto-nivå off, «Podkastklar lyd» on: still −16 LUFS (trim 0), so a jingle is never wildly
+///   off from a podcast-levelled programme (the behaviour before the one level stage).
+/// - Both off: raw, untouched.
+#[cfg(feature = "editor")]
+fn jingle_level(params: &AudioParams) -> Option<sundayrec_core::loudness::LevelSpec> {
+    if params.level.auto_level {
+        Some(params.level)
+    } else if params.tale {
+        Some(sundayrec_core::loudness::LevelSpec::default())
+    } else {
+        None
+    }
 }
 
 /// The audio decisions of an export or a preview: `podcast_audio` (clean-up + speech chain, or
@@ -2767,11 +2813,11 @@ where
     let has_intro = intro.is_some();
     let has_outro = outro.is_some();
     let main_input_idx = if has_intro { 1 } else { 0 };
-    // 4a. With «Podkastklar lyd» the jingles are levelled by the SAME preset as the sermon
-    //     (own measure, own gain, own true-peak limiter) and parked as raw PCM, so the
-    //     finished file's intro, sermon and outro all sit at the preset's target. Without a
-    //     preset they go in exactly as they are on disk.
-    let (intro_master, outro_master) = match level.auto_level.then_some(&level) {
+    // 4a. With «Auto-nivå» OR «Podkastklar lyd» the jingles are levelled on their own (own
+    //     measure, own gain, own true-peak limiter; see [`jingle_level`]) and parked as raw PCM,
+    //     so the finished file's intro, sermon and outro all sit at the target. With both off
+    //     they go in exactly as they are on disk.
+    let (intro_master, outro_master) = match jingle_level(&params).as_ref() {
         Some(p) => {
             let mut masters = [None, None];
             for (slot, clip) in masters.iter_mut().zip([intro, outro]) {
@@ -3652,6 +3698,74 @@ mod tests {
         let (old, newer) = tokio::join!(old, newer);
         assert_eq!(old, None, "the older preparation was ended");
         assert_eq!(newer, Some(7));
+    }
+
+    #[cfg(feature = "editor")]
+    #[test]
+    fn jingles_are_levelled_when_auto_or_podcast_is_on() {
+        let both = resolve_audio_params(true, true, 2.0, 0.0);
+        assert_eq!(jingle_level(&both).map(|l| l.trim_db), Some(2.0));
+        let auto = resolve_audio_params(false, true, 0.0, 0.0);
+        assert!(jingle_level(&auto).is_some_and(|l| l.auto_level));
+        let podcast_only = resolve_audio_params(true, false, 0.0, 9.0);
+        let l = jingle_level(&podcast_only).unwrap();
+        assert!(
+            l.auto_level && l.trim_db == 0.0,
+            "−16 LUFS, not the raw gain"
+        );
+        let neither = resolve_audio_params(false, false, 0.0, 9.0);
+        assert!(jingle_level(&neither).is_none());
+    }
+
+    fn a_plan() -> LevelPlan {
+        LevelPlan {
+            integrated_lufs: -20.0,
+            planned_gain_db: 4.0,
+            true_peak_db: -6.0,
+            limiter_needed: false,
+            measurable: true,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_newer_level_plan_supersedes_the_older_one() {
+        let tx = tokio::sync::watch::channel(0u64).0;
+        let never = tokio::sync::Notify::new();
+        let old = superseding_level_plan(&tx, async {
+            never.notified().await;
+            Ok(a_plan())
+        });
+        let newer = async {
+            yield_a_few().await;
+            superseding_level_plan(&tx, async { Ok(a_plan()) }).await
+        };
+        let (old, newer) = tokio::join!(old, newer);
+        assert!(matches!(old, Err(AppError::Validation(m)) if m == "level_plan_superseded"));
+        assert!(newer.is_ok());
+    }
+
+    #[tokio::test]
+    async fn an_export_or_recording_cancel_aborts_a_running_level_plan() {
+        // The same bump `cancel_listen_prepare` does (export start / recording start).
+        let tx = tokio::sync::watch::channel(0u64).0;
+        let never = tokio::sync::Notify::new();
+        let run = superseding_level_plan(&tx, async {
+            never.notified().await;
+            Ok(a_plan())
+        });
+        let cancel = async {
+            yield_a_few().await;
+            tx.send_modify(|v| *v += 1);
+        };
+        let (run, ()) = tokio::join!(run, cancel);
+        assert!(matches!(run, Err(AppError::Validation(m)) if m == "level_plan_superseded"));
+    }
+
+    #[tokio::test]
+    async fn cancel_listen_prepare_bumps_the_level_epoch() {
+        let before = *level_epoch().borrow();
+        cancel_listen_prepare();
+        assert!(*level_epoch().borrow() > before);
     }
 
     #[tokio::test]

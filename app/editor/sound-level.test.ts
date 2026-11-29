@@ -19,6 +19,8 @@ import {
   levelBusy,
   levelMeasuring,
   levelPlan,
+  levelPlanFresh,
+  liveOffsetDb,
   podcastAudio,
   resetSound,
   setAutoLevel,
@@ -275,6 +277,18 @@ describe("glideren er en live melding", () => {
     expect(engine.gains().at(-1)).toBe(5);
   });
 
+  it("S4: stille opptak sender 0, ikke finjusteringen", async () => {
+    engine.setPlan({ ...PLAN, plannedGainDb: 0, measurable: false });
+    stop = watchListenPrepare();
+    await settle();
+    startPlay();
+    await settle();
+    setTrimDb(3);
+    await settle(1000);
+    expect(liveOffsetDb()).toBe(0);
+    expect(engine.gains().every((g) => g === 0)).toBe(true);
+  });
+
   it("chainReady sender forskyvningen på nytt", async () => {
     await playing();
     setTrimDb(1);
@@ -298,6 +312,27 @@ describe("glideren er en live melding", () => {
     engine.emit({ kind: "chainReady" });
     expect(chainPct.value).toBeNull();
   });
+});
+
+it("N2: mens det måles på nytt er det gamle tallet ikke endelig", async () => {
+  engine.setPlan(PLAN);
+  await ensureLevelPlan();
+  expect(levelPlanFresh.value?.plannedGainDb).toBe(PLAN.plannedGainDb);
+  podcastAudio.value = !podcastAudio.value;
+  let release: (p: typeof PLAN) => void = () => {};
+  (
+    globalThis as unknown as { window: { api: Record<string, unknown> } }
+  ).window.api.editorLevelPlan = () =>
+    new Promise((resolve) => {
+      release = resolve as typeof release;
+    });
+  const run = ensureLevelPlan();
+  expect(levelMeasuring.value).toBe(true);
+  expect(levelPlan.value).not.toBeNull(); // det gamle ligger der for bølgeformen …
+  expect(levelPlanFresh.value).toBeNull(); // … men settes ikke fram som endelig
+  release(PLAN);
+  await run;
+  expect(levelPlanFresh.value?.plannedGainDb).toBe(PLAN.plannedGainDb);
 });
 
 it("autoLevel-signalet er det samme som valget", () => {

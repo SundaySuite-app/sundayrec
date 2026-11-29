@@ -1616,7 +1616,12 @@ const api: Record<string, unknown> = {
       });
       return plan && Number.isFinite(plan.plannedGainDb) ? plan : null;
     } catch (e) {
-      return ipcErrText(e).includes("level_plan_busy") ? "busy" : null;
+      // «Superseded»: et nyere spørsmål, en eksport eller et opptak tok over — som «busy».
+      const text = ipcErrText(e);
+      return text.includes("level_plan_busy") ||
+        text.includes("level_plan_superseded")
+        ? "busy"
+        : null;
     }
   },
   /** The live level OFFSET in dB on «Etter» of the open listening session, relative to the

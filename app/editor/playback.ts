@@ -232,15 +232,14 @@ export function startPlay(): void {
     flushCuts();
     if (wasOpen && Math.abs(engineAt - from) > 0.02) sendSeek(from);
     else engineAt = from;
-    // «Etter» (standard) venter på kjeden: nivået man hører er nivået eksporten gir. «Før»
-    // venter ikke. Feilet kjeden, spilles det ikke — beskjeden står under transporten.
-    const armed = await armChain();
-    if (gen !== playGen || !E.isPlaying) return;
-    if (!armed) {
-      stopPlay();
-      return;
-    }
+    // Avspillingen venter ALDRI på kjeden (å måle hele programmet tar minutter på lange filer,
+    // og på nytt etter hvert kutt). Motoren spiller tørt og krysstoner når kjeden er inne
+    // (`chainReady`). Bare om kjeden FEILER stoppes det, og beskjeden står under transporten.
+    const armedP = armChain();
     await window.api.editorListenTransport({ kind: "play" });
+    const armed = await armedP;
+    if (gen !== playGen || !E.isPlaying) return;
+    if (!armed) stopPlay();
   })();
 }
 

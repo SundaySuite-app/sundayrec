@@ -122,6 +122,11 @@ test.describe("Auto-nivå", () => {
     await expect
       .poll(async () => Number(await canvasAttr(page, "data-over")))
       .toBeGreaterThan(0);
+    // N1: «Før» er lyden slik den ble tatt opp: rå topper, ingen gevinst.
+    await page.getByTestId("editor-listen-before").click();
+    await expect.poll(() => canvasAttr(page, "data-gain")).toBe("1.000");
+    await page.getByTestId("editor-listen-after").click();
+    await expect.poll(() => canvasAttr(page, "data-gain")).toBe("3.981");
 
     // Dobbeltklikk nullstiller.
     await page.getByTestId("editor-level-slider").dblclick();
@@ -229,6 +234,21 @@ test.describe("Auto-nivå", () => {
       })`),
     });
     await page.getByTestId("editor-play").click();
+    // B1: «spill» går til motoren FØR kjeden er inne (motoren spiller tørt og krysstoner).
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const log = (
+            window as unknown as {
+              __E2E_LISTEN__: Array<{ cmd: string; action?: { kind: string } }>;
+            }
+          ).__E2E_LISTEN__;
+          return log.some(
+            (c) => c.cmd === "transport" && c.action?.kind === "play",
+          );
+        }),
+      )
+      .toBe(true);
     await emit(page, "editor-listen", { kind: "chainProgress", pct: 40 });
     await expect(page.getByTestId("editor-listen-busy")).toHaveText(
       "Gjør klar lyd … 40 %",

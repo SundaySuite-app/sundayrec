@@ -557,10 +557,11 @@ test.describe("editor", () => {
 
     // Spill: økta åpnes der spillehodet står, og motoren får «spill». Ingen mp3, ingen proxy.
     await page.getByTestId("editor-play").click();
-    // «Etter» er standard: kjeden settes inn og velges før motoren får «spill».
+    // «Etter» er standard, men «spill» venter aldri på kjeden: motoren får det først (spiller
+    // tørt), og kjeden settes inn og velges etterpå.
     await expect
       .poll(() => listenCalls(page).then((c) => c.map((x) => x.cmd)))
-      .toEqual(["open", "chain", "transport", "transport"]);
+      .toEqual(["open", "transport", "chain", "transport"]);
     let calls = await listenCalls(page);
     expect(calls[0].request).toMatchObject({
       sourceToken: OPENED.token,
@@ -568,14 +569,14 @@ test.describe("editor", () => {
       cutRegions: [],
       fullLengthSec: DURATION,
     });
-    expect(calls[1].request).toMatchObject({
+    expect(calls[2].request).toMatchObject({
       podcastAudio: true,
       autoLevel: true,
       trimDb: 0,
       gainDb: 0,
     });
-    expect(calls[2].action).toEqual({ kind: "side", after: true });
-    expect(calls[3].action).toEqual({ kind: "play" });
+    expect(calls[1].action).toEqual({ kind: "play" });
+    expect(calls[3].action).toEqual({ kind: "side", after: true });
     await expect(page.getByTestId("editor-play")).toHaveAttribute(
       "aria-label",
       "Pause",
@@ -633,26 +634,30 @@ test.describe("editor", () => {
     await openEditor(page);
     await waitForEditor(page);
 
+    // Siste transport-handling som er spill eller pause («side» kommer fra kjeden).
+    const lastPlayPause = () =>
+      listenCalls(page).then(
+        (c) =>
+          c
+            .filter(
+              (x) => x.action?.kind === "play" || x.action?.kind === "pause",
+            )
+            .at(-1)?.action,
+      );
     await page.keyboard.press(" ");
-    await expect
-      .poll(() => listenCalls(page).then((c) => c.at(-1)?.action))
-      .toEqual({ kind: "play" });
+    await expect.poll(lastPlayPause).toEqual({ kind: "play" });
     await expect(page.getByTestId("editor-play")).toHaveAttribute(
       "aria-label",
       "Pause",
     );
     await page.keyboard.press(" ");
-    await expect
-      .poll(() => listenCalls(page).then((c) => c.at(-1)?.action))
-      .toEqual({ kind: "pause" });
+    await expect.poll(lastPlayPause).toEqual({ kind: "pause" });
 
     // Fokus på «Fjern alle»: mellomrom spiller, og knappen trykkes IKKE.
     await page.getByTestId("editor-clear-cuts").focus();
     await expect(page.getByTestId("editor-tools")).toBeVisible();
     await page.keyboard.press(" ");
-    await expect
-      .poll(() => listenCalls(page).then((c) => c.at(-1)?.action))
-      .toEqual({ kind: "play" });
+    await expect.poll(lastPlayPause).toEqual({ kind: "play" });
     await expect(page.getByTestId("editor-tools")).toBeVisible();
   });
 

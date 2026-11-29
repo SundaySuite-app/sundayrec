@@ -57,8 +57,33 @@ pub const PRIME_SEC: f64 = 0.100;
 /// Length of the Før/Etter crossfade, seconds. Short enough to be «now», long enough that the
 /// step between two different signals is not a click.
 pub const MIX_FADE_SEC: f64 = 0.020;
+/// The ceiling of the live peak limiter on «Etter», linear: −1 dBFS, where the export's limiter
+/// sits. The baked chain is limited at it already; the live offset can push past it, and this
+/// keeps the preview from hard-clipping where the export would limit.
+pub const LIVE_CEILING: f32 = 0.891_250_9;
+/// Attack of the live limiter (gain reduction follows an over within this), seconds.
+pub const LIVE_LIMIT_ATTACK_SEC: f64 = 0.000_3;
+/// Release of the live limiter, seconds.
+pub const LIVE_LIMIT_RELEASE_SEC: f64 = 0.075;
 /// Most frames the callback mixes per pass (the scratch it owns for a two-layer ring).
 pub const MAX_MIX_FRAMES: usize = 4096;
+
+/// One frame of the live limiter: moves `lim` (the gain, ≤ 1) so a frame whose largest sample
+/// is `peak` stays under [`LIVE_CEILING`]. Fast attack, smooth release; no allocation, no lock.
+#[inline]
+fn limit_step(lim: &mut f32, peak: f32, attack: f32, release: f32) -> f32 {
+    let want = if peak > LIVE_CEILING {
+        LIVE_CEILING / peak
+    } else {
+        1.0
+    };
+    let coef = if want < *lim { attack } else { release };
+    *lim += (want - *lim) * coef;
+    if (1.0 - *lim) < 1e-6 {
+        *lim = 1.0;
+    }
+    *lim
+}
 
 /// What a marker says about the `data` stream at frame `at` (counted from the first frame ever
 /// pushed into the ring).
@@ -181,6 +206,10 @@ pub struct RtRenderer {
     gain: f32,
     /// One-pole coefficient per frame of that glide.
     gain_coef: f32,
+    /// The live peak limiter's gain (1.0 = no reduction) and its per-frame coefficients.
+    lim: f32,
+    lim_attack: f32,
+    lim_release: f32,
     /// Two-layer frames popped from the ring, before they are mixed. Allocated once.
     scratch: Vec<f32>,
 }
@@ -245,6 +274,13 @@ impl RtRenderer {
             mix_step: (1.0 / (MIX_FADE_SEC * f64::from(device_rate.max(1)))) as f32,
             gain: 1.0,
             gain_coef: (1.0 - (-1.0 / (GAIN_SMOOTH_SEC * f64::from(device_rate.max(1)))).exp())
+                as f32,
+            lim: 1.0,
+            lim_attack: (1.0
+                - (-1.0 / (LIVE_LIMIT_ATTACK_SEC * f64::from(device_rate.max(1)))).exp())
+                as f32,
+            lim_release: (1.0
+                - (-1.0 / (LIVE_LIMIT_RELEASE_SEC * f64::from(device_rate.max(1)))).exp())
                 as f32,
             scratch: if layers == 2 {
                 vec![0.0; MAX_MIX_FRAMES * channels.max(1) * 2]
@@ -354,6 +390,7 @@ impl RtRenderer {
                         let mut mix = self.mix;
                         let mut gain = self.gain;
                         let coef = self.gain_coef;
+                        let (mut lim, la, lr) = (self.lim, self.lim_attack, self.lim_release);
                         for (frame, pair) in dst
                             .chunks_exact_mut(ch)
                             .zip(self.scratch.chunks_exact(ch * 2))
@@ -373,32 +410,43 @@ impl RtRenderer {
                             if (gain_target - gain).abs() < 1e-5 {
                                 gain = gain_target;
                             }
-                            let wg = wet * gain;
+                            // The processed layer, at the live level, under the ceiling (the
+                            // export limits there; a boost must not hard-clip instead).
+                            let peak = pair[ch..]
+                                .iter()
+                                .fold(0.0f32, |m, v| m.max((v * gain).abs()));
+                            let wl = gain * limit_step(&mut lim, peak, la, lr);
                             for (c, s) in frame.iter_mut().enumerate() {
-                                let v = pair[c] * dry + pair[ch + c] * wg;
-                                // A boost past full scale is clipped here, not wrapped by the
-                                // device (the export's limiter has already taken the real peaks).
-                                *s = if gain > 1.0 { v.clamp(-1.0, 1.0) } else { v };
+                                let w = (pair[ch + c] * wl).clamp(-LIVE_CEILING, LIVE_CEILING);
+                                *s = pair[c] * dry + w * wet;
                             }
                         }
                         self.mix = mix;
                         self.gain = gain;
+                        self.lim = lim;
                     } else {
                         let got = self.data.pop_slice(dst);
                         debug_assert_eq!(got, dst.len());
                         // One layer = the finished signal: the live level acts on all of it.
                         if self.gain != 1.0 || gain_target != 1.0 {
                             let (mut gain, coef) = (self.gain, self.gain_coef);
+                            let (mut lim, la, lr) = (self.lim, self.lim_attack, self.lim_release);
                             for frame in dst.chunks_exact_mut(ch) {
                                 gain += (gain_target - gain) * coef;
                                 if (gain_target - gain).abs() < 1e-5 {
                                     gain = gain_target;
                                 }
+                                let peak =
+                                    frame.iter().fold(0.0f32, |m, v| m.max((v * gain).abs()));
+                                let wl = gain * limit_step(&mut lim, peak, la, lr);
                                 for s in frame {
-                                    *s = (*s * gain).clamp(-1.0, 1.0);
+                                    *s = (*s * wl).clamp(-LIVE_CEILING, LIVE_CEILING);
                                 }
                             }
                             self.gain = gain;
+                            self.lim = lim;
+                        } else {
+                            self.lim = 1.0;
                         }
                     }
                     for frame in dst.chunks_exact_mut(ch) {
@@ -1022,7 +1070,54 @@ pub(crate) mod tests {
         rig.shared.set_gain_db(12.0);
         let out = rig.run(10_000);
         assert!(out.iter().all(|v| v.abs() <= 1.0));
-        assert_eq!(out[9_999], 1.0, "0.5 × 4 clips at full scale");
+        assert!(
+            (out[9_999] - LIVE_CEILING).abs() < 1e-4,
+            "0.5 × 4 is held at the −1 dBFS ceiling: {}",
+            out[9_999]
+        );
+    }
+
+    /// S1: a boost past the ceiling is limited at −1 dBFS (smoothly), never a hard clip at 0.
+    #[test]
+    fn a_boost_is_limited_at_the_ceiling_without_zipper() {
+        let mut rig = Rig::with_layers(1, 2);
+        rig.set_wet(true);
+        rig.start(1, 0);
+        rig.push2(|_| 0.0, sine(0.0), 40_000);
+        let _ = rig.run(4_000);
+        rig.shared.set_gain_db(12.0); // 0.5 → peaks of 2.0 without the limiter
+        let out = rig.run(30_000);
+        assert!(
+            out.iter().all(|v| v.abs() <= LIVE_CEILING + 1e-6),
+            "no sample above the ceiling"
+        );
+        // Settled: the limiter holds the peaks at the ceiling, not far below it.
+        let settled = &out[15_000..];
+        let top = settled.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(top > 0.8 && top <= LIVE_CEILING + 1e-6, "top {top}");
+        // No zipper: once settled the steps are those of a sine of that amplitude (a few ×).
+        let natural = LIVE_CEILING * 2.0 * std::f32::consts::PI * 440.0 / RATE as f32;
+        assert!(
+            worst_step(settled) < natural * 2.5,
+            "step {} vs natural {natural}",
+            worst_step(settled)
+        );
+    }
+
+    /// S1: below the ceiling the limiter is unity — the live gain stays exact.
+    #[test]
+    fn the_limiter_is_unity_below_the_ceiling() {
+        let mut rig = Rig::with_layers(1, 2);
+        rig.set_wet(true);
+        rig.start(1, 0);
+        rig.push2(|_| 0.0, sine(0.0), 40_000);
+        rig.shared.set_gain_db(-3.0);
+        let _ = rig.run(8_000);
+        let out = rig.run(4_000);
+        let want = 0.5 * 10f32.powf(-3.0 / 20.0);
+        let top = out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!((top - want).abs() < 1e-3, "top {top} vs {want}");
+        assert_eq!(rig.r.lim, 1.0);
     }
 
     /// A one-layer ring (the finished signal) takes the gain on all of it.
