@@ -47,10 +47,10 @@ use ts_rs::TS;
 use sundayrec_core::alerts::AlertText;
 use sundayrec_core::lang::Lang;
 use sundayrec_core::plan_guard::{
-    AttemptDevice, GapVerdict, RetryDecision, SILENCE_CHECK_AFTER_MS, START_ATTEMPTS, START_RETRY_GAP_MS,
-    SoundProbe, StartFailure, WAKE_POLL_MS, WatchdogVerdict, classify_start_error,
-    gap_verdict, next_sleep_cap_ms, post_sleep, resume_needs_keep_awake, retry_decision, silence_alert,
-    wake_jump_detected, watchdog_verdict,
+    AttemptDevice, GapVerdict, RetryDecision, SILENCE_CHECK_AFTER_MS, START_ATTEMPTS,
+    START_RETRY_GAP_MS, SoundProbe, StartFailure, WAKE_POLL_MS, WatchdogGuard, WatchdogVerdict,
+    classify_start_error, gap_verdict, next_sleep_cap_ms, post_sleep, resume_needs_keep_awake,
+    retry_decision, silence_alert, wake_jump_detected, watchdog_verdict,
 };
 use sundayrec_core::plan_report::{
     MissedReason, TakeOutcome, infer_missed_reason, outcome_for_start,
@@ -283,8 +283,7 @@ impl Heartbeat {
     }
 
     fn beat(&self) {
-        self.last_ms
-            .store(crate::util::now_ms() as u64, Ordering::SeqCst);
+        self.last_ms.store(mono_ms(), Ordering::SeqCst);
     }
 
     fn set_awaiting(&self, at: Option<NaiveDateTime>) {
@@ -292,12 +291,14 @@ impl Heartbeat {
         self.awaiting.store(v, Ordering::SeqCst);
     }
 
-    /// Age of the last beat; `None` until the supervisor has beaten once (a
-    /// supervisor that has not started yet is not a hung one).
-    fn age_ms(&self, now_ms: u64) -> Option<u64> {
+    /// Age of the last beat on the MONOTONIC clock (`now_mono_ms` from
+    /// [`mono_ms`]); `None` until the supervisor has beaten once (a supervisor
+    /// that has not started yet is not a hung one). The wall clock would read a
+    /// whole night's sleep as a hung supervisor on the first tick after wake.
+    fn age_ms(&self, now_mono_ms: u64) -> Option<u64> {
         match self.last_ms.load(Ordering::SeqCst) {
             0 => None,
-            last => Some(now_ms.saturating_sub(last)),
+            last => Some(now_mono_ms.saturating_sub(last)),
         }
     }
 
@@ -312,6 +313,17 @@ impl Heartbeat {
 
 static HEARTBEAT: Heartbeat = Heartbeat::new();
 
+/// Milliseconds on the monotonic clock since the first call, plus one (so it is
+/// never 0, which means «no beat yet»).
+fn mono_ms() -> u64 {
+    static ANCHOR: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    ANCHOR
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_millis() as u64
+        + 1
+}
+
 /// How often the watchdog looks.
 const WATCHDOG_TICK: StdDuration = StdDuration::from_secs(30);
 
@@ -323,18 +335,29 @@ const WATCHDOG_TICK: StdDuration = StdDuration::from_secs(30);
 /// not become a notification storm in the middle of a service.
 async fn watchdog(app: AppHandle, cancel: Arc<Notify>) {
     let mut last_action: Option<std::time::Instant> = None;
+    let mut guard = WatchdogGuard::default();
+    let mut last_wall = crate::util::now_ms();
+    let mut last_mono = std::time::Instant::now();
     loop {
         tokio::time::sleep(WATCHDOG_TICK).await;
+        let wall_delta = crate::util::now_ms() - last_wall;
+        let mono_delta = last_mono.elapsed().as_millis() as i64;
+        last_wall = crate::util::now_ms();
+        last_mono = std::time::Instant::now();
         // B2: the «app was running» pulse the next launch reads to tell a closed
         // app from a sleeping machine. Same tick, so it adds no task of its own.
         if let Some(db) = app.try_state::<Db>() {
             crate::plan_health::pulse(&db.pool).await;
         }
         let now = Local::now().naive_local();
-        let Some(age) = HEARTBEAT.age_ms(crate::util::now_ms() as u64) else {
+        let Some(age) = HEARTBEAT.age_ms(mono_ms()) else {
             continue;
         };
-        if watchdog_verdict(age, HEARTBEAT.ms_to_awaited(now)) != WatchdogVerdict::Hung {
+        let raw = watchdog_verdict(age, HEARTBEAT.ms_to_awaited(now));
+        // A wake from sleep must not read as a hung supervisor: skip the tick
+        // that saw the clock jump and ask for two stale ticks after it.
+        let jumped = wake_jump_detected(wall_delta, mono_delta);
+        if guard.judge(raw, jumped) != WatchdogVerdict::Hung {
             continue;
         }
         if last_action.is_some_and(|t| t.elapsed() < StdDuration::from_secs(300)) {
@@ -3502,7 +3525,7 @@ mod tests {
         assert_eq!(hb.age_ms(1_000_000), None);
         assert_eq!(hb.ms_to_awaited(dt("2026-06-07 11:00")), None);
         hb.beat();
-        assert!(hb.age_ms(crate::util::now_ms() as u64 + 150_000).unwrap() >= 150_000);
+        assert!(hb.age_ms(mono_ms() + 150_000).unwrap() >= 150_000);
         // Awaiting 11:00; at 11:03 it is three minutes OVERDUE.
         hb.set_awaiting(Some(dt("2026-06-07 11:00")));
         assert_eq!(hb.ms_to_awaited(dt("2026-06-07 11:03")), Some(-180_000));

@@ -204,6 +204,42 @@ pub fn watchdog_verdict(since_heartbeat_ms: u64, ms_to_next: Option<i64>) -> Wat
     }
 }
 
+/// Wake-aware layer over [`watchdog_verdict`]: the first look after the machine
+/// slept (or the clock jumped) is never a hang, and a verdict that follows a
+/// jump needs two stale looks in a row — the supervisor beats within seconds of
+/// the resume if it is alive at all.
+#[derive(Debug, Default)]
+pub struct WatchdogGuard {
+    after_jump: bool,
+    stale_looks: u8,
+}
+
+impl WatchdogGuard {
+    /// `raw`: the plain verdict; `jumped`: the wall clock ran ahead of the
+    /// monotonic one since the previous look.
+    pub fn judge(&mut self, raw: WatchdogVerdict, jumped: bool) -> WatchdogVerdict {
+        if jumped {
+            self.after_jump = true;
+            self.stale_looks = 0;
+            return WatchdogVerdict::Fine;
+        }
+        if raw != WatchdogVerdict::Hung {
+            self.after_jump = false;
+            self.stale_looks = 0;
+            return WatchdogVerdict::Fine;
+        }
+        if !self.after_jump {
+            return WatchdogVerdict::Hung;
+        }
+        self.stale_looks += 1;
+        if self.stale_looks >= 2 {
+            WatchdogVerdict::Hung
+        } else {
+            WatchdogVerdict::Fine
+        }
+    }
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 //   A7 — retry before giving up
 // ─────────────────────────────────────────────────────────────────────────────
@@ -419,6 +455,25 @@ pub fn silence_alert(verdict: SilenceVerdict) -> Option<AlertText> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wake_is_not_a_hung_supervisor() {
+        use WatchdogVerdict::{Fine, Hung};
+        let mut g = WatchdogGuard::default();
+        // Ordinary hang with no jump: reported at once.
+        assert_eq!(g.judge(Hung, false), Hung);
+        // The tick that saw the jump: stale heartbeat from before the sleep.
+        let mut g = WatchdogGuard::default();
+        assert_eq!(g.judge(Hung, true), Fine);
+        // The supervisor beat again: healthy, guard resets.
+        assert_eq!(g.judge(Fine, false), Fine);
+        assert_eq!(g.judge(Hung, false), Hung);
+        // A supervisor that really stays silent after the wake: two stale looks.
+        let mut g = WatchdogGuard::default();
+        assert_eq!(g.judge(Hung, true), Fine);
+        assert_eq!(g.judge(Hung, false), Fine);
+        assert_eq!(g.judge(Hung, false), Hung);
+    }
 
     #[test]
     fn our_own_lingering_session_is_not_a_foreign_recording() {
