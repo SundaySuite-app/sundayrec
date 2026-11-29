@@ -36,6 +36,7 @@ export const SETTINGS_DEFAULTS: Settings = {
   videoEnabled: false,
   videoDeviceName: null,
   videoDeviceIndex: null,
+  videoQuality: "1080p30",
   videoFlip: false,
   keepSeparateAudio: true,
 

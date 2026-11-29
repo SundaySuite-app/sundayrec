@@ -467,7 +467,42 @@
       "stop": "Slutter",
       "nextDay": "slutter neste dag",
       "runningNote": "Endringen gjelder fra neste gang — opptaket som går nå stopper kl. {time}",
-      "delete": "Slett"
+      "delete": "Slett",
+      "options": {
+        "more": "Flere valg",
+        "name": "Navn",
+        "namePlaceholder": "Som vanlig",
+        "inherit": "Som vanlig",
+        "video": "Video",
+        "camera": "Kamera",
+        "cameraNone": "Fant ingen kamera",
+        "videoQuality": "Videokvalitet",
+        "vq": {
+          "720p30": "720p",
+          "1080p30": "1080p",
+          "1080p60": "1080p60"
+        },
+        "audioQuality": "Lydkvalitet",
+        "audioDevice": "Lydkilde",
+        "deviceMissing": "{name} (ikke tilkoblet)",
+        "repeat": "Gjentakelse",
+        "weekly": "Hver uke",
+        "once": "Bare {date}",
+        "skipNext": "Hopp over neste {date}",
+        "stopRules": "Stoppregler",
+        "silence": "Stopp ved stillhet",
+        "split": "Del opp",
+        "preRoll": "Før-opptak",
+        "off": "Av",
+        "on": "På",
+        "preRollNote": "Bruker bufferen som går mens appen venter. Er før-opptak slått av i innstillingene, er det ingenting å hente.",
+        "addedOnce": "Lagt til: {date}, {range}. Vises i uka den gjelder.",
+        "blockVideo": "med video",
+        "blockOnce": "bare denne datoen",
+        "blockSkipped": "hoppes over denne uka",
+        "blockCustom": "egne valg",
+        "onces": "Kommende engangstider: {list}"
+      }
     },
     "sheet": {
       "title": "Lyd",

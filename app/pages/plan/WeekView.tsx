@@ -36,6 +36,8 @@
  */
 
 import type { JSX } from "preact";
+
+import type { ScheduleSlot } from "@legacy/bindings/ScheduleSlot";
 import {
   useEffect,
   useLayoutEffect,
@@ -44,8 +46,14 @@ import {
   useState,
 } from "preact/hooks";
 
-import { t, tDyn, tf } from "../../i18n";
+import { locale, t, tDyn, tf } from "../../i18n";
 import { useReceipt } from "../../settings/use-receipt";
+import {
+  audioDevices,
+  loadAudioDevices,
+  loadVideoDevices,
+  videoDevices,
+} from "../../state/devices";
 import { nextRecording } from "../../state/next-recording";
 import { isRecording, scheduledStopMs } from "../../state/recording";
 import {
@@ -56,8 +64,11 @@ import {
 } from "../../state/settings";
 import { Button } from "../../ui/Button/Button";
 import { Icon } from "../../ui/Icon/Icon";
+import { RadioCards } from "../../ui/RadioCards/RadioCards";
+import { Segmented } from "../../ui/Segmented/Segmented";
 import { Select } from "../../ui/Select/Select";
 import { toast } from "../../ui/toast";
+import { PREROLL_CHOICES, SPLIT_CHOICES } from "../record/SheetMore";
 import {
   appendPlacement,
   clamp,
@@ -93,6 +104,7 @@ import {
   slotTimes,
   suggestPlacement,
   weekdayOf,
+  type DateMeta,
   type Occurrence,
   type OccurrenceRef,
   type Placement,
@@ -108,6 +120,23 @@ import {
   WEEKDAYS,
   type Weekday,
 } from "./schedule-core";
+import {
+  anchorDate,
+  applyRecurrence,
+  emptyOptions,
+  extrasOf,
+  type BlockExtras,
+  optionsOf,
+  parseIso,
+  recurrenceOf,
+  sameOptions,
+  skippedInWeek,
+  skipDatesOnDays,
+  visibleInWeek,
+  weekDates,
+  type Recurrence,
+  type SlotPatch,
+} from "./slot-options-core";
 import styles from "./plan.module.css";
 
 const HINT_ID = "plan-keys-hint";
@@ -171,6 +200,47 @@ function overlapText(conflict: Occurrence): string {
   });
 }
 
+/** «7. des.» — en dato slik den leses i brukerens språk (lokal dato, ikke UTC). */
+function dateText(iso: string): string {
+  const d = parseIso(iso);
+  if (!d) return iso;
+  return new Intl.DateTimeFormat(locale.value, {
+    day: "numeric",
+    month: "short",
+  }).format(d);
+}
+
+/** Det kollisjonsregelen trenger å vite om en redigering: datoen og de
+ *  hoppede datoene den skriver. */
+function metaOfPatch(patch: SlotPatch): DateMeta {
+  return {
+    ...(patch.date ? { date: patch.date } : {}),
+    ...(patch.skipDates && patch.skipDates.length > 0
+      ? { skip: patch.skipDates }
+      : {}),
+  };
+}
+
+/** Endrer `patch` noe på sloten? (Lik patch = ingenting å skrive.) */
+function patchChangesSlot(
+  slot: ScheduleSlot | undefined,
+  patch: SlotPatch | undefined,
+): boolean {
+  if (!slot || !patch) return false;
+  if (patch.options && !sameOptions(patch.options, optionsOf(slot))) {
+    return true;
+  }
+  if ("date" in patch && (patch.date ?? null) !== (slot.date ?? null)) {
+    return true;
+  }
+  if (patch.skipDates) {
+    const a = [...patch.skipDates].sort().join(",");
+    const b = [...(slot.skipDates ?? [])].sort().join(",");
+    if (a !== b) return true;
+  }
+  return false;
+}
+
 function blockLabel(occ: Occurrence): string {
   const times = slotTimes(occ);
   return tf("app.plan.block", {
@@ -196,6 +266,21 @@ export function WeekView() {
 
   const occs = useMemo(() => occurrencesOf(slots), [slots]);
   const [now, setNow] = useState(() => new Date());
+  // Datoene i uka som vises: en engangs-tid tegnes bare i uka datoen ligger i,
+  // en hoppet dato dempes akkurat den dagen.
+  const dates = useMemo(() => weekDates(now), [now]);
+  const skippedHere = (
+    slot: ScheduleSlot | undefined,
+    day: Weekday,
+  ): boolean => (slot ? skippedInWeek(slot, day, dates) : false);
+  const visible = useMemo(
+    () =>
+      occs.filter((o) => {
+        const slot = slots[o.index];
+        return slot ? visibleInWeek(slot, o.day, dates) : true;
+      }),
+    [occs, slots, dates],
+  );
   const [preview, setPreview] = useState<Preview | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   // Valgt blokk (tapp eller fokus): får gripene og slett-boblen.
@@ -278,18 +363,30 @@ export function WeekView() {
     setMessage({ kind: "error", text });
   }
 
-  /** Flytt/strekk en opptreden. `false` = ikke gjort (overlapp eller ingen endring). */
-  function apply(ref: OccurrenceRef, next: Placement): boolean {
+  /** Flytt/strekk en opptreden. `false` = ikke gjort (overlapp eller ingen endring).
+   *  `patch` er det «Flere valg» skriver (egne valg, dato, hoppede datoer). */
+  function apply(
+    ref: OccurrenceRef,
+    next: Placement,
+    patch?: SlotPatch,
+  ): boolean {
     const cur = settings.peek().slots ?? [];
     const occ = occurrencesOf(cur).find((o) => sameRef(o, ref));
     if (!occ) return false;
-    if (samePlacement(occ, next)) return false;
-    const conflict = findConflict(occurrencesOf(cur), next, ref);
+    if (samePlacement(occ, next) && !patchChangesSlot(cur[ref.index], patch)) {
+      return false;
+    }
+    const conflict = findConflict(
+      occurrencesOf(cur),
+      next,
+      ref,
+      patch ? metaOfPatch(patch) : undefined,
+    );
     if (conflict) {
       fail(overlapText(conflict));
       return false;
     }
-    const out = replaceOccurrence(cur, ref, next);
+    const out = replaceOccurrence(cur, ref, next, patch);
     focusAfter.current = out.ref;
     setSelected(out.ref);
     void write(
@@ -305,9 +402,9 @@ export function WeekView() {
     return true;
   }
 
-  function create(p: Placement): boolean {
+  function create(p: Placement, patch?: SlotPatch): boolean {
     const cur = settings.peek().slots ?? [];
-    const out = appendPlacement(cur, p);
+    const out = appendPlacement(cur, p, patch);
     focusAfter.current = out.ref;
     setSelected(out.ref);
     void write(
@@ -322,10 +419,16 @@ export function WeekView() {
       },
       {
         kind: "info",
-        text: tf("app.plan.added", {
-          day: dayName(p.day),
-          range: rangeLabel(p),
-        }),
+        text:
+          patch?.date && !dates.includes(patch.date)
+            ? tf("app.plan.options.addedOnce", {
+                date: dateText(patch.date),
+                range: rangeLabel(p),
+              })
+            : tf("app.plan.added", {
+                day: dayName(p.day),
+                range: rangeLabel(p),
+              }),
       },
     );
     return true;
@@ -612,7 +715,7 @@ export function WeekView() {
 
   // ── Tegningen ─────────────────────────────────────────────────────────────
 
-  const shown: Occurrence[] = occs.map((o) =>
+  const shown: Occurrence[] = visible.map((o) =>
     preview?.kind === "move" && sameRef(o, preview.ref)
       ? { ...o, ...preview.placement }
       : o,
@@ -622,8 +725,21 @@ export function WeekView() {
   const nowMinutes = minutesOfDate(now);
 
   const selectedOcc = selected
-    ? (occs.find((o) => sameRef(o, selected)) ?? null)
+    ? (visible.find((o) => sameRef(o, selected)) ?? null)
     : null;
+
+  // Engangs-tider som ikke ligger i denne uka: ellers ser en tid man nettopp la
+  // til for 24. desember ut til å ha forsvunnet.
+  const elsewhere = slots
+    .map((slot, index) => ({ slot, index }))
+    .filter(({ slot }) => {
+      const d = slot.date;
+      return d && !dates.includes(d) && d >= (dates[0] ?? "");
+    })
+    .sort((a, b) => (a.slot.date ?? "").localeCompare(b.slot.date ?? ""))
+    .map(
+      ({ slot }) => `${dateText(slot.date ?? "")} ${slot.start}–${slot.stop}`,
+    );
 
   return (
     <section
@@ -714,6 +830,12 @@ export function WeekView() {
                           occurrenceKey(seg.occ.day, seg.occ.start),
                         )
                       }
+                      extras={extrasOf(slots[seg.occ.index])}
+                      once={Boolean(slots[seg.occ.index]?.date)}
+                      skipped={
+                        seg.part !== "tail" &&
+                        skippedHere(slots[seg.occ.index], seg.occ.day)
+                      }
                       selected={selected !== null && sameRef(seg.occ, selected)}
                       onSelect={() =>
                         setSelected({ index: seg.occ.index, day: seg.occ.day })
@@ -749,7 +871,9 @@ export function WeekView() {
                   />
                 ) : null}
 
-                {d === 6 && occs.length === 0 && !preview ? <DragHint /> : null}
+                {d === 6 && visible.length === 0 && !preview ? (
+                  <DragHint />
+                ) : null}
               </div>
             ))}
           </div>
@@ -768,6 +892,11 @@ export function WeekView() {
       <p class={styles.hint} id={HINT_ID} data-testid="plan-hint">
         {t("app.plan.keys")}
       </p>
+      {elsewhere.length > 0 ? (
+        <p class={styles.hint} data-testid="plan-onces">
+          {tf("app.plan.options.onces", { list: elsewhere.join(" · ") })}
+        </p>
+      ) : null}
 
       {selectedOcc && !editing ? (
         <div class={styles.bubble} data-testid="plan-bubble">
@@ -796,20 +925,27 @@ export function WeekView() {
             setEditing(null);
             queueMicrotask(() => el.isConnected && el.focus());
           }}
-          onSave={(placement) => {
+          onSave={(placement, patch) => {
             const ref = editing.ref;
+            const meta = metaOfPatch(patch);
             if (ref === null) {
-              const conflict = findConflict(currentOccurrences(), placement);
+              const conflict = findConflict(
+                currentOccurrences(),
+                placement,
+                null,
+                meta,
+              );
               if (conflict) return overlapText(conflict);
-              create(placement);
+              create(placement, patch);
             } else {
               const conflict = findConflict(
                 currentOccurrences(),
                 placement,
                 ref,
+                meta,
               );
               if (conflict) return overlapText(conflict);
-              apply(ref, placement);
+              apply(ref, placement, patch);
             }
             setEditing(null);
             return null;
@@ -831,6 +967,12 @@ interface BlockProps {
   hourPx: number;
   isNext: boolean;
   isMissed: boolean;
+  /** Egne valg: navn og video (kameraikonet). */
+  extras: BlockExtras;
+  /** En engangs-tid (bare denne datoen). */
+  once: boolean;
+  /** Hoppes over akkurat denne dagen i uka. */
+  skipped: boolean;
   selected: boolean;
   onSelect: () => void;
   dragging: boolean;
@@ -853,6 +995,9 @@ function Block({
   hourPx,
   isNext,
   isMissed,
+  extras,
+  once,
+  skipped,
   selected,
   onSelect,
   dragging,
@@ -874,6 +1019,13 @@ function Block({
     seg.part === "tail" ? t("app.plan.continues") : null,
     isNext ? t("app.plan.blockNext") : null,
     isMissed ? t("app.plan.blockMissed") : null,
+    extras.name,
+    extras.video ? t("app.plan.options.blockVideo") : null,
+    extras.custom && !extras.video && !extras.name
+      ? t("app.plan.options.blockCustom")
+      : null,
+    once ? t("app.plan.options.blockOnce") : null,
+    skipped ? t("app.plan.options.blockSkipped") : null,
   ]
     .filter(Boolean)
     .join(", ");
@@ -894,6 +1046,9 @@ function Block({
       data-stop={times.stop}
       data-next={isNext ? "true" : undefined}
       data-missed={isMissed ? "true" : undefined}
+      data-skipped={skipped ? "true" : undefined}
+      data-once={once ? "true" : undefined}
+      data-custom={extras.custom ? "true" : undefined}
       data-off={armed ? undefined : "true"}
       data-short={short ? "true" : undefined}
       data-dragging={dragging ? "true" : undefined}
@@ -921,6 +1076,42 @@ function Block({
       ) : null}
       <span class={styles.blockLabel}>{rangeLabel(occ)}</span>
       {status && !short ? <span class={styles.badge}>{status}</span> : null}
+      {seg.part !== "tail" && (extras.custom || once) ? (
+        <span class={styles.marks} data-testid="plan-block-marks">
+          {extras.video ? (
+            <span
+              class={styles.mark}
+              data-mark="video"
+              title={t("app.plan.options.blockVideo")}
+            >
+              <Icon name="camera" size={short ? 12 : 14} />
+            </span>
+          ) : null}
+          {extras.custom && !extras.video && !extras.name ? (
+            <span
+              class={styles.mark}
+              data-mark="custom"
+              title={t("app.plan.options.blockCustom")}
+            >
+              <Icon name="sliders" size={short ? 12 : 14} />
+            </span>
+          ) : null}
+          {once ? (
+            <span
+              class={styles.mark}
+              data-mark="once"
+              title={t("app.plan.options.blockOnce")}
+            >
+              <Icon name="calendar-check" size={short ? 12 : 14} />
+            </span>
+          ) : null}
+          {extras.name && !short ? (
+            <span class={styles.markName} data-mark="name">
+              {extras.name}
+            </span>
+          ) : null}
+        </span>
+      ) : null}
       {seg.part !== "head" ? (
         <span
           class={styles.handle}
@@ -1005,17 +1196,54 @@ interface SlotEditorProps {
   wrap: { current: HTMLDivElement | null };
   onClose: () => void;
   /** Svarer med en feiltekst, eller `null` når den ble lagret. */
-  onSave: (placement: Placement) => string | null;
+  onSave: (placement: Placement, patch: SlotPatch) => string | null;
   onDelete: (() => void) | null;
 }
+
+/** Tre-veis valg «Som vanlig / Av / På» ↔ `null / false / true`. */
+type Tri = "inherit" | "off" | "on";
+
+function triOf(value: boolean | null | undefined): Tri {
+  return value === null || value === undefined
+    ? "inherit"
+    : value
+      ? "on"
+      : "off";
+}
+
+function boolOf(tri: Tri): boolean | null {
+  return tri === "inherit" ? null : tri === "on";
+}
+
+/** Verdiene en «på»-bryter med forhåndsvalg kan ha: 0 = av, `null` = som vanlig. */
+function triOfNumber(value: number | null | undefined): Tri {
+  return value === null || value === undefined
+    ? "inherit"
+    : value > 0
+      ? "on"
+      : "off";
+}
+
+const VIDEO_QUALITIES = ["720p30", "1080p30", "1080p60"] as const;
+
+const AUDIO_QUALITY_IDS = ["mp3", "flac", "wav"] as const;
 
 /**
  * Den lille redigeringen ved siden av blokken: dag, start og slutt som ekte
  * `<input type="time">` (OS-ets egen tidsvelger og tastatur; et halvskrevet
- * klokkeslett kan ikke sendes inn), og Slett.
+ * klokkeslett kan ikke sendes inn), «Flere valg» og Slett.
  *
  * Eksakte klokkeslett er lov her også utenfor kvarter-rutenettet — rutenettet
  * er en snarvei, ikke en grense for hva bakenden kan.
+ *
+ * ## «Flere valg»
+ *
+ * Dag, start og slutt står øverst, som alltid. Under dem en sammenleggbar
+ * seksjon med det denne tiden gjør ANNERLEDES enn innstillingene: navn, video
+ * (og kamera og kvalitet), lydkvalitet, lydkilde, gjentakelse og stoppregler.
+ * Hvert valg starter på «Som vanlig» — og det er det en slot uten egne valg
+ * skriver. Å velge noe annet lagrer bare dette valget; resten følger fortsatt
+ * innstillingene.
  */
 function SlotEditor({
   editing,
@@ -1032,8 +1260,57 @@ function SlotEditor({
   const [stop, setStop] = useState(timeOfDay(endOf(initial)));
   const [error, setError] = useState<string | null>(null);
 
+  // Det sloten har fra før (en ny tid har ingenting).
+  const existing: ScheduleSlot | null = ref
+    ? (settings.peek().slots?.[ref.index] ?? null)
+    : null;
+  const startOpts = optionsOf(existing);
+  const globalVideo = settings.peek().videoEnabled === true;
+
+  const [name, setName] = useState(startOpts.name ?? "");
+  const [video, setVideo] = useState<Tri>(triOf(startOpts.video));
+  const [cameraName, setCameraName] = useState(startOpts.camera?.name ?? "");
+  const [videoQuality, setVideoQuality] = useState<string>(
+    startOpts.videoQuality ?? "inherit",
+  );
+  const [audioQuality, setAudioQuality] = useState<string>(
+    startOpts.audioQuality ?? "inherit",
+  );
+  const [deviceName, setDeviceName] = useState(
+    startOpts.audioDevice?.name ?? "",
+  );
+  const [silence, setSilence] = useState<Tri>(triOf(startOpts.stopOnSilence));
+  const [split, setSplit] = useState<Tri>(triOfNumber(startOpts.splitMinutes));
+  const [splitValue, setSplitValue] = useState<number>(
+    startOpts.splitMinutes && startOpts.splitMinutes > 0
+      ? startOpts.splitMinutes
+      : 60,
+  );
+  const [preRoll, setPreRoll] = useState<Tri>(
+    triOfNumber(startOpts.preRollSeconds),
+  );
+  const [preRollValue, setPreRollValue] = useState<number>(
+    startOpts.preRollSeconds && startOpts.preRollSeconds > 0
+      ? startOpts.preRollSeconds
+      : PREROLL_CHOICES[0],
+  );
+
+  const now = useMemo(() => new Date(), []);
+  const anchor = anchorDate(existing, day, start, now);
+  const [recurrence, setRecurrence] = useState<Recurrence>(
+    existing ? recurrenceOf(existing, anchor) : "weekly",
+  );
+  // Åpen når det allerede finnes noe å se (egne valg eller en annen gjentakelse).
+  const [more, setMore] = useState(
+    existing
+      ? !sameOptions(optionsOf(existing), emptyOptions()) ||
+          recurrence !== "weekly"
+      : false,
+  );
+
   // Plassér ved siden av blokken: til høyre hvis det er plass, ellers til
-  // venstre; aldri utenfor kortet.
+  // venstre; aldri utenfor kortet. Måles på nytt når «Flere valg» åpnes — da
+  // vokser kortet.
   useLayoutEffect(() => {
     const pop = popRef.current;
     const box = wrap.current;
@@ -1049,11 +1326,18 @@ function SlotEditor({
     const top = clamp(a.top - w.top, gap, Math.max(gap, w.height - ph - gap));
     pop.style.left = `${left}px`;
     pop.style.top = `${top}px`;
-  }, [editing.anchor, wrap]);
+  }, [editing.anchor, wrap, more]);
 
   useEffect(() => {
     startRef.current?.focus();
   }, []);
+
+  // Enhetslistene leses først når noen åpner «Flere valg».
+  useEffect(() => {
+    if (!more) return;
+    if (audioDevices.value === null) void loadAudioDevices();
+    if (videoDevices.value === null) void loadVideoDevices();
+  }, [more]);
 
   const validTimes = isValidTime(start) && isValidTime(stop);
   const duration = validTimes ? durationBetween(start, stop) : 0;
@@ -1066,13 +1350,71 @@ function SlotEditor({
     ? { day, start: minutesOfDay(start) ?? 0, duration }
     : null;
 
+  // Hva «Flere valg» skriver. Video «Av» skjuler kamera og kvalitet — og de
+  // skrives da ikke (en kvalitet for en video som ikke tas opp er ingen mening).
+  const videoShown = video === "on" || (video === "inherit" && globalVideo);
+  const cameras = videoDevices.value ?? [];
+  const patch: SlotPatch = (() => {
+    const camera =
+      video === "on" && cameraName !== ""
+        ? {
+            name: cameraName,
+            index: cameras.find((c) => c.name === cameraName)?.index ?? null,
+          }
+        : null;
+    const device = audioDevices.value?.find((d) => d.name === deviceName);
+    const options = {
+      ...emptyOptions(),
+      name: name.trim() === "" ? null : name.trim(),
+      video: boolOf(video),
+      camera,
+      videoQuality:
+        videoShown && videoQuality !== "inherit"
+          ? (videoQuality as (typeof VIDEO_QUALITIES)[number])
+          : null,
+      audioQuality:
+        audioQuality === "inherit"
+          ? null
+          : (audioQuality as (typeof AUDIO_QUALITY_IDS)[number]),
+      audioDevice:
+        deviceName === ""
+          ? null
+          : {
+              id: device?.id ?? startOpts.audioDevice?.id ?? null,
+              name: deviceName,
+            },
+      stopOnSilence: boolOf(silence),
+      splitMinutes:
+        split === "inherit" ? null : split === "on" ? splitValue : 0,
+      preRollSeconds:
+        preRoll === "inherit" ? null : preRoll === "on" ? preRollValue : 0,
+    };
+    const rec = applyRecurrence(
+      existing ?? { skipDates: [] },
+      recurrence,
+      anchor,
+    );
+    return {
+      options,
+      date: rec.date,
+      // Hoppede datoer som ikke faller på den valgte dagen er et levn etter en
+      // dagsbytte — de ville aldri truffet noe.
+      skipDates: skipDatesOnDays(rec.skipDates, [day]),
+    };
+  })();
+
   const problem = !validTimes
     ? t("app.plan.errTime")
     : !lengthOk
       ? t("app.plan.errLength")
       : placement
         ? (() => {
-            const conflict = findConflict(currentOccurrences(), placement, ref);
+            const conflict = findConflict(
+              currentOccurrences(),
+              placement,
+              ref,
+              metaOfPatch(patch),
+            );
             return conflict ? overlapText(conflict) : null;
           })()
         : null;
@@ -1093,13 +1435,50 @@ function SlotEditor({
   function submit(e: Event): void {
     e.preventDefault();
     if (!placement) return;
-    setError(onSave(placement));
+    setError(onSave(placement, patch));
   }
+
+  const inherit = t("app.plan.options.inherit");
+  const triOptions = [
+    { value: "inherit", label: inherit, testId: undefined },
+    { value: "off", label: t("app.plan.options.off"), testId: undefined },
+    { value: "on", label: t("app.plan.options.on"), testId: undefined },
+  ];
+  const deviceOptions = [
+    { value: "", label: inherit },
+    ...(audioDevices.value ?? []).map((d) => ({
+      value: d.name,
+      label: d.name,
+    })),
+    // En lagret kilde som ikke er tilkoblet nå skal ikke forsvinne fra listen.
+    ...(deviceName !== "" &&
+    !(audioDevices.value ?? []).some((d) => d.name === deviceName)
+      ? [
+          {
+            value: deviceName,
+            label: tf("app.plan.options.deviceMissing", { name: deviceName }),
+          },
+        ]
+      : []),
+  ];
+  const cameraOptions = [
+    { value: "", label: inherit },
+    ...cameras.map((c) => ({ value: c.name, label: c.name })),
+    ...(cameraName !== "" && !cameras.some((c) => c.name === cameraName)
+      ? [
+          {
+            value: cameraName,
+            label: tf("app.plan.options.deviceMissing", { name: cameraName }),
+          },
+        ]
+      : []),
+  ];
 
   return (
     <form
       ref={popRef}
       class={styles.pop}
+      data-more={more ? "true" : undefined}
       role="dialog"
       aria-modal="false"
       aria-label={ref ? t("app.plan.editTitle") : t("app.plan.newTitle")}
@@ -1152,6 +1531,227 @@ function SlotEditor({
           />
         </label>
       </div>
+
+      <button
+        type="button"
+        class={styles.moreToggle}
+        aria-expanded={more}
+        aria-controls="plan-editor-more"
+        data-testid="plan-editor-more"
+        onClick={() => setMore(!more)}
+      >
+        <span>{t("app.plan.options.more")}</span>
+        <span class={styles.chevron} data-open={more ? "true" : undefined}>
+          <Icon name="chevron-up" size={18} />
+        </span>
+      </button>
+
+      {more ? (
+        <div
+          id="plan-editor-more"
+          class={styles.moreBody}
+          data-testid="plan-editor-more-body"
+        >
+          <label class={styles.field}>
+            {t("app.plan.options.name")}
+            <input
+              type="text"
+              class={styles.input}
+              value={name}
+              maxLength={60}
+              placeholder={t("app.plan.options.namePlaceholder")}
+              data-testid="plan-opt-name"
+              onInput={(e) => setName((e.target as HTMLInputElement).value)}
+            />
+          </label>
+
+          <div class={styles.optRow}>
+            <span class={styles.optLabel}>{t("app.plan.options.video")}</span>
+            <Segmented
+              label={t("app.plan.options.video")}
+              value={video}
+              options={triOptions.map((o) => ({
+                ...o,
+                testId: `plan-opt-video-${o.value}`,
+              }))}
+              onChange={(v) => setVideo(v as Tri)}
+              testId="plan-opt-video"
+            />
+          </div>
+
+          {video === "on" ? (
+            <label class={styles.field}>
+              {t("app.plan.options.camera")}
+              <Select
+                value={cameraName}
+                options={cameraOptions}
+                onChange={setCameraName}
+                testId="plan-opt-camera"
+              />
+              {videoDevices.value !== null && cameras.length === 0 ? (
+                <span class={styles.popInfo}>
+                  {t("app.plan.options.cameraNone")}
+                </span>
+              ) : null}
+            </label>
+          ) : null}
+
+          {videoShown ? (
+            <div class={styles.optRow}>
+              <span class={styles.optLabel}>
+                {t("app.plan.options.videoQuality")}
+              </span>
+              <Segmented
+                label={t("app.plan.options.videoQuality")}
+                value={videoQuality}
+                options={[
+                  {
+                    value: "inherit",
+                    label: inherit,
+                    testId: "plan-opt-vq-inherit",
+                  },
+                  ...VIDEO_QUALITIES.map((q) => ({
+                    value: q,
+                    label: tDyn("app.plan.options.vq", q),
+                    testId: `plan-opt-vq-${q}`,
+                  })),
+                ]}
+                onChange={setVideoQuality}
+                testId="plan-opt-vq"
+              />
+            </div>
+          ) : null}
+
+          <div class={styles.optRow}>
+            <span class={styles.optLabel}>
+              {t("app.plan.options.audioQuality")}
+            </span>
+            <Segmented
+              label={t("app.plan.options.audioQuality")}
+              value={audioQuality}
+              options={[
+                {
+                  value: "inherit",
+                  label: inherit,
+                  testId: "plan-opt-aq-inherit",
+                },
+                ...AUDIO_QUALITY_IDS.map((q) => ({
+                  value: q,
+                  label: tDyn("app.setup.quality", q),
+                  testId: `plan-opt-aq-${q}`,
+                })),
+              ]}
+              onChange={setAudioQuality}
+              testId="plan-opt-aq"
+            />
+          </div>
+
+          <label class={styles.field}>
+            {t("app.plan.options.audioDevice")}
+            <Select
+              value={deviceName}
+              options={deviceOptions}
+              onChange={setDeviceName}
+              testId="plan-opt-device"
+            />
+          </label>
+
+          <div class={styles.optBlock}>
+            <span class={styles.optLabel}>{t("app.plan.options.repeat")}</span>
+            <RadioCards
+              columns={1}
+              value={recurrence}
+              onChange={(v) => setRecurrence(v as Recurrence)}
+              testId="plan-opt-repeat"
+              options={[
+                { value: "weekly", title: t("app.plan.options.weekly") },
+                {
+                  value: "once",
+                  title: tf("app.plan.options.once", {
+                    date: dateText(anchor),
+                  }),
+                },
+                {
+                  value: "skipNext",
+                  title: tf("app.plan.options.skipNext", {
+                    date: dateText(anchor),
+                  }),
+                },
+              ]}
+            />
+          </div>
+
+          <div class={styles.optBlock}>
+            <span class={styles.optLabel}>
+              {t("app.plan.options.stopRules")}
+            </span>
+            <div class={styles.optRow}>
+              <span class={styles.optSub}>{t("app.plan.options.silence")}</span>
+              <Segmented
+                label={t("app.plan.options.silence")}
+                value={silence}
+                options={triOptions.map((o) => ({
+                  ...o,
+                  testId: `plan-opt-silence-${o.value}`,
+                }))}
+                onChange={(v) => setSilence(v as Tri)}
+                testId="plan-opt-silence"
+              />
+            </div>
+            <div class={styles.optRow}>
+              <span class={styles.optSub}>{t("app.plan.options.split")}</span>
+              <Segmented
+                label={t("app.plan.options.split")}
+                value={split}
+                options={triOptions.map((o) => ({
+                  ...o,
+                  testId: `plan-opt-split-${o.value}`,
+                }))}
+                onChange={(v) => setSplit(v as Tri)}
+                testId="plan-opt-split"
+              />
+              {split === "on" ? (
+                <Select
+                  value={String(splitValue)}
+                  options={SPLIT_CHOICES.map((m) => ({
+                    value: String(m),
+                    label: tf("app.sheet.unit.min", { n: m }),
+                  }))}
+                  onChange={(v) => setSplitValue(Number(v))}
+                  testId="plan-opt-split-value"
+                />
+              ) : null}
+            </div>
+            <div class={styles.optRow}>
+              <span class={styles.optSub}>{t("app.plan.options.preRoll")}</span>
+              <Segmented
+                label={t("app.plan.options.preRoll")}
+                value={preRoll}
+                options={triOptions.map((o) => ({
+                  ...o,
+                  testId: `plan-opt-preroll-${o.value}`,
+                }))}
+                onChange={(v) => setPreRoll(v as Tri)}
+                testId="plan-opt-preroll"
+              />
+              {preRoll === "on" ? (
+                <Select
+                  value={String(preRollValue)}
+                  options={PREROLL_CHOICES.map((sec) => ({
+                    value: String(sec),
+                    label: tf("app.sheet.unit.s", { n: sec }),
+                  }))}
+                  onChange={(v) => setPreRollValue(Number(v))}
+                  testId="plan-opt-preroll-value"
+                />
+              ) : null}
+            </div>
+            {preRoll === "on" ? (
+              <p class={styles.popInfo}>{t("app.plan.options.preRollNote")}</p>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
 
       {placement ? (
         <p class={styles.popInfo} data-testid="plan-editor-info">

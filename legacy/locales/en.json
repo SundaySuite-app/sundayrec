@@ -467,7 +467,42 @@
       "stop": "Ends",
       "nextDay": "ends the next day",
       "runningNote": "The change applies from next time — the recording running now stops at {time}",
-      "delete": "Delete"
+      "delete": "Delete",
+      "options": {
+        "more": "More options",
+        "name": "Name",
+        "namePlaceholder": "Same as usual",
+        "inherit": "Same as usual",
+        "video": "Video",
+        "camera": "Camera",
+        "cameraNone": "No camera found",
+        "videoQuality": "Video quality",
+        "vq": {
+          "720p30": "720p",
+          "1080p30": "1080p",
+          "1080p60": "1080p60"
+        },
+        "audioQuality": "Sound quality",
+        "audioDevice": "Sound source",
+        "deviceMissing": "{name} (not connected)",
+        "repeat": "Repeat",
+        "weekly": "Every week",
+        "once": "Only {date}",
+        "skipNext": "Skip next {date}",
+        "stopRules": "Stop rules",
+        "silence": "Stop on silence",
+        "split": "Split",
+        "preRoll": "Pre-roll",
+        "off": "Off",
+        "on": "On",
+        "preRollNote": "Uses the buffer that runs while the app waits. If pre-roll is off in settings, there is nothing to take.",
+        "addedOnce": "Added: {date}, {range}. It shows in the week it applies to.",
+        "blockVideo": "with video",
+        "blockOnce": "this date only",
+        "blockSkipped": "skipped this week",
+        "blockCustom": "own choices",
+        "onces": "Upcoming one-off times: {list}"
+      }
     },
     "sheet": {
       "title": "Sound",

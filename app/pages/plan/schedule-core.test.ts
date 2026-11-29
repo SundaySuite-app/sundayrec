@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { SETTINGS_DEFAULTS } from "@lib/settings-defaults";
 
+import type { ScheduleSlot } from "@legacy/bindings/ScheduleSlot";
+
 import type { Settings } from "../../state/settings";
+import { newSlot } from "./slot-options-core";
 import {
   anythingScheduled,
   autoRecordOn,
@@ -15,6 +18,14 @@ import {
   stopFor,
   timeOfDay,
 } from "./schedule-core";
+
+/** Et slot med alle feltene (nye felt «som vanlig»). */
+const S = (
+  days: number[],
+  start: string,
+  stop: string,
+  max: number | null = null,
+): ScheduleSlot => ({ ...newSlot(days, start, stop), max });
 
 describe("klokkeslett", () => {
   it.each(["00:00", "9:30", "09:30", "23:59"])("«%s» er et tidspunkt", (v) =>
@@ -65,23 +76,23 @@ describe("planFromSlots", () => {
   });
 
   it("leser dag, start og VARIGHET ut av den første sloten", () => {
-    expect(
-      planFromSlots([{ days: [6], start: "11:00", stop: "12:30", max: null }]),
-    ).toEqual({ day: 6, start: "11:00", minutes: 90 });
+    expect(planFromSlots([S([6], "11:00", "12:30", null)])).toEqual({
+      day: 6,
+      start: "11:00",
+      minutes: 90,
+    });
   });
 
   it("flere dager: den første vises, resten røres ikke", () => {
-    expect(
-      planFromSlots([
-        { days: [2, 6], start: "19:00", stop: "20:00", max: null },
-      ]),
-    ).toEqual({ day: 2, start: "19:00", minutes: 60 });
+    expect(planFromSlots([S([2, 6], "19:00", "20:00", null)])).toEqual({
+      day: 2,
+      start: "19:00",
+      minutes: 60,
+    });
   });
 
   it("en ugyldig lagret starttid ender på standarden, ikke på NaN", () => {
-    expect(
-      planFromSlots([{ days: [6], start: "elleve", stop: "12:30", max: null }]),
-    ).toEqual({
+    expect(planFromSlots([S([6], "elleve", "12:30", null)])).toEqual({
       day: 6,
       start: DEFAULT_PLAN.start,
       minutes: DEFAULT_PLAN.minutes,
@@ -92,22 +103,22 @@ describe("planFromSlots", () => {
 describe("slotsFromPlan", () => {
   it("skriver dag, start og stopp", () => {
     expect(slotsFromPlan({ day: 6, start: "11:00", minutes: 90 }, [])).toEqual([
-      { days: [6], start: "11:00", stop: "12:30", max: null },
+      S([6], "11:00", "12:30", null),
     ]);
   });
 
   it("nullstiller `max` fra sloten den erstatter", () => {
     // Opptaket varer til stopptiden; en gammel, usynlig grense skal ikke kutte det.
-    const before = [{ days: [6], start: "11:00", stop: "12:00", max: 120 }];
+    const before = [S([6], "11:00", "12:00", 120)];
     expect(
       slotsFromPlan({ day: 6, start: "11:00", minutes: 90 }, before),
-    ).toEqual([{ days: [6], start: "11:00", stop: "12:30", max: null }]);
+    ).toEqual([S([6], "11:00", "12:30", null)]);
   });
 
   it("rører ikke tidspunkter nivå 1 ikke viser", () => {
     const before = [
-      { days: [6], start: "11:00", stop: "12:00", max: null },
-      { days: [2], start: "19:00", stop: "20:30", max: null },
+      S([6], "11:00", "12:00", null),
+      S([2], "19:00", "20:30", null),
     ];
     const after = slotsFromPlan(
       { day: 6, start: "10:00", minutes: 60 },
@@ -124,7 +135,7 @@ describe("slotsFromPlan", () => {
 });
 
 describe("kommer det til å skje noe av seg selv?", () => {
-  const SLOT = { days: [6], start: "11:00", stop: "12:30", max: null };
+  const SLOT = S([6], "11:00", "12:30", null);
   const s = (over: Partial<Settings>): Settings => ({
     ...SETTINGS_DEFAULTS,
     ...over,

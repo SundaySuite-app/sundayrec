@@ -45,6 +45,13 @@ import {
   timeOfDay,
   type Weekday,
 } from "./schedule-core";
+import {
+  addDaysIso,
+  optionsOf,
+  skipDatesOnDays,
+  weekdayOfIso,
+  type SlotPatch,
+} from "./slot-options-core";
 import { withoutIndex, withSlot } from "./slots-core";
 
 /** Rutenettet snapper til kvarter. */
@@ -76,10 +83,18 @@ export interface Occurrence {
   start: number;
   /** Minutter, 15–1425. */
   duration: number;
+  /** Bare for en engangs-slot: datoen (`YYYY-MM-DD`) den gjelder. */
+  date?: string;
+  /** Bare når slotten hopper over datoer: de hoppede startdatoene. */
+  skip?: readonly string[];
 }
 
 /** Hva en slot kan bli, uten identitet. */
 export type Placement = Pick<Occurrence, "day" | "start" | "duration">;
+
+/** Det som avgjør om to tider kan kollidere ut over ukedag og klokkeslett:
+ *  en engangs-dato, og datoene en ukentlig slot hopper over. */
+export type DateMeta = Pick<Occurrence, "date" | "skip">;
 
 /** Navnet på en opptreden: slot-indeks + dag. */
 export interface OccurrenceRef {
@@ -157,8 +172,11 @@ export function dayFromX(x: number, width: number): Weekday {
 
 // ── Slot ↔ opptreden ────────────────────────────────────────────────────────
 
-/** Gyldige, ulike dager i en slot. */
+/** Gyldige, ulike dager i en slot. En engangs-slot er på datoens ukedag (Rust:
+ *  `effective_days`) — `days` er da ikke det som gjelder. */
 function distinctDays(slot: ScheduleSlot): Weekday[] {
+  const dated = slot.date ? weekdayOfIso(slot.date) : null;
+  if (dated !== null) return [dated];
   const seen = new Set<number>();
   const out: Weekday[] = [];
   for (const d of slot.days ?? []) {
@@ -216,8 +234,11 @@ export function occurrencesOf(
     const start = minutesOfDay(startText);
     if (start === null) return;
     const duration = durationBetween(startText, stopText);
+    const meta: DateMeta = {};
+    if (slot.date && weekdayOfIso(slot.date) !== null) meta.date = slot.date;
+    if ((slot.skipDates ?? []).length > 0) meta.skip = slot.skipDates;
     for (const day of distinctDays(slot)) {
-      out.push({ index, day, start, duration });
+      out.push({ index, day, start, duration, ...meta });
     }
   });
   return out;
@@ -307,18 +328,48 @@ export function placementsOverlap(a: Placement, b: Placement): boolean {
 }
 
 /**
+ * Kan to tider med samme ukedag-overlapp faktisk ramle på hverandre? To
+ * ukentlige: ja. En engangs-tid og en ukentlig: bare hvis den ukentlige ikke
+ * hopper over akkurat den datoen (så en julaften-gudstjeneste kan ta over for
+ * den vanlige søndagen). To engangs-tider: bare på samme dato.
+ */
+export function datesCanCollide(a: DateMeta, b: DateMeta): boolean {
+  if (a.date && b.date) return a.date === b.date;
+  if (a.date) return !(b.skip ?? []).includes(a.date);
+  if (b.date) return !(a.skip ?? []).includes(b.date);
+  return true;
+}
+
+/**
  * Første opptreden `cand` kolliderer med, eller `null`. `ignore` er opptredenen
  * som selv flyttes (den kolliderer ikke med seg selv). To opptredener av SAMME
  * slot (en slot med flere dager) sjekkes som alle andre.
+ *
+ * `meta` er kandidatens egen dato og hoppede datoer. Uten den arves de fra
+ * `ignore` (flytter du en engangs-tid, flytter datoen seg like mange dager som
+ * ukedagen), ellers er kandidaten ukentlig.
  */
 export function findConflict(
   occs: readonly Occurrence[],
   cand: Placement,
   ignore?: OccurrenceRef | null,
+  meta?: DateMeta,
 ): Occurrence | null {
+  let candMeta: DateMeta = meta ?? {};
+  if (!meta && ignore) {
+    const self = occs.find((o) => sameRef(o, ignore));
+    if (self) {
+      candMeta = {
+        ...(self.date
+          ? { date: addDaysIso(self.date, cand.day - self.day) }
+          : {}),
+        ...(self.skip ? { skip: self.skip } : {}),
+      };
+    }
+  }
   for (const o of occs) {
     if (ignore && sameRef(o, ignore)) continue;
-    if (placementsOverlap(o, cand)) return o;
+    if (placementsOverlap(o, cand) && datesCanCollide(o, candMeta)) return o;
   }
   return null;
 }
@@ -331,10 +382,11 @@ export function fitDuration(
   occs: readonly Occurrence[],
   cand: Placement,
   ignore?: OccurrenceRef | null,
+  meta?: DateMeta,
 ): Placement | null {
   for (let d = cand.duration; d >= MIN_DURATION; d -= SNAP) {
     const next = { ...cand, duration: d };
-    if (!findConflict(occs, next, ignore)) return next;
+    if (!findConflict(occs, next, ignore, meta)) return next;
   }
   return null;
 }
@@ -458,9 +510,11 @@ function slotAt(
  * det var den siste dagen og slotten skal bort.
  */
 function withoutDay(slot: ScheduleSlot, day: Weekday): ScheduleSlot | null {
+  // En engangs-slot er ÉN dag, hva `days` enn har liggende.
+  if (slot.date) return null;
   const days = (slot.days ?? []).filter((d) => d !== day);
   return days.some((d) => Number.isInteger(d) && d >= 0 && d <= 6)
-    ? { ...slot, days }
+    ? { ...slot, days, skipDates: skipDatesOnDays(slot.skipDates, days) }
     : null;
 }
 
@@ -470,25 +524,48 @@ function withoutDay(slot: ScheduleSlot, day: Weekday): ScheduleSlot | null {
  * dagene står, og denne dagen blir en egen slot sist i lista. Så rører
  * visningen aldri dager den ikke viser.
  *
+ * Alt sloten bærer utover dag og tid følger med: egne valg (`options`) alltid;
+ * en engangsdato flytter seg like mange dager som ukedagen; hoppede datoer
+ * står bare igjen hvis de fortsatt faller på slottens dag. `patch` er det
+ * redigeringen eksplisitt skriver (egne valg, dato, hoppede datoer) og vinner.
+ *
  * Returnerer den nye lista og navnet på opptredenen etter endringen.
  */
 export function replaceOccurrence(
   slots: readonly ScheduleSlot[],
   ref: OccurrenceRef,
   next: Placement,
+  patch?: SlotPatch,
 ): { slots: ScheduleSlot[]; ref: OccurrenceRef } {
   const slot = slotAt(slots, ref);
   if (!slot) return { slots: [...slots], ref };
   const times = slotTimes(next);
   const rest = withoutDay(slot, ref.day);
+  // Det den flyttede dagen tar med seg.
+  const carried: Pick<ScheduleSlot, "options" | "date" | "skipDates"> = {
+    options: patch?.options
+      ? optionsOf({ options: patch.options })
+      : optionsOf(slot),
+    date: slot.date ? addDaysIso(slot.date, next.day - ref.day) : null,
+    skipDates: skipDatesOnDays(slot.skipDates, [next.day]),
+  };
+  if (patch && "date" in patch) carried.date = patch.date ?? null;
+  if (patch?.skipDates) carried.skipDates = patch.skipDates;
+  const moved: ScheduleSlot = {
+    ...slot,
+    days: [next.day],
+    ...times,
+    max: null,
+    ...carried,
+  };
   if (rest === null) {
     const out = [...slots];
-    out[ref.index] = { ...slot, days: [next.day], ...times, max: null };
+    out[ref.index] = moved;
     return { slots: out, ref: { index: ref.index, day: next.day } };
   }
   const out = [...slots];
   out[ref.index] = rest;
-  out.push({ ...slot, days: [next.day], ...times, max: null });
+  out.push(moved);
   return { slots: out, ref: { index: out.length - 1, day: next.day } };
 }
 
@@ -510,8 +587,9 @@ export function deleteOccurrence(
 export function appendPlacement(
   slots: readonly ScheduleSlot[],
   p: Placement,
+  patch?: SlotPatch,
 ): { slots: ScheduleSlot[]; ref: OccurrenceRef } {
-  const out = withSlot(slots, p.day, timeOfDay(p.start), p.duration);
+  const out = withSlot(slots, p.day, timeOfDay(p.start), p.duration, patch);
   return { slots: out, ref: { index: out.length - 1, day: p.day } };
 }
 

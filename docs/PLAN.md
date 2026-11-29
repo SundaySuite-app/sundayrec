@@ -40,12 +40,33 @@ Første gang er tre hintbobler oppå Ta opp: lydkilde (med lydport), mappe (i «
 ## Bevisst fjernet i «rent bord» — legg det ikke inn igjen uten en eierbeslutning
 
 - **Læring:** ingen læring av rettelser, ingen prekensøk (D1/earshot og den nevrale VAD-en er avlyst), ingen forslag om hvor prekenen er.
-- **Tillegg:** Diagnose med testopptak og målebenk, «Legg ut», kirkeprofil og kirkekalender, spesialopptak, eksport/import av innstillingsprofil, overføring fra Electron-appen, haptikk, bannerboksen om e-postvarsler.
+- **Tillegg:** Diagnose med testopptak og målebenk, «Legg ut», kirkeprofil og kirkekalender, spesialopptak (se [«Flere valg per planlagt opptak»](#eierbeslutning-flere-valg-per-planlagt-opptak-2026-11): én tid kan nå avvike fra standard, men et eget spesialopptak-skjema kommer ikke tilbake), eksport/import av innstillingsprofil, overføring fra Electron-appen, haptikk, bannerboksen om e-postvarsler.
 - **Mastering:** bare én lydoppskrift — «Podkastklar lyd». Borte: «Tale og musikk», den avanserte mikseren, kanalreparasjon som valg.
 - **Språk:** bare norsk og engelsk. Svensk, dansk, tysk, fransk og polsk er fjernet (lagrede verdier leses og ignoreres).
 - **Sider:** kontrollrommet på Ta opp, Eksportsiden, «Sist redigert»-kortet, Avansert som egen flate, Sjekk maskinen i menylinja, sjekklisten «Klar til søndag», språk-/kvalitets-/varselsteg i første gang.
 - **Kommandoer og kode:** seks kommandoer uten kaller (`editor_master_cancel`, `recording_update_note`, `scheduler_check_missed`, `telemetry_count`, `telemetry_queue_status`, `wake_get_sleep_config`), pausemekanismen for språk, `DecisionCard`.
 - **Før dette igjen:** direkte strømming, sky/podkast-RSS/kanalhåndtrykk, whisper og AI-følgesvenn, e-postvarsler (fjernet i v0.14–R2).
+
+## Eierbeslutning: «Flere valg» per planlagt opptak (2026-11)
+
+Eieren ba uttrykkelig om at en tid i planen kan avvike fra standard. Det **overstyrer**
+«ingen spesialopptak» fra «rent bord» for nøyaktig dette, og ikke mer:
+
+- **Hva en tid kan ha av egne valg** (`SlotOptions`, alt valgfritt, `None` = «som vanlig»):
+  navn, video på/av med eget kamera, videokvalitet (720p30 / 1080p30 / 1080p60),
+  lydkvalitet (God / Best / Arkiv), egen lydkilde, stopp ved stillhet, del opp og
+  før-opptak. I tillegg gjentakelse: hver uke (som før), **bare én dato** (`date`) eller
+  **hopp over en dato** (`skipDates`, for høytider).
+- **Hvordan:** valgene legges over innstillingene i Rust (`Settings::with_slot_options`) når
+  en planlagt tid starter, sjekkes (utstyr, kamera) og forklares i planhelsen. De leses fra
+  de lagrede innstillingene og aldri fra rendereren (sikkerhetsregel E1).
+  `video_quality` er også en vanlig innstilling (standard 1080p30).
+- **Det som ikke kommer tilbake:** et eget spesialopptak-skjema, kirkekalender, import av
+  helligdager. Engangs-tider og hoppede datoer legges inn for hånd i «Flere valg».
+- **Grenser som er gjort bevisste:** et opptak som allerede går når tiden starter (tatt over
+  for hånd) beholder sine egne innstillinger; bare stoppen er tidens. Før-opptak henter
+  bare fra bufferen som allerede går (er den av i innstillingene, er det ingenting å hente).
+  En forhistorisk engangs-tid og gamle hoppede datoer ryddes bort ved lagring.
 
 Historikken ligger i [`archive/`](archive/): [OMBYGGING](archive/OMBYGGING.md),
 [GJENNOMFORING](archive/GJENNOMFORING.md), [LYDMOTOR](archive/LYDMOTOR.md),
@@ -62,6 +83,7 @@ Ingenting av dette kan bevises i den headless gaten. Gå gjennom det på
 - [ ] **Intro/outro:** den native fildialogen for jingle (velg, fjern, borte fil ved eksport).
 - [ ] **Ukevisningen i ekte Tauri** (ikke bare nettleserharnessen), også med berøring og penn.
 - [ ] **Qu-5 / Windows ASIO:** et langt opptak på ekte kort, kanalrekkefølge og at dødkanalvarselet stemmer.
+- [ ] **Flere valg per planlagt opptak:** en tid med video og 720p, og en med bare lyd. Filene skal stemme med valgene (mp4 med bilde og 1280×720 mot lydfil), navnet står i filnavnet, og en tid med egen lydkilde tar opp fra den kilden. En «hopp over»-dato skal ikke starte, og en «bare denne datoen»-tid skal starte én gang og aldri igjen. Prøv også 1080p60 på kameraet som skal brukes: et kamera som ikke leverer 60 bilder gir like fullt jevn 60 (bildene gjentas).
 - [ ] **Planlagt start/stopp og vekking:** en tid noen minutter fram starter og stopper av seg selv, også fra hvilemodus (Mac: admin-ledetekst én gang; Windows: vekketimere).
 - [ ] **Første gang på en fersk maskin:** alle tre hintene, inkludert lydporten med ekte lyd og mappedialogen, og at Tab når hintboblen mens lydarket står åpent.
 - [ ] **Kamerabildet på svak Windows-PC:** forhåndsvisningen er 1280 px / 12 bilder i sekundet i hvile og 640 px / 4 under opptak. Mål CPU med kamera på, før og under et opptak, og se at ingen bilder hoppes over i opptaket (`PREVIEW_WIDTH`/`TARGET_FPS` i `src-tauri/src/camera/preview.rs` er knappene hvis tallene er for høye).

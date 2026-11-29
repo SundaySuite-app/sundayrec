@@ -28,6 +28,12 @@ const HOUR_PX = 32;
 
 type Slot = { days: number[]; start: string; stop: string; max: number | null };
 
+interface FullSlot extends Slot {
+  options?: Record<string, unknown>;
+  date?: string | null;
+  skipDates?: string[];
+}
+
 const SUNDAY_SERVICE: Slot = {
   days: [6],
   start: "11:00",
@@ -35,9 +41,14 @@ const SUNDAY_SERVICE: Slot = {
   max: null,
 };
 
-async function bootPlan(page: Page, slots: Slot[], extra = {}) {
+async function bootPlan(
+  page: Page,
+  slots: FullSlot[],
+  extra = {},
+  fixtures: Record<string, unknown> = {},
+) {
   await boot(page, {
-    fixtures: BOOT_FIXTURES,
+    fixtures: { ...BOOT_FIXTURES, ...fixtures },
     settings: { ...SETTLED_SETTINGS, autoRecordEnabled: true, slots, ...extra },
     goto: "plan",
   });
@@ -84,8 +95,20 @@ async function openEditor(block: Locator): Promise<void> {
   await block.click();
 }
 
+/** De fire gamle feltene — det eldre testene sammenligner med. */
 async function slotsOf(page: Page): Promise<Slot[]> {
-  return (await storedSettings(page)).slots as Slot[];
+  const slots = (await storedSettings(page)).slots as Slot[];
+  return slots.map(({ days, start, stop, max }) => ({
+    days,
+    start,
+    stop,
+    max,
+  }));
+}
+
+/** Slottene med ALT de bærer (egne valg, dato, hoppede datoer). */
+async function fullSlotsOf(page: Page): Promise<FullSlot[]> {
+  return (await storedSettings(page)).slots as FullSlot[];
 }
 
 /** Mandag–søndag denne uka som lokal-ISO, slik planleggeren skriver den. */
@@ -639,5 +662,402 @@ test.describe("størrelser", () => {
     expect(overflow.page).toBeLessThanOrEqual(0);
     expect(overflow.week).toBeLessThanOrEqual(0);
     await expect(page.getByTestId("plan-head-6")).toBeVisible();
+  });
+});
+
+// ── «Flere valg» (C3) ───────────────────────────────────────────────────────
+//
+// Reglene (hva «Hopp over neste» skriver, hva som følger med en flytting) er
+// node-testet i `slot-options-core.test.ts` og `plan-core.test.ts`; Rust
+// legger valgene over innstillingene (`Settings::with_slot_options`). Det
+// bare denne kan bevise er skjøten: at seksjonen åpner, at valgene ender i
+// basen, at «Som vanlig» ikke skriver noe, og at blokken i uka viser dem.
+
+const MIXER = {
+  id: "x32",
+  name: "Behringer X32",
+  backend: "wasapi",
+  inputChannels: 32,
+  sampleRates: [48000],
+  isDefault: true,
+};
+const STAGE_MIC = {
+  id: "stage",
+  name: "Scene-mikser",
+  backend: "wasapi",
+  inputChannels: 2,
+  sampleRates: [48000],
+  isDefault: false,
+};
+const DEVICE_FIXTURES = {
+  list_audio_devices: [MIXER, STAGE_MIC],
+  list_devices: {
+    video_inputs: [
+      { name: "Hovedkamera", index: 0 },
+      { name: "Kor-kamera", index: 1 },
+    ],
+  },
+};
+
+const NO_OPTIONS = {
+  name: null,
+  video: null,
+  camera: null,
+  videoQuality: null,
+  audioQuality: null,
+  audioDevice: null,
+  stopOnSilence: null,
+  splitMinutes: null,
+  preRollSeconds: null,
+};
+
+/** En lokal dato `n` dager fram, som `YYYY-MM-DD`. */
+function isoIn(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+test.describe("flere valg", () => {
+  test("seksjonen er lukket til den åpnes, og tid og dag står øverst som før", async ({
+    page,
+  }) => {
+    await bootPlan(page, [SUNDAY_SERVICE], {}, DEVICE_FIXTURES);
+    await openEditor(blocks(page).first());
+    const more = page.getByTestId("plan-editor-more");
+    await expect(page.getByTestId("plan-editor-day")).toBeVisible();
+    await expect(more).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByTestId("plan-editor-more-body")).toHaveCount(0);
+    await more.click();
+    await expect(more).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByTestId("plan-editor-more-body")).toBeVisible();
+    // Hvert valg står på «Som vanlig».
+    await expect(page.getByTestId("plan-opt-video-inherit")).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await expect(page.getByTestId("plan-opt-aq-inherit")).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await expect(page.getByTestId("plan-opt-device")).toHaveValue("");
+    await expect(page.getByTestId("plan-opt-name")).toHaveValue("");
+  });
+
+  test("å lagre uten å velge noe skriver «som vanlig» — ingen egne valg", async ({
+    page,
+  }) => {
+    await bootPlan(page, [SUNDAY_SERVICE], {}, DEVICE_FIXTURES);
+    await openEditor(blocks(page).first());
+    await page.getByTestId("plan-editor-more").click();
+    await page.getByTestId("plan-editor-start").fill("10:30");
+    await page.getByTestId("plan-editor-save").click();
+    await expect(page.getByTestId("plan-editor")).toHaveCount(0);
+    await expect
+      .poll(async () => (await fullSlotsOf(page))[0]?.start)
+      .toBe("10:30");
+    const [slot] = await fullSlotsOf(page);
+    expect(slot.options).toEqual(NO_OPTIONS);
+    expect(slot.date ?? null).toBeNull();
+    expect(slot.skipDates ?? []).toEqual([]);
+  });
+
+  test("navn, video med kamera og kvalitet, lydkvalitet, lydkilde og stoppregler lagres", async ({
+    page,
+  }) => {
+    await bootPlan(page, [SUNDAY_SERVICE], {}, DEVICE_FIXTURES);
+    await openEditor(blocks(page).first());
+    await page.getByTestId("plan-editor-more").click();
+
+    await page.getByTestId("plan-opt-name").fill("  Gudstjeneste ");
+    // Kamera og kvalitet finnes først når video er «På».
+    await expect(page.getByTestId("plan-opt-camera")).toHaveCount(0);
+    await page.getByTestId("plan-opt-video-on").click();
+    await page.getByTestId("plan-opt-camera").selectOption("Kor-kamera");
+    await page.getByTestId("plan-opt-vq-1080p60").click();
+    await page.getByTestId("plan-opt-aq-flac").click();
+    await page.getByTestId("plan-opt-device").selectOption("Scene-mikser");
+    await page.getByTestId("plan-opt-silence-on").click();
+    await page.getByTestId("plan-opt-split-on").click();
+    await page.getByTestId("plan-opt-split-value").selectOption("45");
+    await page.getByTestId("plan-opt-preroll-on").click();
+    await page.getByTestId("plan-opt-preroll-value").selectOption("30");
+    await page.getByTestId("plan-editor-save").click();
+    await expect(page.getByTestId("plan-editor")).toHaveCount(0);
+
+    await expect
+      .poll(async () => (await fullSlotsOf(page))[0]?.options?.name)
+      .toBe("Gudstjeneste");
+    const [slot] = await fullSlotsOf(page);
+    expect(slot.options).toEqual({
+      name: "Gudstjeneste",
+      video: true,
+      camera: { name: "Kor-kamera", index: 1 },
+      videoQuality: "1080p60",
+      audioQuality: "flac",
+      audioDevice: { id: "stage", name: "Scene-mikser" },
+      stopOnSilence: true,
+      splitMinutes: 45,
+      preRollSeconds: 30,
+    });
+    // Tiden og dagen er uberørt av valgene.
+    expect(slot).toMatchObject({ days: [6], start: "11:00", stop: "12:30" });
+  });
+
+  test("video «Av» skjuler kamera og kvalitet, og skriver ingen kvalitet", async ({
+    page,
+  }) => {
+    await bootPlan(page, [SUNDAY_SERVICE], {}, DEVICE_FIXTURES);
+    await openEditor(blocks(page).first());
+    await page.getByTestId("plan-editor-more").click();
+    await page.getByTestId("plan-opt-video-on").click();
+    await page.getByTestId("plan-opt-vq-720p30").click();
+    await page.getByTestId("plan-opt-video-off").click();
+    await expect(page.getByTestId("plan-opt-camera")).toHaveCount(0);
+    await expect(page.getByTestId("plan-opt-vq")).toHaveCount(0);
+    await page.getByTestId("plan-editor-save").click();
+    await expect
+      .poll(async () => (await fullSlotsOf(page))[0]?.options?.video)
+      .toBe(false);
+    expect((await fullSlotsOf(page))[0].options).toMatchObject({
+      videoQuality: null,
+      camera: null,
+    });
+  });
+
+  test("«Som vanlig» med video på i innstillingene viser videokvaliteten", async ({
+    page,
+  }) => {
+    await bootPlan(
+      page,
+      [SUNDAY_SERVICE],
+      { videoEnabled: true },
+      DEVICE_FIXTURES,
+    );
+    await openEditor(blocks(page).first());
+    await page.getByTestId("plan-editor-more").click();
+    await expect(page.getByTestId("plan-opt-vq")).toBeVisible();
+    await page.getByTestId("plan-opt-video-off").click();
+    await expect(page.getByTestId("plan-opt-vq")).toHaveCount(0);
+  });
+
+  test("blokken viser kamera og navn når sloten har video og navn", async ({
+    page,
+  }) => {
+    await bootPlan(page, [
+      {
+        ...SUNDAY_SERVICE,
+        options: { ...NO_OPTIONS, name: "Høymesse", video: true },
+        date: null,
+        skipDates: [],
+      },
+      { days: [2], start: "19:00", stop: "20:00", max: null },
+    ]);
+    // Søndag (kolonne 6) kommer etter tirsdag i DOM-en.
+    const marked = page.locator('[data-testid="plan-block"][data-day="6"]');
+    await expect(marked.getByTestId("plan-block-marks")).toBeVisible();
+    await expect(marked.locator('[data-mark="video"]')).toBeVisible();
+    await expect(marked.locator('[data-mark="name"]')).toHaveText("Høymesse");
+    await expect(marked).toHaveAttribute("aria-label", /Høymesse, med video/);
+    // Tiden uten egne valg har ingen merker.
+    await expect(
+      page
+        .locator('[data-testid="plan-block"][data-day="2"]')
+        .getByTestId("plan-block-marks"),
+    ).toHaveCount(0);
+  });
+
+  test("«Hopp over neste» dempes og strykes den dagen, og skrives som en hoppet dato", async ({
+    page,
+  }) => {
+    // En tid hver dag i uka, så «neste» alltid ligger i et sted vi kan se.
+    await bootPlan(
+      page,
+      [
+        {
+          days: [0, 1, 2, 3, 4, 5, 6],
+          start: "23:00",
+          stop: "23:30",
+          max: null,
+        },
+      ],
+      {},
+      DEVICE_FIXTURES,
+    );
+    await expect(blocks(page)).toHaveCount(7);
+    await openEditor(blocks(page).first());
+    await page.getByTestId("plan-editor-more").click();
+    await page.getByTestId("plan-opt-repeat-row-skipNext").click();
+    await page.getByTestId("plan-editor-save").click();
+    await expect(page.getByTestId("plan-editor")).toHaveCount(0);
+    await expect
+      .poll(
+        async () =>
+          (await fullSlotsOf(page)).flatMap((s) => s.skipDates ?? []).length,
+      )
+      .toBe(1);
+    const skipped = (await fullSlotsOf(page)).flatMap((s) => s.skipDates ?? []);
+    expect(skipped[0]).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    // Sloten med flere dager deles: den ene dagen er egen slot og hopper over datoen.
+    const hoppet = (await fullSlotsOf(page)).find(
+      (s) => (s.skipDates ?? []).length,
+    );
+    expect(hoppet?.days).toHaveLength(1);
+  });
+
+  test("«Bare denne datoen» tegnes bare i uka den ligger i, og lagrer datoen", async ({
+    page,
+  }) => {
+    await bootPlan(page, [], {}, DEVICE_FIXTURES);
+    await page.getByTestId("plan-add").focus();
+    await page.getByTestId("plan-add").click();
+    await page.getByTestId("plan-editor-more").click();
+    // Neste dato for standardtiden (søndag): radens navn sier datoen.
+    await page.getByTestId("plan-opt-repeat-row-once").click();
+    await page.getByTestId("plan-editor-save").click();
+    await expect(page.getByTestId("plan-editor")).toHaveCount(0);
+    await expect
+      .poll(async () => (await fullSlotsOf(page))[0]?.date ?? null)
+      .toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const [slot] = await fullSlotsOf(page);
+    expect(slot.days).toEqual([6]);
+    // Er datoen i en senere uke, står den i «kommende engangstider» og ikke i uka.
+    const inThisWeek = (await blocks(page).count()) === 1;
+    if (!inThisWeek) {
+      await expect(page.getByTestId("plan-onces")).toBeVisible();
+      await expect(blocks(page)).toHaveCount(0);
+    }
+  });
+
+  test("en engangs-tid i en senere uke tegnes ikke, men står under uka", async ({
+    page,
+  }) => {
+    const far = isoIn(21);
+    const wd = (new Date(far + "T12:00:00").getDay() + 6) % 7;
+    await bootPlan(page, [
+      {
+        days: [wd],
+        start: "10:00",
+        stop: "11:00",
+        max: null,
+        date: far,
+        options: NO_OPTIONS,
+        skipDates: [],
+      },
+    ]);
+    await expect(blocks(page)).toHaveCount(0);
+    await expect(page.getByTestId("plan-onces")).toContainText("10:00–11:00");
+  });
+
+  test("en engangs-tid i denne uka tegnes med dato-merke, og en skippet dag er dempet", async ({
+    page,
+  }) => {
+    // I dag er alltid i denne uka.
+    const today = isoIn(0);
+    const wd = (new Date().getDay() + 6) % 7;
+    await bootPlan(page, [
+      {
+        days: [wd],
+        start: "10:00",
+        stop: "11:00",
+        max: null,
+        date: today,
+        options: NO_OPTIONS,
+        skipDates: [],
+      },
+      {
+        days: [(wd + 3) % 7],
+        start: "15:00",
+        stop: "16:00",
+        max: null,
+        date: null,
+        options: NO_OPTIONS,
+        skipDates: [],
+      },
+    ]);
+    const once = page.locator('[data-testid="plan-block"][data-once="true"]');
+    await expect(once).toHaveCount(1);
+    await expect(once.locator('[data-mark="once"]')).toBeVisible();
+    await expect(once).toHaveAttribute("aria-label", /bare denne datoen/);
+    await expect(
+      page.locator('[data-testid="plan-block"][data-skipped="true"]'),
+    ).toHaveCount(0);
+  });
+
+  test("hoppet dato i denne uka: blokken er dempet og merket i etiketten", async ({
+    page,
+  }) => {
+    // Hver dag i uka kl. 23:00, med dagens dato hoppet over.
+    const today = isoIn(0);
+    const wd = (new Date().getDay() + 6) % 7;
+    await bootPlan(page, [
+      {
+        days: [wd],
+        start: "23:00",
+        stop: "23:30",
+        max: null,
+        date: null,
+        options: NO_OPTIONS,
+        skipDates: [today],
+      },
+    ]);
+    const block = blocks(page).first();
+    await expect(block).toHaveAttribute("data-skipped", "true");
+    await expect(block).toHaveAttribute("aria-label", /hoppes over denne uka/);
+  });
+
+  test("tastatur: knappen åpner og lukker seksjonen, og Esc lukker redigeringen", async ({
+    page,
+  }) => {
+    await bootPlan(page, [SUNDAY_SERVICE], {}, DEVICE_FIXTURES);
+    await openEditor(blocks(page).first());
+    const more = page.getByTestId("plan-editor-more");
+    // Redigeringen setter fokus på starttiden når den åpnes; vent på det før
+    // fokuset flyttes, ellers vinner den siste.
+    await expect(page.getByTestId("plan-editor-start")).toBeFocused();
+    await more.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("plan-editor-more-body")).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("plan-editor-more-body")).toHaveCount(0);
+    await page.keyboard.press("Enter");
+    // Segmentene er en radiogruppe: piltast flytter valget.
+    await page.getByTestId("plan-opt-video-inherit").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("plan-opt-video-off")).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("plan-editor")).toHaveCount(0);
+    // Ingenting ble lagret av å avbryte.
+    expect((await fullSlotsOf(page))[0].options ?? NO_OPTIONS).toEqual(
+      NO_OPTIONS,
+    );
+  });
+
+  test("å flytte en blokk med valg beholder valgene", async ({ page }) => {
+    await bootPlan(page, [
+      {
+        ...SUNDAY_SERVICE,
+        options: { ...NO_OPTIONS, name: "Høymesse", video: true },
+        date: null,
+        skipDates: [],
+      },
+    ]);
+    const g = await geometry(page);
+    await drag(
+      page,
+      { x: xAt(g, 6), y: yAt(g, 11 * 60 + 20) },
+      { x: xAt(g, 6), y: yAt(g, 10 * 60 + 20) },
+    );
+    await expect
+      .poll(async () => (await slotsOf(page))[0]?.start)
+      .toBe("10:00");
+    expect((await fullSlotsOf(page))[0].options).toMatchObject({
+      name: "Høymesse",
+      video: true,
+    });
   });
 });

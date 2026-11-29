@@ -15,8 +15,18 @@ import {
   withSlot,
 } from "./slots-core";
 
+import { newSlot } from "./slot-options-core";
+
+/** Et slot med alle feltene (nye felt «som vanlig»). */
+const S = (
+  days: number[],
+  start: string,
+  stop: string,
+  max: number | null = null,
+): ScheduleSlot => ({ ...newSlot(days, start, stop), max });
+
 function slot(day: number, start: string, stop: string): ScheduleSlot {
-  return { days: [day], start, stop, max: null };
+  return S([day], start, stop);
 }
 
 describe("slot list", () => {
@@ -30,12 +40,7 @@ describe("slot list", () => {
     const out = withSlot([], 6, "23:30", 90);
     expect(out).toHaveLength(1);
     // Past midnight, as `stopFor` handles it.
-    expect(out[0]).toEqual({
-      days: [6],
-      start: "23:30",
-      stop: "01:00",
-      max: null,
-    });
+    expect(out[0]).toEqual(S([6], "23:30", "01:00", null));
   });
 
   it("removes exactly the stored index and nothing else", () => {
@@ -50,12 +55,8 @@ describe("slot list", () => {
 
   it("reads the first chosen weekday, and says null when there is none", () => {
     expect(slotDay(slot(3, "10:00", "11:00"))).toBe(3);
-    expect(
-      slotDay({ days: [], start: "10:00", stop: "11:00", max: null }),
-    ).toBeNull();
-    expect(
-      slotDay({ days: [9], start: "10:00", stop: "11:00", max: null }),
-    ).toBeNull();
+    expect(slotDay(S([], "10:00", "11:00", null))).toBeNull();
+    expect(slotDay(S([9], "10:00", "11:00", null))).toBeNull();
   });
 });
 

@@ -12,6 +12,7 @@
 import type { ScheduleSlot } from "@legacy/bindings/ScheduleSlot";
 
 import { stopFor, type Weekday } from "./schedule-core";
+import { newSlot, optionsOf, type SlotPatch } from "./slot-options-core";
 
 /** Én rad i listen: verdien, og hvor den ligger LAGRET. */
 export interface Row<T> {
@@ -45,16 +46,27 @@ export function withoutIndex<T>(
 }
 
 /** Legg til en fast tid bakerst. Dagen er én dag — flere dager per slot er en
- *  form legacy tillater og ingen har brukt; her er én rad én dag. */
+ *  form legacy tillater og ingen har brukt; her er én rad én dag. `patch` er
+ *  det «Flere valg» skriver med (egne valg, engangsdato, hoppede datoer); uten
+ *  den er sloten ukentlig og «som vanlig». */
 export function withSlot(
   slots: readonly ScheduleSlot[] | null | undefined,
   day: Weekday,
   start: string,
   minutes: number,
+  patch?: SlotPatch,
 ): ScheduleSlot[] {
+  const fresh = newSlot([day], start, stopFor(start, minutes));
   return [
     ...(slots ?? []),
-    { days: [day], start, stop: stopFor(start, minutes), max: null },
+    {
+      ...fresh,
+      options: patch?.options
+        ? optionsOf({ options: patch.options })
+        : fresh.options,
+      date: patch?.date ?? null,
+      skipDates: patch?.skipDates ?? [],
+    },
   ];
 }
 
