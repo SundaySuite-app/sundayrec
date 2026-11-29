@@ -332,6 +332,9 @@ async function editorCall<T extends object>(
 // (pre-roll gave up, crash recovery skipped a file, the configured device is
 // missing, the disk is filling) — so the channel is mapped for real.
 const EVENT_MAP: Record<string, string> = {
+  // The format the camera actually delivers (`CameraFormat`,
+  // `ui/CameraPreview/camera-format-core.ts`).
+  "camera-format": "camera://format",
   "backend-warning": "backend://warning",
   "recording-overlay-start": "recording://started",
   "recording-overlay-stop": "recording://state",
@@ -1271,6 +1274,17 @@ const api: Record<string, unknown> = {
   },
   cameraPreviewStop: async (): Promise<void> => {
     await quietAction("camera_preview_stop");
+  },
+  // The format the camera session delivers right now (`CameraFormat`), or null.
+  // Quiet on purpose — NOT `call()`: a backend without the command (or no
+  // session yet) is "format unknown", which the picture handles by showing no
+  // chip; a toast about it would be noise.
+  cameraCurrentFormat: async (): Promise<unknown> => {
+    try {
+      return (await invoke<unknown>("camera_current_format")) ?? null;
+    } catch {
+      return null;
+    }
   },
 
   // ── Wake from sleep (wake_* commands) ───────────────────────────────────

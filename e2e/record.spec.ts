@@ -12,6 +12,7 @@ import {
 import { emit, emitEvent, spyEvents } from "./events";
 import {
   cameraCalls,
+  cameraFormat,
   cameraFixtures,
   pushColorFrame,
   tileColor,
@@ -1309,7 +1310,7 @@ test.describe("kamera-preview på Opptak", () => {
       const f = document.querySelector(
         '[data-testid="record-camera-preview"]',
       ) as HTMLElement;
-      const i = f.querySelector("img") as HTMLImageElement;
+      const i = f.querySelector("canvas, img") as HTMLElement;
       return {
         frameW: f.getBoundingClientRect().width,
         imgW: i.getBoundingClientRect().width,
@@ -1330,15 +1331,11 @@ test.describe("kamera-preview på Opptak", () => {
     const frame = page.getByTestId("record-camera-preview");
     await expect(frame).toHaveAttribute("data-phase", "live");
     await expect(frame).toHaveAttribute("data-flip", "true");
-    const matrix = await page.evaluate(
-      () =>
-        getComputedStyle(
-          document.querySelector(
-            '[data-testid="record-camera-preview"] img',
-          ) as Element,
-        ).transform,
-    );
-    expect(matrix).toBe("matrix(-1, 0, 0, 1, 0, 0)");
+    // Lerretet speilvendes av malerens egen kontekst (ingen CSS-transform):
+    // det tegnede bildet bærer hvordan det ble vendt.
+    await expect(
+      page.locator('[data-testid="record-camera-preview"] canvas'),
+    ).toHaveAttribute("data-flip", "true");
 
     // Uten speiling står bildet som det kom.
     await boot(page, {
@@ -1355,6 +1352,56 @@ test.describe("kamera-preview på Opptak", () => {
       "data-flip",
       /.*/,
     );
+  });
+
+  test("formatchipen: levert format, avvik i tooltip, og HELE bildet i boksen", async ({
+    page,
+  }) => {
+    await boot(page, {
+      fixtures: {
+        ...CAMERA_FIXTURES,
+        ...cameraFixtures(
+          undefined,
+          cameraFormat({
+            width: 1280,
+            height: 720,
+            mismatch: true,
+            previewReduced: true,
+          }),
+        ),
+      },
+      settings: WITH_CAMERA,
+      goto: "record",
+    });
+    await pushColorFrame(page, "#00aa00", [640, 360]);
+    const frame = page.getByTestId("record-camera-preview");
+    await expect(frame).toHaveAttribute("data-phase", "live");
+    const chip = page.getByTestId("camera-format-chip");
+    await expect(chip).toHaveText("1280×720 · 16:9 · 30 fps");
+    await expect(chip).toHaveAttribute("data-mismatch", "true");
+    await expect(chip).toHaveAttribute(
+      "title",
+      /Kameraet gir 1280×720 \(valgt 1080p\).*redusert/,
+    );
+    // Bildeboksen hugger bildet (16:9) og ligger helt inni flaten.
+    const g = await page.evaluate(() => {
+      const f = document.querySelector(
+        '[data-testid="record-camera-preview"]',
+      ) as HTMLElement;
+      const b = f.firstElementChild as HTMLElement;
+      const fr = f.getBoundingClientRect();
+      const br = b.getBoundingClientRect();
+      return {
+        ar: br.width / br.height,
+        inside:
+          br.left >= fr.left - 1 &&
+          br.right <= fr.right + 1 &&
+          br.top >= fr.top - 1 &&
+          br.bottom <= fr.bottom + 1,
+      };
+    });
+    expect(g.ar).toBeCloseTo(16 / 9, 1);
+    expect(g.inside).toBe(true);
   });
 
   test("nektet tilgang og «svarte ikke» er TO svar, ikke ett", async ({

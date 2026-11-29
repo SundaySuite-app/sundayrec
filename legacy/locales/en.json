@@ -93,7 +93,12 @@
       "sourceChip": "Sound source",
       "sourceChipTitle": "Sound source, folder and recording options",
       "builtInShort": "This computer",
-      "planAria": "Plan recurring recordings"
+      "planAria": "Plan recurring recordings",
+      "format": {
+        "mismatch": "The camera delivers {got} (selected {want})",
+        "mismatchNoWant": "The camera delivers {got}, not what was selected",
+        "reduced": "Preview reduced to protect the recording"
+      }
     },
     "setup": {
       "quality": {

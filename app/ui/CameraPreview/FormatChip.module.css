@@ -1,0 +1,18 @@
+/* Samme språk som kameranavnet på scenen (`.name`): liten pille på scrim. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-pill);
+  background: var(--scrim-chip);
+  font-size: var(--fs-sm);
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Valgt ≠ levert: dempet varselfarge, ikke alarm. */
+.chip[data-mismatch="true"] {
+  color: var(--gold);
+}
