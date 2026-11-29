@@ -168,8 +168,13 @@ pub fn handle_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
     }
     // Same seam as the tray's «Avslutt»: ask, and only exit if the answer is
     // "nothing to protect". A refusal or an armed wait returns `Handled`, and
-    // the app stays alive on purpose.
-    if crate::window::request_quit(app) == crate::window::QuitVerdict::Proceed {
+    // the app stays alive on purpose. With a recorder at rest and a start within
+    // 24 h, Cmd+Q asks «Avslutte SundayRec?» first, like the tray does — it is a
+    // quit the PERSON asked for, so it can never block a shutdown or a logout
+    // (those do not come through this menu).
+    if crate::window::request_quit(app) == crate::window::QuitVerdict::Proceed
+        && crate::window::confirm_quit_for_plan(app)
+    {
         app.exit(0);
     }
 }
@@ -184,5 +189,29 @@ mod tests {
         // be a trap for the next person: the tray's ids are bare action names.
         assert!(QUIT_ITEM_ID.starts_with("sundayrec:"));
         assert_ne!(QUIT_ITEM_ID, "quit");
+    }
+
+    #[test]
+    fn cmd_q_asks_the_same_plan_question_as_the_trays_quit() {
+        // `handle_event` needs a live app, so the seam is held in the source:
+        // the app menu's Quit must pass `confirm_quit_for_plan` before it exits,
+        // as the tray's «Avslutt» does. (Dropping it let Cmd+Q end the app the
+        // evening before a service with no question.)
+        let src = include_str!("menu.rs");
+        let body = src
+            .split("pub fn handle_event")
+            .nth(1)
+            .and_then(|rest| rest.split("#[cfg(test)]").next())
+            .expect("handle_event");
+        let confirm = body.find("confirm_quit_for_plan").expect("no plan confirm");
+        let exit = body.find("app.exit(0)").expect("no exit");
+        assert!(
+            confirm < exit,
+            "the plan question must come before the exit"
+        );
+        assert!(body.contains("request_quit"));
+        // The same on the tray side.
+        let tray = include_str!("tray/mod.rs");
+        assert!(tray.contains("confirm_quit_for_plan(app)"));
     }
 }
