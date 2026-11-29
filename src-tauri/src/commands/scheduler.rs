@@ -22,10 +22,14 @@ use crate::scheduler::{ScheduleStatus, SchedulerEngine, status};
 /// settings) and return the fresh status.
 #[tauri::command]
 pub async fn scheduler_reschedule(
+    app: tauri::AppHandle,
     engine: State<'_, SchedulerEngine>,
     db: State<'_, Db>,
 ) -> AppResult<ScheduleStatus> {
     engine.reschedule();
+    // A2: «after every save» — the slots/`launch_at_login` just changed, so the
+    // login item is read back (and repaired once) against the new settings.
+    crate::plan_health::check_autostart(&app).await;
     status(&db.pool).await
 }
 

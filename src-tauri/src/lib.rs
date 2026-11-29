@@ -63,6 +63,7 @@ pub mod power;
 #[cfg(test)]
 #[global_allocator]
 static TEST_ALLOC: playback::alloc_probe::Counting = playback::alloc_probe::Counting;
+pub mod plan_health;
 pub mod preflight;
 pub mod recorder;
 // R3: THE save-folder resolution seam — every "configured folder or the
@@ -225,6 +226,8 @@ pub fn run() {
         // start/stop/reminder/preflight events (Fase 5). Started in setup once
         // the db pool is managed.
         .manage(scheduler::SchedulerEngine::new())
+        // planlegger-tillit: the facts the plan-health status reads (A2/A3).
+        .manage(plan_health::PlanHealth::new())
         // The wake engine schedules OS wake-from-sleep timers (pmset on macOS,
         // an in-process SetWaitableTimer on Windows)
         // for upcoming recordings + dedups repeated reschedules (Fase 5.2).
@@ -441,6 +444,15 @@ pub fn run() {
             // fires start/stop/reminder/preflight on the wall clock.
             app.state::<scheduler::SchedulerEngine>()
                 .start(app.handle().clone());
+
+            // A2: read the login item back — a plan with no app to run it after a
+            // reboot is the quiet way a Sunday is lost.
+            {
+                let h = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    plan_health::check_autostart(&h).await;
+                });
+            }
 
             // Subscribe the notification dispatcher to the recorder's terminal
             // error event. Until then that event reached the tray badge and the
