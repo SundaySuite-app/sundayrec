@@ -1778,7 +1778,7 @@ mod tests {
     #[test]
     fn the_active_trigger_carries_the_planned_start() {
         let slots = vec![sunday_slot()];
-        let t = active_within(&slots, dt("2026-06-07 11:23"), DEFAULT_WINDOW_MS);
+        let t = active_within(&slots, dt("2026-06-07 11:23"), MISSED_WINDOW_MS);
         assert_eq!(t[0].when, dt("2026-06-07 11:00"));
     }
 
