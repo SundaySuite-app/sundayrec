@@ -47,9 +47,9 @@ use ts_rs::TS;
 use sundayrec_core::alerts::AlertText;
 use sundayrec_core::lang::Lang;
 use sundayrec_core::plan_guard::{
-    AttemptDevice, RetryDecision, SILENCE_CHECK_AFTER_MS, START_ATTEMPTS, START_RETRY_GAP_MS,
+    AttemptDevice, GapVerdict, RetryDecision, SILENCE_CHECK_AFTER_MS, START_ATTEMPTS, START_RETRY_GAP_MS,
     SoundProbe, StartFailure, WAKE_POLL_MS, WatchdogVerdict, classify_start_error,
-    next_sleep_cap_ms, post_sleep, resume_needs_keep_awake, retry_decision, silence_alert,
+    gap_verdict, next_sleep_cap_ms, post_sleep, resume_needs_keep_awake, retry_decision, silence_alert,
     wake_jump_detected, watchdog_verdict,
 };
 use sundayrec_core::plan_report::{
@@ -1075,6 +1075,10 @@ async fn start_scheduled(
                 (StartFailure::Other, FailInfo::Prepare(e.to_string()))
             }
         };
+        // The generation OUR attempt produced (a start bumps it even when it
+        // fails). Whatever is active in the gap with this generation is the
+        // wreck of our own timed-out attempt, not somebody else's recording.
+        let ours = engine.session_generation();
         missing_seen |= failure == StartFailure::DeviceMissing;
         tracing::warn!(
             attempt,
@@ -1089,8 +1093,21 @@ async fn start_scheduled(
             RetryDecision::Retry { device: next } => {
                 device = next;
                 sleep_beating(START_RETRY_GAP_MS).await;
-                if engine.current_state().is_active() {
-                    return StartOutcome::Preempted;
+                // Let our own stopped-but-still-opening session settle before
+                // the next attempt takes the device again (bounded).
+                let settle_until = tokio::time::Instant::now() + StdDuration::from_secs(15);
+                loop {
+                    let active = engine.current_state().is_active();
+                    if gap_verdict(active, engine.session_generation(), ours)
+                        == GapVerdict::Preempted
+                    {
+                        return StartOutcome::Preempted;
+                    }
+                    if !active || tokio::time::Instant::now() >= settle_until {
+                        break;
+                    }
+                    HEARTBEAT.beat();
+                    tokio::time::sleep(StdDuration::from_millis(500)).await;
                 }
             }
         }
@@ -1671,7 +1688,18 @@ pub async fn check_missed(
                 spawn_sound_check(app, lang_of(&settings), SoundCheck::Real { take_id });
             }
             StartOutcome::Preempted => {
-                tracing::info!("scheduler: a recording began during the late-start retries");
+                // Same answer as the planned start: adopt a manual take, else say
+                // that the start was skipped — never silently.
+                if adopt_running_take(&engine, &settings, t.kind) {
+                    tracing::info!(
+                        "scheduler: a recording began during the late-start retries — adopted it"
+                    );
+                } else {
+                    tracing::warn!(
+                        "scheduler: a recording began during the late-start retries — skipping"
+                    );
+                    notify_skipped_busy(app, &settings);
+                }
             }
             StartOutcome::Failed(info) => {
                 tracing::error!("scheduler: late-start of missed recording failed: {info:?}");

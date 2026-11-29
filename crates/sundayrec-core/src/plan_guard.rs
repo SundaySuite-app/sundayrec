@@ -285,6 +285,29 @@ pub fn retry_decision(
     RetryDecision::Retry { device }
 }
 
+/// What the engine's state means after the wait between two start attempts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GapVerdict {
+    /// Idle, or only our own attempt's session is still winding down: go on
+    /// with the next attempt (after it settles).
+    Continue,
+    /// Somebody else began a session after our attempt: not ours to override.
+    Preempted,
+}
+
+/// Is the active engine in the gap the work of somebody else? `ours` is the
+/// session generation our own attempt produced. A start that timed out leaves
+/// its (stopped) session in `Preparing` while the supervisor is still opening
+/// the device — that is OURS and must not look like a foreign recording, or the
+/// remaining attempts are skipped and nothing is said.
+pub fn gap_verdict(active: bool, generation_now: u64, ours: u64) -> GapVerdict {
+    if active && generation_now > ours {
+        GapVerdict::Preempted
+    } else {
+        GapVerdict::Continue
+    }
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 //   A8 — is the recording that «runs» actually recording?
 // ─────────────────────────────────────────────────────────────────────────────
@@ -396,6 +419,17 @@ pub fn silence_alert(verdict: SilenceVerdict) -> Option<AlertText> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn our_own_lingering_session_is_not_a_foreign_recording() {
+        // The timed-out attempt left its session Preparing: same generation.
+        assert_eq!(gap_verdict(true, 7, 7), GapVerdict::Continue);
+        assert_eq!(gap_verdict(false, 7, 7), GapVerdict::Continue);
+        // Somebody started after us.
+        assert_eq!(gap_verdict(true, 8, 7), GapVerdict::Preempted);
+        // A newer generation that has already ended is not a reason to stop.
+        assert_eq!(gap_verdict(false, 8, 7), GapVerdict::Continue);
+    }
 
     #[test]
     fn autostart_is_only_checked_when_a_plan_exists() {
