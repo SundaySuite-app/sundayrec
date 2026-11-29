@@ -3,6 +3,21 @@
 Merkbare endringer for deg som bruker SundayRec. Eldre utgivelser enn v0.9.0 er
 dokumentert i [utgivelsene på GitHub](https://github.com/SundaySuite-app/sundayrec/releases).
 
+## v0.34.0 — jevnt videobilde du kan stole på, rett til stabil
+
+Videobildet hakket under opptak, fordi forhåndsvisningen bevisst ble satt ned til fire
+bilder i sekundet. Nå er det en monitor som viser akkurat det som tas opp.
+
+- **Jevnt bilde under opptak.** Forhåndsvisningen går med kameraets egen rate, høyst
+  30 bilder i sekundet, både før og under opptak. Må maskinen prioritere selve
+  opptaket, demper bildet seg selv litt og tar seg opp igjen når det er ro. Opptaket
+  påvirkes aldri.
+- **Hele bildet, alltid.** Ingenting beskjæres. Rammen følger bildets kant, og klokka,
+  målerne og kameranavnet ligger utenfor bildet når det er plass.
+- **Formatet står på skjermen.** En liten merkelapp viser det som faktisk tas opp, for
+  eksempel «1920×1080 · 16:9 · 30 fps». Gir kameraet noe annet enn det du har valgt,
+  blir merkelappen gul og sier hva kameraet leverer.
+
 ## v0.33.0 — planlegger du kan stole på, rett til stabil
 
 Planlagte opptak startet ikke alltid. Nå holder appen seg i live, vekker maskinen,
