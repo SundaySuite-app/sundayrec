@@ -54,17 +54,6 @@ export interface Range {
 export type LoadState = "idle" | "loading" | "ready" | "error";
 
 /**
- * De to stegene i Rediger, i rekkefølge. Canvasens sett 4, minus det tredje.
- *
- * D3 flyttet EKSPORTER ut av stegstripa og gjorde den til en destinasjon
- * (`app/pages/export/ExportPage.tsx`). Grunnen er eierens: mastering og miksing
- * skal kunne bo der på sikt, og et steg inne i et annet steg er ikke et sted
- * noe kan vokse. «Neste: Eksporter» på steg 2 navigerer dit i stedet for å
- * bytte fane.
- */
-export type Step = "cut" | "sound";
-
-/**
  * Det `editor_load_recording` vet om fila, utover varigheten.
  *
  * Ett signal og ingen `E`-tvilling: dette er FAKTA om fila, satt én gang ved
@@ -151,6 +140,10 @@ export const E = {
   selStart: -1,
   selEnd: -1,
 
+  /** Gevinsten «Etter» har, som lineær faktor. Bølgeformen ganger toppene med den ved
+   *  tegning (`level-core.scaledBar`); satt av `WaveformHost` fra `effectiveGain`. */
+  waveGainLin: 1,
+
   /** De to lerretene. Satt av `WaveformHost` ved montering, aldri byttet. */
   canvas: null as HTMLCanvasElement | null,
   minimap: null as HTMLCanvasElement | null,
@@ -185,8 +178,6 @@ export const loadError = signal<string | null>(null);
 export const playbackSource = signal<PlaybackSource>("original");
 /** Hva fila er, utover lengden. `null` før den er lest. */
 export const mediaInfo = signal<MediaInfo | null>(null);
-/** Steget som vises. */
-export const activeStep = signal<Step>("cut");
 
 /**
  * Vinduet mens et håndtak er i bevegelse, eller `null`.
@@ -270,7 +261,6 @@ export function resetFileState(): void {
   playing.value = false;
   playbackSource.value = "original";
   mediaInfo.value = null;
-  activeStep.value = "cut";
   loadPhase.value = null;
   loadProgress.value = null;
   loadError.value = null;

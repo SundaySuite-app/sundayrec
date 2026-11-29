@@ -77,9 +77,8 @@ import {
 
 import { canRedo, canUndo, redoCut, undoCut } from "./editor/cuts";
 import { EditorPage, editorHeading } from "./editor/EditorPage";
-import { activeStep, loadState } from "./editor/model";
+import { loadState } from "./editor/model";
 import { seekBy, seekToEdge, togglePlay } from "./editor/playback";
-import { toggleListen } from "./editor/sound";
 import { locale, resolveStartupLocale, setLocale, t, tDyn, tf } from "./i18n";
 import { DropZone, LibraryPage, TRASH_TAB } from "./pages/library/LibraryPage";
 import { TrashPage } from "./pages/library/TrashPage";
@@ -130,6 +129,11 @@ export function Shell({ probe }: ShellProps) {
     <>
       <PageShell
         inert={gear}
+        editor={
+          shown.page === "recordings" &&
+          shown.tab !== TRASH_TAB &&
+          loadState.value !== "idle"
+        }
         heading={
           (shown.page === "recordings" ? editHeading(shown.tab) : undefined) ??
           // Under tannhjulet heter siden det den under heter, ikke «Innstillinger».
@@ -329,7 +333,6 @@ function useGlobalShortcuts(): void {
         // `RecordPage.tsx`s `source.canStart`.
         startEnabled: sourceState(settings.peek(), audioDevices.peek())
           .canStart,
-        editorStep: activeStep.peek(),
         canUndo: canUndo.peek(),
         canRedo: canRedo.peek(),
       });
@@ -359,9 +362,7 @@ function useGlobalShortcuts(): void {
           return;
         }
         case "togglePlay":
-          // Lyd-steget har sin egen avspilling (Før/Etter); Klipp har programmet.
-          if (activeStep.peek() === "sound") void toggleListen();
-          else togglePlay();
+          togglePlay();
           return;
         case "seekBack":
           return seekBy(-SEEK_STEP_SEC);

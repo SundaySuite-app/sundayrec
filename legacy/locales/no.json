@@ -323,7 +323,6 @@
       "showOther": "Vis i mappe"
     },
     "editor": {
-      "stepCut": "Klipp",
       "loadFailed": "Kunne ikke åpne opptaket",
       "loadFailedDesc": "Formatet støttes kanskje ikke, eller fila er skadet.",
       "loadNotFound": "Fant ikke fila",
@@ -342,23 +341,12 @@
       "nothingToRedo": "Ingenting å gjøre om.",
       "shortcutHint": "Hurtigtast: {keys}",
       "keySpace": "mellomrom",
-      "stepSound": "Lyd",
-      "nextSound": "Neste: Lyd",
-      "listen": "Lytt",
       "listenAria": "Hør lyden før eller etter forbedringen",
       "before": "Før",
       "after": "Etter",
-      "sample": "{at} — midt i det som beholdes",
       "listenPreparing": "Gjør klar lytting – første gang tar det litt tid …",
       "listenFailed": "Kunne ikke starte lyttingen. Eksporten går som vanlig.",
       "listenStopped": "Lyttingen ble stoppet fordi et opptak startet.",
-      "said": {
-        "hum": "Vi fjernet brum fra strømnettet",
-        "noise": "Vi dempet bakgrunnsstøyen",
-        "reverb": "Vi dempet ekkoet i rommet",
-        "clicks": "Vi fjernet klikk og knitring",
-        "clean": "Opptaket var rent."
-      },
       "exFormat": "Format",
       "exWhere": "Hvor",
       "fmtDesc": {
@@ -411,7 +399,21 @@
       "destSame": "Samme mappe",
       "destReset": "Tilbake til samme mappe",
       "jingleRemove": "Fjern",
-      "jingleMenuLabel": "Mer for {which}"
+      "jingleMenuLabel": "Mer for {which}",
+      "autoLevel": "Auto-nivå",
+      "autoLevelDesc": "Løfter lyden til riktig volum automatisk. Juster med glideren om du vil ha den litt høyere eller lavere.",
+      "autoLevelState": "{gain} → −16 LUFS",
+      "levelMeasuring": "Måler lydnivå …",
+      "levelAdjust": "Juster",
+      "levelManual": "Nivå",
+      "saidClean": "Opptaket var rent.",
+      "saidPrefix": "Fjernet:",
+      "saidWord": {
+        "hum": "brum",
+        "noise": "støy",
+        "reverb": "ekko",
+        "clicks": "klikk"
+      }
     },
     "export": {
       "content": "Innhold",
@@ -799,7 +801,6 @@
     "speechBlock": "Tale-blokk",
     "speechLabel": "Tale",
     "willBeTrimmed": "fjernes",
-    "tabsAria": "Verktøy for opptaket",
     "tabAudio": "Lyd",
     "tabContent": "Innhold",
     "tabClip": "Klipp-verktøy",

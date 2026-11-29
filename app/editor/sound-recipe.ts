@@ -30,31 +30,10 @@ export function soundExportFields(podcastAudio: boolean): SoundExportFields {
 }
 
 /**
- * Utsnittet før/etter-lyttingen bruker: 20 sekunder fra MIDTEN av det som beholdes.
- *
- * Midten, og ikke starten: det første minuttet er ofte en innledning som er
- * tatt opp mens folk setter seg, og det er ikke materialet man vurderer en
- * lydprofil på. Midten av det som blir IGJEN etter kuttene er det nærmeste vi
- * kommer.
- *
- * Klemt slik at hele utsnittet ligger inne i fila — bakenden klemmer også
- * (`clamp_preview_start`), men et startpunkt som ligger 5 sekunder før slutten
- * gir 5 sekunders lytting og ingen beskjed om hvorfor.
+ * Lengden (sekunder) forespørselen til motoren bærer som utsnitt. Motoren spiller hele
+ * programmet fra spillehodet, så tallet er bare det bakenden fortsatt krever i forespørselen.
  */
 export const LISTEN_SPAN_SEC = 20;
-
-export function listenStartSec(
-  window: { start: number; end: number } | null,
-  durationSec: number,
-): number {
-  if (!Number.isFinite(durationSec) || durationSec <= 0) return 0;
-  const mid =
-    window && window.end > window.start
-      ? (window.start + window.end) / 2
-      : durationSec / 2;
-  const latest = Math.max(0, durationSec - LISTEN_SPAN_SEC);
-  return Math.min(Math.max(0, mid - LISTEN_SPAN_SEC / 2), latest);
-}
 
 /**
  * B3b — tre ord til den frivillige: hva «Podkastklar lyd» gjorde med akkurat dette opptaket.

@@ -256,6 +256,8 @@
   /* Sidens egen luft: `<main>`s padding og avstanden mellom blokkene i den. */
   --pad-page-y: 32px;
   --pad-page-x: 32px;
+  /* Redigeringen er åpen: sidegatet vokser litt med vinduet (16 px smalt, 48 px bredt). */
+  --pad-editor-x: clamp(16px, 3vw, 48px);
   --pad-page-b: 32px;
   --gap-page: 24px;
 

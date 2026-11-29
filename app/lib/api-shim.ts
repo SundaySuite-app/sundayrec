@@ -33,6 +33,7 @@ import {
 } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { t } from "./i18n";
+import type { LevelPlan } from "./level-plan";
 import type { PruneSummary } from "../../legacy/bindings/PruneSummary";
 import type { TrashEntry } from "../../legacy/bindings/TrashEntry";
 import type { EditorListenAction } from "../../legacy/bindings/EditorListenAction";
@@ -1583,6 +1584,32 @@ const api: Record<string, unknown> = {
       await invoke("editor_listen_transport", { action });
     } catch {
       /* a transport click with nothing to act on */
+    }
+  },
+  /** Auto-nivå: measure the programme and plan the gain to the target. `null` when the command
+   *  is missing (older backend) or fails — QUIETLY, no toast: Auto-nivå then shows without
+   *  numbers and the export still carries the choice. Arg naming follows `editor_tale_said`. */
+  editorLevelPlan: async (
+    sourceToken: string,
+    podcastAudio: boolean,
+  ): Promise<LevelPlan | null> => {
+    try {
+      const plan = await invoke<LevelPlan | null>("editor_level_plan", {
+        sourceToken,
+        podcastAudio,
+      });
+      return plan && Number.isFinite(plan.plannedGainDb) ? plan : null;
+    } catch {
+      return null;
+    }
+  },
+  /** Live gain (dB, absolute, on the «Etter» side) while the engine plays — no chain rebuild.
+   *  Never rejects: a missing command just means the new level is heard from the next play. */
+  editorPlaybackSetGain: async (db: number) => {
+    try {
+      await invoke("editor_playback_set_gain", { db });
+    } catch {
+      /* older backend, or nothing playing */
     }
   },
   /** Stop the listening and let go of the sound card. Never rejects. */

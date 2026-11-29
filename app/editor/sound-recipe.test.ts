@@ -9,8 +9,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   DEFAULT_PODCAST_AUDIO,
-  LISTEN_SPAN_SEC,
-  listenStartSec,
   soundExportFields,
   taleSaidKeys,
 } from "./sound-recipe";
@@ -26,32 +24,6 @@ describe("bryteren «Podkastklar lyd»", () => {
 
   it("av sender ingenting: fila kommer ut slik den gikk inn", () => {
     expect(soundExportFields(false)).toEqual({});
-  });
-});
-
-describe("lytteutsnittet", () => {
-  it("ligger midt i prekenvinduet", () => {
-    // 210–420 → midten er 315, og 20 sekunder derfra begynner på 305.
-    expect(listenStartSec({ start: 210, end: 420 }, 600)).toBe(305);
-  });
-
-  it("uten et vindu brukes midten av fila", () => {
-    expect(listenStartSec(null, 600)).toBe(290);
-  });
-
-  it("klemmes så hele utsnittet får plass", () => {
-    // Et vindu helt i halen: startpunktet trekkes inn så det blir 20 sekunder
-    // å høre på, ikke fem.
-    expect(listenStartSec({ start: 590, end: 600 }, 600)).toBe(
-      600 - LISTEN_SPAN_SEC,
-    );
-    // Og en fil som er kortere enn utsnittet begynner på null.
-    expect(listenStartSec({ start: 0, end: 8 }, 8)).toBe(0);
-  });
-
-  it("en varighet vi ikke kjenner gir null, ikke NaN", () => {
-    expect(listenStartSec(null, 0)).toBe(0);
-    expect(listenStartSec(null, Number.NaN)).toBe(0);
   });
 });
 

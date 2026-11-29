@@ -323,7 +323,6 @@
       "showOther": "Show in folder"
     },
     "editor": {
-      "stepCut": "Cut",
       "loadFailed": "Could not open the recording",
       "loadFailedDesc": "The format may not be supported, or the file is damaged.",
       "loadNotFound": "Could not find the recording",
@@ -342,23 +341,12 @@
       "nothingToRedo": "Nothing to redo.",
       "shortcutHint": "Shortcut: {keys}",
       "keySpace": "Space",
-      "stepSound": "Sound",
-      "nextSound": "Next: Sound",
-      "listen": "Listen",
       "listenAria": "Hear the sound before or after the improvement",
       "before": "Before",
       "after": "After",
-      "sample": "{at} — from the middle of what is kept",
       "listenPreparing": "Getting the listening ready – the first time takes a little while …",
       "listenFailed": "Could not start the listening. The export still runs.",
       "listenStopped": "The listening was stopped because a recording started.",
-      "said": {
-        "hum": "We removed mains hum",
-        "noise": "We reduced background noise",
-        "reverb": "We reduced the room echo",
-        "clicks": "We removed clicks and crackle",
-        "clean": "The recording was clean."
-      },
       "exFormat": "Format",
       "exWhere": "Where",
       "fmtDesc": {
@@ -411,7 +399,21 @@
       "destSame": "Same folder",
       "destReset": "Back to the same folder",
       "jingleRemove": "Remove",
-      "jingleMenuLabel": "More for the {which}"
+      "jingleMenuLabel": "More for the {which}",
+      "autoLevel": "Auto level",
+      "autoLevelDesc": "Raises the sound to the right volume automatically. Use the slider to make it a little louder or quieter.",
+      "autoLevelState": "{gain} → −16 LUFS",
+      "levelMeasuring": "Measuring level …",
+      "levelAdjust": "Adjust",
+      "levelManual": "Level",
+      "saidClean": "The recording was clean.",
+      "saidPrefix": "Removed:",
+      "saidWord": {
+        "hum": "hum",
+        "noise": "noise",
+        "reverb": "echo",
+        "clicks": "clicks"
+      }
     },
     "export": {
       "content": "Content",
@@ -796,7 +798,6 @@
     "analyzing": "Analyzing…",
     "analyzeShowOnTimeline": "Shown on the timeline:",
     "analyzeSilence": "Silence",
-    "tabsAria": "Recording tools",
     "tabAudio": "Audio",
     "tabContent": "Content",
     "tabClip": "Clip tools",

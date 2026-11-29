@@ -27,6 +27,7 @@
 
 import { E } from "./model";
 import { secToX } from "./geometry";
+import { scaledBar } from "./level-core";
 
 /** Høyden på linjalstripa øverst i lerretet. */
 const RULER = 22;
@@ -130,18 +131,27 @@ function drawWaveform(): void {
   }
   ctx.globalAlpha = 1;
 
-  // Stolpene.
+  // Stolpene, med gevinsten «Etter» har på: det man ser er nivået man hører. En stolpe som
+  // går over begrensertaket får en diskret advarselskant øverst og nederst.
   const gold = col("--gold");
   const dim = col("--ink-3");
+  const warn = col("--warn");
+  const gain = E.waveGainLin;
   for (let px = 0; px < Math.floor(W); px++) {
     const sec = E.vpStart + (px / W) * (E.vpEnd - E.vpStart);
     const index = Math.floor(sec * PEAKS_PER_SEC);
     if (index < 0 || index >= E.peaks.length) continue;
-    const barH = Math.min(maxBar, E.peaks[index] * maxBar);
+    const { height: barH, over } = scaledBar(E.peaks[index], gain, maxBar);
     const inCut = isInCut(sec);
     ctx.fillStyle = inCut ? dim : gold;
     ctx.globalAlpha = inCut ? 0.45 : sec < cur ? 0.34 : 0.85;
     ctx.fillRect(px, midY - barH, 1, barH * 2);
+    if (over && !inCut) {
+      const edge = Math.min(barH, 3);
+      ctx.fillStyle = warn;
+      ctx.fillRect(px, midY - barH, 1, edge);
+      ctx.fillRect(px, midY + barH - edge, 1, edge);
+    }
   }
   ctx.globalAlpha = 1;
 
@@ -300,7 +310,7 @@ function drawMinimap(): void {
     const sec = (px / W) * E.duration;
     const index = Math.floor(sec * PEAKS_PER_SEC);
     if (index < 0 || index >= E.peaks.length) continue;
-    const barH = Math.min(maxBar, E.peaks[index] * maxBar);
+    const barH = scaledBar(E.peaks[index], E.waveGainLin, maxBar).height;
     const inCut = isInCut(sec);
     ctx.fillStyle = inCut ? dim : gold;
     ctx.globalAlpha = 0.55;
