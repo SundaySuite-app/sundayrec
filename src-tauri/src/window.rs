@@ -57,13 +57,15 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use chrono::Local;
 use tauri::{Manager, Window, WindowEvent};
 
 use sundayrec_core::lang::Lang;
 use sundayrec_core::timeouts::RecorderTimeouts;
 use sundayrec_core::window::{
     CloseAction, HideReason, QUIT_REPEAT_FLOOR_MS, QuitAction, QuitNotice, QuitWait, TraySpot,
-    close_action, hidden_notice, quit_action, quit_notice, wait_outcome,
+    close_action, hidden_notice, plan_armed, plan_armed_notice, plan_quit_confirm_text,
+    quit_action, quit_needs_plan_confirm, quit_notice, wait_outcome,
 };
 
 /// The label of the one window `tauri.conf.json` defines. A close request on any
@@ -97,7 +99,11 @@ pub fn on_event(window: &Window, event: &WindowEvent) {
     let state = app
         .state::<crate::recorder::engine::RecorderEngine>()
         .current_state();
-    let reason = match close_action(state) {
+    // A1: with a scheduled start within 8 days, closing the window must NOT end
+    // the app — a quit app records nothing on Sunday morning, and nobody is told.
+    let next = scheduler_next(app);
+    let armed = plan_armed(next, Local::now().naive_local());
+    let reason = match close_action(state, armed) {
         // Nothing is running: close means quit, exactly as it always did.
         CloseAction::Exit => return,
         CloseAction::Hide(reason) => reason,
@@ -120,8 +126,66 @@ pub fn on_event(window: &Window, event: &WindowEvent) {
     );
 
     if !NOTICE_PENDING.swap(true, Ordering::SeqCst) {
-        notify_hidden(app.clone(), reason);
+        match (reason, next) {
+            (HideReason::PlanArmed, Some(at)) => notify_plan_armed(app.clone(), at),
+            _ => notify_hidden(app.clone(), reason),
+        }
     }
+}
+
+/// The scheduler's cached next start (`None` when no plan, or no scheduler yet).
+fn scheduler_next<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<chrono::NaiveDateTime> {
+    app.try_state::<crate::scheduler::SchedulerEngine>()
+        .and_then(|s| s.next_recording())
+}
+
+/// «SundayRec ligger i bakgrunnen for opptaket søndag kl. 11.00» — once per hide,
+/// never gated by the comfort toggles (see [`hidden_notice`]).
+fn notify_plan_armed(app: tauri::AppHandle, at: chrono::NaiveDateTime) {
+    tauri::async_runtime::spawn(async move {
+        let (title, body) = plan_armed_notice(at, ui_lang(&app).await, tray_spot());
+        crate::notify::native(&app, &title, &body);
+    });
+}
+
+/// The tray's «Avslutt» when `request_quit` has let it through: with a start
+/// within 24 h, ask first instead of quitting (A1). Returns `true` when the
+/// caller may exit right now, `false` when a confirmation dialog took over (it
+/// calls `app.exit(0)` itself on «Avslutt»).
+///
+/// The dialog is the NON-blocking `show` and this runs from the tray's menu
+/// handler, not from the run loop's `ExitRequested` — the case
+/// `docs/archive/APP-SHELL.md` rejected a dialog for. Only a recorder at rest
+/// asks: a quit that is waiting for a file (or insisting) must go straight
+/// through.
+pub fn confirm_quit_for_plan<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+    let state = app
+        .state::<crate::recorder::engine::RecorderEngine>()
+        .current_state();
+    if close_action(state, false) != CloseAction::Exit {
+        return true;
+    }
+    let now = Local::now().naive_local();
+    let Some(at) = scheduler_next(app).filter(|n| quit_needs_plan_confirm(Some(*n), now)) else {
+        return true;
+    };
+    let app2 = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let lang = ui_lang(&app2).await;
+        let (title, body, quit, stay) = plan_quit_confirm_text(at, lang);
+        let app3 = app2.clone();
+        app2.dialog()
+            .message(body)
+            .title(title)
+            .buttons(MessageDialogButtons::OkCancelCustom(quit, stay))
+            .show(move |quit_now| {
+                if quit_now {
+                    app3.exit(0);
+                }
+            });
+    });
+    false
 }
 
 /// Re-arm the hide notification. Called from every path that brings the window

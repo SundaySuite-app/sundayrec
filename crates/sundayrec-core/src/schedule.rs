@@ -174,13 +174,18 @@ pub fn planned_duration_minutes(start: &str, stop: &str, slot_max: u32) -> Optio
 //   Types — serde-compatible with the Electron `types/index.ts` interfaces
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// A weekly recurring recording window. Mirrors the Electron `ScheduleSlot`
-/// (`types/index.ts:18`): `{ days: number[]; start: string; stop: string; max?: number }`.
+/// A recording window: weekly (the default), one-off (`date`), with optional
+/// holidays to skip (`skip_dates`) and optional per-slot recording choices
+/// (`options`). Mirrors the Electron `ScheduleSlot` (`types/index.ts:18`):
+/// `{ days: number[]; start: string; stop: string; max?: number }` — every
+/// field after `max` is new and `#[serde(default)]`, so a profile written by an
+/// older build keeps loading as the weekly slot it always was.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "ScheduleSlot.ts")]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduleSlot {
-    /// Active weekdays, 0 = Monday … 6 = Sunday.
+    /// Active weekdays, 0 = Monday … 6 = Sunday. Ignored when [`Self::date`]
+    /// is set (the one date decides the weekday).
     #[serde(default)]
     pub days: Vec<u32>,
     /// Start time `HH:MM` (local wall clock).
@@ -192,6 +197,261 @@ pub struct ScheduleSlot {
     /// Optional hard cap in minutes for this slot's recording length.
     #[serde(default)]
     pub max: Option<i32>,
+    /// What this slot records differently from the settings. Every field
+    /// `None` = «som vanlig». An unreadable value loses only itself (a beta
+    /// that stored a quality this build does not know, then rolled back, must
+    /// not cost the Sunday slot).
+    #[serde(default, deserialize_with = "lenient_options")]
+    pub options: SlotOptions,
+    /// «Bare denne datoen» (`YYYY-MM-DD`): the slot runs once, on this local
+    /// date, and `days` is ignored. `None` = weekly.
+    #[serde(default)]
+    #[ts(type = "string | null")]
+    pub date: Option<NaiveDate>,
+    /// «Hopp over»: local START dates (`YYYY-MM-DD`) on which this slot does
+    /// not run — a holiday. Past entries are pruned on save.
+    #[serde(default, deserialize_with = "lenient_dates")]
+    #[ts(type = "Array<string>")]
+    pub skip_dates: Vec<NaiveDate>,
+}
+
+/// Which of the three audio-quality cards a slot picks (`SheetMore`'s
+/// `QUALITY`): each is a `format` + `bitrate` pair that the global settings
+/// write together, so the slot holds the pair as one id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "AudioQuality.ts")]
+#[serde(rename_all = "camelCase")]
+pub enum AudioQuality {
+    /// «God»: MP3 · 256 kbps.
+    Mp3,
+    /// «Best»: FLAC.
+    Flac,
+    /// «Arkiv»: WAV.
+    Wav,
+}
+
+impl AudioQuality {
+    /// The output format this card writes.
+    pub fn format(self) -> crate::settings::FileFormat {
+        use crate::settings::FileFormat;
+        match self {
+            AudioQuality::Mp3 => FileFormat::Mp3,
+            AudioQuality::Flac => FileFormat::Flac,
+            AudioQuality::Wav => FileFormat::Wav,
+        }
+    }
+
+    /// The bitrate the card writes with its format; `None` = lossless (the
+    /// stored bitrate is left alone, nothing reads it).
+    pub fn bitrate(self) -> Option<&'static str> {
+        match self {
+            AudioQuality::Mp3 => Some("256"),
+            AudioQuality::Flac | AudioQuality::Wav => None,
+        }
+    }
+}
+
+/// A camera chosen for one slot — the same pair the settings keep
+/// (`video_device_name` / `video_device_index`): the recorder opens by NAME,
+/// the index only tells «video is on» checks that a camera is configured.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "SlotCamera.ts")]
+#[serde(rename_all = "camelCase")]
+pub struct SlotCamera {
+    pub name: String,
+    #[serde(default)]
+    pub index: Option<i32>,
+}
+
+/// A microphone chosen for one slot — the pair the settings keep
+/// (`device_id` / `device_name`); the recorder matches by NAME.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "SlotAudioDevice.ts")]
+#[serde(rename_all = "camelCase")]
+pub struct SlotAudioDevice {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+}
+
+/// What one slot records differently from the global settings (C1). Every
+/// field is optional and `None` means «som vanlig» — the slot follows the
+/// settings, so a slot with `SlotOptions::default()` behaves byte-identically
+/// to a slot from before this existed. The overlay itself is
+/// [`crate::settings::Settings::with_slot_options`].
+///
+/// Stored with the settings and read only in Rust (security finding E1: the
+/// renderer never hands the engine a set of options, only saves settings).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "SlotOptions.ts")]
+#[serde(rename_all = "camelCase")]
+pub struct SlotOptions {
+    /// File/title name, e.g. «Gudstjeneste».
+    #[serde(default, deserialize_with = "lenient_opt")]
+    pub name: Option<String>,
+    /// Video on/off for this slot. `Some(true)` needs a camera: [`Self::camera`],
+    /// else the settings' camera.
+    #[serde(default, deserialize_with = "lenient_opt")]
+    pub video: Option<bool>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    pub camera: Option<SlotCamera>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    pub video_quality: Option<crate::capture::VideoQuality>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    pub audio_quality: Option<AudioQuality>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    pub audio_device: Option<SlotAudioDevice>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    pub stop_on_silence: Option<bool>,
+    /// Auto-split interval in minutes, 0 = off.
+    #[serde(default, deserialize_with = "lenient_opt")]
+    pub split_minutes: Option<u32>,
+    /// Pre-roll in seconds, 0 = off.
+    #[serde(default, deserialize_with = "lenient_opt")]
+    pub pre_roll_seconds: Option<u32>,
+}
+
+impl SlotOptions {
+    /// True when nothing is overridden (the slot follows the settings).
+    pub fn is_default(&self) -> bool {
+        *self == SlotOptions::default()
+    }
+}
+
+/// An optional field that reads or is `None`: a value this build cannot read
+/// costs that one field and nothing else.
+fn lenient_opt<'de, D, T>(de: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let raw = serde_json::Value::deserialize(de)?;
+    Ok(serde_json::from_value(raw).unwrap_or(None))
+}
+
+/// [`SlotOptions`] that is not an object (or whose object cannot be read at
+/// all) is «som vanlig», never a dropped slot.
+fn lenient_options<'de, D>(de: D) -> Result<SlotOptions, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = serde_json::Value::deserialize(de)?;
+    Ok(serde_json::from_value(raw).unwrap_or_default())
+}
+
+/// A list of dates where one unreadable entry is dropped, not the slot.
+fn lenient_dates<'de, D>(de: D) -> Result<Vec<NaiveDate>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = serde_json::Value::deserialize(de)?;
+    Ok(match raw {
+        serde_json::Value::Array(items) => items
+            .into_iter()
+            .filter_map(|v| serde_json::from_value::<NaiveDate>(v).ok())
+            .collect(),
+        _ => Vec::new(),
+    })
+}
+
+/// The longest slot name kept (a file name must stay short).
+pub const SLOT_NAME_MAX_CHARS: usize = 60;
+/// The most skipped dates one slot keeps.
+pub const SKIP_DATES_MAX: usize = 100;
+/// How long after its day a one-off slot or a skipped date is kept: the
+/// missed-check looks back a day, so two days of grace.
+pub const PAST_GRACE_DAYS: i64 = 2;
+
+impl Default for ScheduleSlot {
+    fn default() -> Self {
+        ScheduleSlot::weekly(Vec::new(), DEFAULT_START, DEFAULT_STOP)
+    }
+}
+
+impl ScheduleSlot {
+    /// The slot as the UI makes a new weekly one: no options, no date.
+    pub fn weekly(days: Vec<u32>, start: &str, stop: &str) -> Self {
+        ScheduleSlot {
+            days,
+            start: start.to_string(),
+            stop: stop.to_string(),
+            max: None,
+            options: SlotOptions::default(),
+            date: None,
+            skip_dates: Vec::new(),
+        }
+    }
+
+    /// The weekdays this slot starts on: its one date's weekday for a one-off,
+    /// else `days`.
+    pub fn effective_days(&self) -> Vec<u32> {
+        match self.date {
+            Some(d) => vec![d.weekday().num_days_from_monday()],
+            None => self.days.clone(),
+        }
+    }
+
+    /// Does this slot START on `date`? Weekly: the weekday is one of `days`.
+    /// One-off: it is the date. A skipped date never starts.
+    pub fn starts_on(&self, date: NaiveDate) -> bool {
+        if self.skip_dates.contains(&date) {
+            return false;
+        }
+        match self.date {
+            Some(d) => d == date,
+            None => self.days.contains(&date.weekday().num_days_from_monday()),
+        }
+    }
+
+    /// Tidy what the user typed: a trimmed, bounded name (an empty one is
+    /// «som vanlig»), bounded numbers, and sorted, de-duplicated, bounded
+    /// skipped dates. Pure; runs from `Settings::validate`.
+    pub fn normalize(&mut self) {
+        // A one-off is its date. Written with `days: []` it is NEVER a weekly
+        // slot to an older build (which reads `days` and knows no `date`);
+        // with a weekday in `days` it would repeat every week there.
+        if self.date.is_some() {
+            self.days.clear();
+        }
+        let o = &mut self.options;
+        o.name = o
+            .name
+            .take()
+            .map(|n| {
+                n.trim()
+                    .chars()
+                    .take(SLOT_NAME_MAX_CHARS)
+                    .collect::<String>()
+            })
+            .filter(|n| !n.is_empty());
+        o.split_minutes = o.split_minutes.map(|m| m.min(480));
+        o.pre_roll_seconds = o.pre_roll_seconds.map(|s| s.min(60));
+        o.camera = o.camera.take().filter(|c| !c.name.trim().is_empty());
+        o.audio_device = o.audio_device.take().filter(|d| !d.name.trim().is_empty());
+        self.skip_dates.sort();
+        self.skip_dates.dedup();
+        self.skip_dates.truncate(SKIP_DATES_MAX);
+    }
+
+    /// Drop what is long past: skipped dates before `today − grace`. A past
+    /// one-off slot is removed by [`prune_past_slots`].
+    fn prune_skip_dates(&mut self, today: NaiveDate) {
+        let cutoff = today - Duration::days(PAST_GRACE_DAYS);
+        self.skip_dates.retain(|d| *d >= cutoff);
+    }
+}
+
+/// Remove one-off slots whose day is long past and prune every slot's old
+/// skipped dates. Returns whether anything changed. The shell calls it on save
+/// with the local date (this module has no clock).
+pub fn prune_past_slots(slots: &mut Vec<ScheduleSlot>, today: NaiveDate) -> bool {
+    let before = slots.clone();
+    let cutoff = today - Duration::days(PAST_GRACE_DAYS);
+    slots.retain(|s| s.date.is_none_or(|d| d >= cutoff));
+    for s in slots.iter_mut() {
+        s.prune_skip_dates(today);
+    }
+    *slots != before
 }
 
 fn default_start() -> String {
@@ -250,7 +510,7 @@ fn at_time(dt: NaiveDateTime, h: u32, m: u32) -> Option<NaiveDateTime> {
 //   Active-now (late-start) detection
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// True if `now` falls within `[start, start + window]` on one of `days` and is
+/// True if `now` falls within `[start, start + window_ms]` on one of `days` and is
 /// still before `stop`. Direct port of `scheduler.ts` `slotActiveNow`.
 pub fn slot_active_now(
     start: &str,
@@ -259,34 +519,74 @@ pub fn slot_active_now(
     now: NaiveDateTime,
     window_ms: i64,
 ) -> bool {
+    active_start_on_dates(
+        start,
+        stop,
+        |d| days.contains(&d.weekday().num_days_from_monday()),
+        now,
+        window_ms,
+    )
+    .is_some()
+}
+
+/// [`slot_active_now`] for a whole slot: honours a one-off `date` and the
+/// `skip_dates` (a skipped holiday does not late-start).
+pub fn slot_is_active_now(slot: &ScheduleSlot, now: NaiveDateTime, window_ms: i64) -> bool {
+    slot_active_start(slot, now, window_ms).is_some()
+}
+
+/// The START of the occurrence [`slot_is_active_now`] found active — the
+/// instant the plan said the recording begins (not `now`). `None` = not active.
+pub fn slot_active_start(
+    slot: &ScheduleSlot,
+    now: NaiveDateTime,
+    window_ms: i64,
+) -> Option<NaiveDateTime> {
+    active_start_on_dates(
+        &slot.start,
+        &slot.stop,
+        |d| slot.starts_on(d),
+        now,
+        window_ms,
+    )
+}
+
+/// The late-start test, with «does the slot start on this DATE?» as a
+/// predicate: today, or — for a crossing slot where `now` is in the early hours
+/// — yesterday (the 23:00–01:00 slot is still active at 00:10). The Electron
+/// port checked only `today == d` with a same-day stop, so a crossing slot could
+/// never late-start: `now < stop_t` went false the instant `now >= start`.
+fn active_start_on_dates(
+    start: &str,
+    stop: &str,
+    starts_on: impl Fn(NaiveDate) -> bool,
+    now: NaiveDateTime,
+    window_ms: i64,
+) -> Option<NaiveDateTime> {
     let (sh, sm) = parse_hm(start, (11, 0));
     let (eh, em) = parse_hm(stop, (12, 0));
     let crosses = crosses_midnight(start, stop);
-    let today = weekday_mon0(now);
-    for &d in days {
-        // The slot's start day: either today, or — for a crossing slot where
-        // `now` is in the early hours — YESTERDAY (the 23:00–01:00 slot is
-        // still active at 00:10). The Electron port checked only `today == d`
-        // with a same-day stop, so a crossing slot could never late-start:
-        // `now < stop_t` went false the instant `now >= start`.
-        let start_t = if today == d {
-            at_time(now, sh, sm)
-        } else if crosses && weekday_mon0(now - Duration::days(1)) == d {
-            at_time(now - Duration::days(1), sh, sm)
-        } else {
+    let mut candidates = vec![now];
+    if crosses {
+        candidates.push(now - Duration::days(1));
+    }
+    for day in candidates {
+        if !starts_on(day.date()) {
+            continue;
+        }
+        let Some(start_t) = at_time(day, sh, sm) else {
             continue;
         };
-        let Some(start_t) = start_t else { continue };
         // The stop belongs to the day AFTER the start for a crossing slot.
         let stop_t =
             at_time(start_t, eh, em).map(|t| if crosses { t + Duration::days(1) } else { t });
         let Some(stop_t) = stop_t else { continue };
         let late = (now - start_t).num_milliseconds();
         if late >= 0 && late <= window_ms && now < stop_t {
-            return true;
+            return Some(start_t);
         }
     }
-    false
+    None
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -380,6 +680,63 @@ pub fn most_recent_occurrence(
     (now.date() - Duration::days(days_back)).and_hms_opt(h, m, 0)
 }
 
+/// −1 when a lead event landed on the day BEFORE its start day, else 0.
+fn lead_day_offset(start_weekday: u32, lead_weekday: u32) -> i64 {
+    if lead_weekday == start_weekday { 0 } else { -1 }
+}
+
+/// [`next_occurrence`] for one start weekday of `slot`, honouring a one-off
+/// `date` (the weekday is then ignored: the date IS the occurrence, once, and
+/// only while it is ahead) and the `skip_dates` (a skipped week rolls on to the
+/// next). `day_offset` is how many days the EVENT lies from the slot's START
+/// day — +1 for the stop of a slot that crosses midnight, −1 for a reminder or
+/// preflight whose lead crosses back over midnight — so a skipped START date
+/// takes its stop, reminder and preflight with it.
+pub fn next_slot_occurrence(
+    slot: &ScheduleSlot,
+    weekday: u32,
+    h: u32,
+    m: u32,
+    day_offset: i64,
+    now: NaiveDateTime,
+) -> Option<NaiveDateTime> {
+    if let Some(date) = slot.date {
+        if slot.skip_dates.contains(&date) {
+            return None;
+        }
+        let at = (date + Duration::days(day_offset)).and_hms_opt(h, m, 0)?;
+        return (at > now).then_some(at);
+    }
+    let mut from = now;
+    // A year of skipped weeks at most (SKIP_DATES_MAX is far fewer).
+    for _ in 0..60 {
+        let occ = next_occurrence(weekday, h, m, from)?;
+        let start_date = occ.date() - Duration::days(day_offset);
+        if !slot.skip_dates.contains(&start_date) {
+            return Some(occ);
+        }
+        from = occ;
+    }
+    None
+}
+
+/// [`most_recent_occurrence`] for one start weekday of `slot` (START only):
+/// a one-off yields its date while that is not ahead; a skipped date yields
+/// `None` — nothing was planned that day, so nothing can have been missed.
+pub fn most_recent_slot_occurrence(
+    slot: &ScheduleSlot,
+    weekday: u32,
+    h: u32,
+    m: u32,
+    now: NaiveDateTime,
+) -> Option<NaiveDateTime> {
+    let cand = match slot.date {
+        Some(date) => date.and_hms_opt(h, m, 0).filter(|c| *c <= now)?,
+        None => most_recent_occurrence(weekday, h, m, now)?,
+    };
+    (!slot.skip_dates.contains(&cand.date())).then_some(cand)
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 //   Upcoming / next selection
 // ─────────────────────────────────────────────────────────────────────────────
@@ -401,8 +758,8 @@ pub fn upcoming_dates(
             continue;
         }
         let (sh, sm) = parse_hm(&slot.start, (11, 0));
-        for &d in &slot.days {
-            if let Some(inv) = next_occurrence(d, sh, sm, now)
+        for d in slot.effective_days() {
+            if let Some(inv) = next_slot_occurrence(slot, d, sh, sm, 0, now)
                 && inv > now
                 && inv < cutoff
             {
@@ -428,8 +785,8 @@ pub fn next_recording(slots: &[ScheduleSlot], now: NaiveDateTime) -> Option<Naiv
             continue;
         }
         let (sh, sm) = parse_hm(&slot.start, (11, 0));
-        for &d in &slot.days {
-            if let Some(inv) = next_occurrence(d, sh, sm, now) {
+        for d in slot.effective_days() {
+            if let Some(inv) = next_slot_occurrence(slot, d, sh, sm, 0, now) {
                 consider(inv);
             }
         }
@@ -459,7 +816,7 @@ impl ScheduledEventKind {
     /// first so a recording that ends exactly when the next one begins (a
     /// 11:00–12:30 slot and a 12:30–13:30 special) is closed before the
     /// follow-up Start looks for a free recorder; the lead-in notices come last.
-    fn fire_rank(self) -> u8 {
+    pub fn fire_rank(self) -> u8 {
         match self {
             ScheduledEventKind::Stop => 0,
             ScheduledEventKind::Start => 1,
@@ -525,29 +882,43 @@ pub fn upcoming_events(
         let (eh, em) = parse_hm(&slot.stop, (12, 0));
         let crosses = crosses_midnight(&slot.start, &slot.stop);
         let src = TriggerKind::Slot(i);
-        for &d in &slot.days {
+        for d in slot.effective_days() {
             push(
-                next_occurrence(d, sh, sm, now),
+                next_slot_occurrence(slot, d, sh, sm, 0, now),
                 ScheduledEventKind::Start,
                 src,
             );
             let stop_wd = if crosses { (d + 1) % 7 } else { d };
             push(
-                next_occurrence(stop_wd, eh, em, now),
+                next_slot_occurrence(slot, stop_wd, eh, em, i64::from(crosses), now),
                 ScheduledEventKind::Stop,
                 src,
             );
             if reminder_min > 0 {
                 let le = lead_event(d, sh, sm, reminder_min);
                 push(
-                    next_occurrence(le.weekday, le.hour, le.minute, now),
+                    next_slot_occurrence(
+                        slot,
+                        le.weekday,
+                        le.hour,
+                        le.minute,
+                        lead_day_offset(d, le.weekday),
+                        now,
+                    ),
                     ScheduledEventKind::Reminder,
                     src,
                 );
             }
             let pf = lead_event(d, sh, sm, PREFLIGHT_LEAD_MIN);
             push(
-                next_occurrence(pf.weekday, pf.hour, pf.minute, now),
+                next_slot_occurrence(
+                    slot,
+                    pf.weekday,
+                    pf.hour,
+                    pf.minute,
+                    lead_day_offset(d, pf.weekday),
+                    now,
+                ),
                 ScheduledEventKind::Preflight,
                 src,
             );
@@ -631,23 +1002,33 @@ pub fn enumeration_base(now: NaiveDateTime, fired_through: Option<NaiveDateTime>
 /// key the [`missed_recordings`] pass uses to avoid double-counting it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActiveTrigger {
+    /// The occurrence's planned START (not `now`): what history, the take log
+    /// and a claimed session are held against to see whether it already ran.
+    pub when: NaiveDateTime,
     /// Index into the originating slots slice.
     pub kind: TriggerKind,
     /// Stable dedup key shared with [`missed_recordings`].
     pub key: String,
 }
 
-/// What an [`ActiveTrigger`] came from: a weekly slot.
+/// What an [`ActiveTrigger`] came from: a weekly slot, or the transient
+/// «Test planen» take (never produced by the enumeration — the shell injects it).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TriggerKind {
     Slot(usize),
+    Test,
 }
 
 /// Dedup key for a slot occurrence — `slot:<weekday>:<start>-<stop>`. Internal
 /// to this module (both [`active_within`] and [`missed_recordings`] use it), so
 /// the exact shape only has to be self-consistent.
 fn slot_key(slot: &ScheduleSlot, when: NaiveDateTime) -> String {
-    format!("slot:{}:{}-{}", weekday_mon0(when), slot.start, slot.stop)
+    match slot.date {
+        // A one-off is its DATE; the weekday key would also match the weekly
+        // slot of the same time.
+        Some(date) => format!("slot:{date}:{}-{}", slot.start, slot.stop),
+        None => format!("slot:{}:{}-{}", weekday_mon0(when), slot.start, slot.stop),
+    }
 }
 
 /// Slots whose start time is within the late-start `window_ms` of
@@ -665,8 +1046,9 @@ pub fn active_within(
 ) -> Vec<ActiveTrigger> {
     let mut out = Vec::new();
     for (i, slot) in slots.iter().enumerate() {
-        if slot_active_now(&slot.start, &slot.stop, &slot.days, now, window_ms) {
+        if let Some(when) = slot_active_start(slot, now, window_ms) {
             out.push(ActiveTrigger {
+                when,
                 kind: TriggerKind::Slot(i),
                 key: slot_key(slot, now),
             });
@@ -720,6 +1102,34 @@ pub fn late_start_choice(
         return None;
     }
     active.first()
+}
+
+/// Does something already account for the occurrence starting at `when`, so a
+/// late start would be a SECOND recording of the same service?
+///
+/// The operator who started the service by hand (or whose on-time take ran) and
+/// stopped it at 11:25 must not get a fresh recording at 11:26 because the
+/// late-start window (60 min) is still open. «Accounts for» is any of: a
+/// history row starting within [`HISTORY_COVER_MS`] of `when` (the take exists),
+/// a recording known to be running or crash-recovering ([`CoveredWindow`]), a
+/// take-log line of a take that RAN (`started_takes`: start times of lines whose
+/// outcome was a start — a failed attempt does NOT cover, a late start is
+/// exactly its remedy), or a session this slot already claimed
+/// (`claimed_at`: when it did, `None` = none).
+pub fn late_start_already_covered(
+    when: NaiveDateTime,
+    history: &[NaiveDateTime],
+    covered: &[CoveredWindow],
+    started_takes: &[NaiveDateTime],
+    claimed_at: Option<NaiveDateTime>,
+) -> bool {
+    history_covers(history, when)
+        || windows_cover(covered, when)
+        || history_covers(started_takes, when)
+        // A claim at or after the occurrence's start (a little before it for a
+        // clock that is a minute fast) is THIS occurrence's; last week's is
+        // days older.
+        || claimed_at.is_some_and(|c| (c - when).num_milliseconds() >= -HISTORY_COVER_MS)
 }
 
 /// A stretch of wall-clock time during which a recording is KNOWN to have been
@@ -828,8 +1238,8 @@ pub fn missed_recordings(
             continue;
         }
         let (sh, sm) = parse_hm(&slot.start, (11, 0));
-        for &d in &slot.days {
-            let Some(candidate) = most_recent_occurrence(d, sh, sm, now) else {
+        for d in slot.effective_days() {
+            let Some(candidate) = most_recent_slot_occurrence(slot, d, sh, sm, now) else {
                 continue;
             };
             let age = (now - candidate).num_milliseconds();
@@ -1123,6 +1533,7 @@ mod tests {
             start: "11:00".to_string(),
             stop: "12:00".to_string(),
             max: None,
+            ..Default::default()
         }
     }
 
@@ -1136,6 +1547,7 @@ mod tests {
             start: "11:00".to_string(),
             stop: "11:00".to_string(),
             max: None,
+            ..Default::default()
         }];
         assert!(next_recording(&deg, dt("2026-06-07 09:00")).is_none());
     }
@@ -1158,6 +1570,7 @@ mod tests {
             start: "11:00".to_string(),
             stop: "12:00".to_string(),
             max: None,
+            ..Default::default()
         }];
         // now = Sunday 2026-06-07 09:00, window 14 days.
         let up = upcoming_dates(&slots, dt("2026-06-07 09:00"), 14);
@@ -1169,6 +1582,7 @@ mod tests {
             start: "11:00".to_string(),
             stop: "11:00".to_string(),
             max: None,
+            ..Default::default()
         }];
         assert!(upcoming_dates(&deg, dt("2026-06-07 09:00"), 14).is_empty());
     }
@@ -1239,6 +1653,7 @@ mod tests {
             start: "11:00".to_string(),
             stop: "11:00".to_string(),
             max: None,
+            ..Default::default()
         }];
         // Two hours after the 11:00 start: well past the late-start window.
         let now = dt("2026-06-07 13:00");
@@ -1307,6 +1722,64 @@ mod tests {
             None,
             "a busy recorder starts nothing — `start()` stops what is running first"
         );
+    }
+
+    #[test]
+    fn a_late_start_is_skipped_when_the_occurrence_already_ran() {
+        let when = dt("2026-06-07 11:00");
+        let none: &[NaiveDateTime] = &[];
+        // Nothing accounts for it: late-start.
+        assert!(!late_start_already_covered(when, none, &[], none, None));
+        // The operator's own take (history row at 11:02), stopped early at 11:25.
+        assert!(late_start_already_covered(
+            when,
+            &[dt("2026-06-07 11:02")],
+            &[],
+            none,
+            None
+        ));
+        // A take-log line of a take that ran, history not written yet.
+        assert!(late_start_already_covered(
+            when,
+            none,
+            &[],
+            &[dt("2026-06-07 11:00")],
+            None
+        ));
+        // A session this slot claimed (adopted manual take) at/after the start.
+        assert!(late_start_already_covered(
+            when,
+            none,
+            &[],
+            none,
+            Some(dt("2026-06-07 11:00"))
+        ));
+        // …but not last Sunday's claim, nor last week's history.
+        assert!(!late_start_already_covered(
+            when,
+            &[dt("2026-05-31 11:00")],
+            &[],
+            &[dt("2026-05-31 11:00")],
+            Some(dt("2026-05-31 11:00"))
+        ));
+        // A recording being recovered covers it too.
+        assert!(late_start_already_covered(
+            when,
+            none,
+            &[CoveredWindow {
+                start: dt("2026-06-07 11:05"),
+                last_seen: dt("2026-06-07 11:40"),
+            }],
+            none,
+            None
+        ));
+    }
+
+    #[test]
+    fn the_active_trigger_carries_the_planned_start() {
+        let slots = vec![sunday_slot()];
+        let t = active_within(&slots, dt("2026-06-07 11:23"), MISSED_WINDOW_MS);
+        assert_eq!(t[0].when, dt("2026-06-07 11:00"));
     }
 
     #[test]
@@ -1394,6 +1867,7 @@ mod tests {
             start: "18:00".to_string(),
             stop: "19:00".to_string(),
             max: None,
+            ..Default::default()
         }];
         let missed = missed_recordings(
             &evening,
@@ -1456,12 +1930,14 @@ mod tests {
             start: "11:00".to_string(),
             stop: "12:30".to_string(),
             max: None,
+            ..Default::default()
         }];
         slots.push(ScheduleSlot {
             days: vec![6],
             start: "12:30".to_string(),
             stop: "13:30".to_string(),
             max: None,
+            ..Default::default()
         });
         let (fired, next) =
             fire_and_reenumerate(&slots, dt("2026-06-07 12:00"), dt("2026-06-07 12:30"));
@@ -1488,12 +1964,14 @@ mod tests {
             start: "09:00".to_string(),
             stop: "10:00".to_string(),
             max: None,
+            ..Default::default()
         };
         let b = ScheduleSlot {
             days: vec![6],
             start: "10:00".to_string(),
             stop: "11:00".to_string(),
             max: None,
+            ..Default::default()
         };
         for slots in [vec![a.clone(), b.clone()], vec![b.clone(), a.clone()]] {
             let (fired, _) =
@@ -1516,12 +1994,14 @@ mod tests {
                 start: "11:00".to_string(),
                 stop: "11:30".to_string(),
                 max: None,
+                ..Default::default()
             },
             ScheduleSlot {
                 days: vec![6],
                 start: "12:00".to_string(),
                 stop: "13:00".to_string(),
                 max: None,
+                ..Default::default()
             },
         ];
         let events = upcoming_events(&slots, dt("2026-06-07 11:10"), 30, 1);
@@ -1583,6 +2063,7 @@ mod tests {
             start: "02:30".to_string(),
             stop: "04:00".to_string(),
             max: None,
+            ..Default::default()
         }];
         let fired = dt("2026-10-25 02:30");
         // Clock stepped back: 02:00 again, 30 min before the recorded fire.
@@ -1611,6 +2092,7 @@ mod tests {
             start: "11:00".to_string(),
             stop: "11:00".to_string(),
             max: None,
+            ..Default::default()
         }];
         assert!(upcoming_events(&deg, now, 15, 7).is_empty());
     }
@@ -1638,6 +2120,7 @@ mod tests {
             start: "23:00".to_string(),
             stop: "01:00".to_string(),
             max: None,
+            ..Default::default()
         }];
         let now = dt("2026-06-06 22:00"); // Sat
         let ev = upcoming_events(&slots, now, 0, 2);
@@ -1661,5 +2144,332 @@ mod tests {
         assert_eq!(s.start, "11:00");
         assert_eq!(s.stop, "12:00");
         assert_eq!(s.max, None);
+    }
+
+    // ── C1/C2: per-slot options, one-off dates and skipped dates ────────────
+
+    fn sunday_1100() -> ScheduleSlot {
+        ScheduleSlot::weekly(vec![6], "11:00", "12:00")
+    }
+
+    fn day(s: &str) -> NaiveDate {
+        NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    }
+
+    /// The blob an older build stored: no `options`, `date` or `skipDates`.
+    #[test]
+    fn an_old_slot_blob_loads_as_the_weekly_slot_it_was() {
+        let s: ScheduleSlot = serde_json::from_str(
+            r#"{ "days": [6], "start": "11:00", "stop": "12:30", "max": 120 }"#,
+        )
+        .unwrap();
+        assert_eq!(s.days, vec![6]);
+        assert_eq!(s.max, Some(120));
+        assert!(s.options.is_default());
+        assert_eq!(s.date, None);
+        assert!(s.skip_dates.is_empty());
+    }
+
+    #[test]
+    fn a_slot_with_options_round_trips() {
+        let mut s = sunday_1100();
+        s.options = SlotOptions {
+            name: Some("Gudstjeneste".into()),
+            video: Some(true),
+            camera: Some(SlotCamera {
+                name: "Kor-kamera".into(),
+                index: Some(1),
+            }),
+            video_quality: Some(crate::capture::VideoQuality::P1080_60),
+            audio_quality: Some(AudioQuality::Flac),
+            audio_device: Some(SlotAudioDevice {
+                id: None,
+                name: "Behringer".into(),
+            }),
+            stop_on_silence: Some(true),
+            split_minutes: Some(60),
+            pre_roll_seconds: Some(30),
+        };
+        s.date = Some(day("2026-12-24"));
+        s.skip_dates = vec![day("2026-12-25")];
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains("\"videoQuality\":\"1080p60\""), "{json}");
+        assert!(json.contains("\"date\":\"2026-12-24\""), "{json}");
+        assert_eq!(serde_json::from_str::<ScheduleSlot>(&json).unwrap(), s);
+    }
+
+    /// A value a rolled-back build cannot read costs that field, not the slot.
+    #[test]
+    fn an_unreadable_option_costs_only_itself() {
+        let s: ScheduleSlot = serde_json::from_str(
+            r#"{ "days": [6], "options": { "name": "Kveld", "videoQuality": "8k120",
+                 "audioQuality": 7, "splitMinutes": 45 },
+                 "skipDates": ["2026-12-25", "not a date", 5] }"#,
+        )
+        .unwrap();
+        assert_eq!(s.options.name.as_deref(), Some("Kveld"));
+        assert_eq!(s.options.video_quality, None);
+        assert_eq!(s.options.audio_quality, None);
+        assert_eq!(s.options.split_minutes, Some(45));
+        assert_eq!(s.skip_dates, vec![day("2026-12-25")]);
+        // …and options that are not an object at all are «som vanlig».
+        let s: ScheduleSlot =
+            serde_json::from_str(r#"{ "days": [6], "options": "oops" }"#).unwrap();
+        assert!(s.options.is_default());
+    }
+
+    #[test]
+    fn a_weekly_slot_skips_its_skipped_dates_and_nothing_else() {
+        // 2026-06-07 is a Sunday.
+        let mut s = sunday_1100();
+        s.skip_dates = vec![day("2026-06-07")];
+        let now = dt("2026-06-06 09:00");
+        let ev = upcoming_events(std::slice::from_ref(&s), now, 15, 30);
+        let starts: Vec<_> = ev
+            .iter()
+            .filter(|e| e.kind == ScheduledEventKind::Start)
+            .map(|e| e.at)
+            .collect();
+        // The 7th is skipped; the 14th (inside 30 days) still runs, and so do
+        // its siblings — but nothing of the skipped day is left.
+        assert_eq!(starts, vec![dt("2026-06-14 11:00")]);
+        for e in &ev {
+            assert!(e.at.date() != day("2026-06-07"), "{e:?}");
+        }
+        assert_eq!(
+            next_recording(std::slice::from_ref(&s), now),
+            Some(dt("2026-06-14 11:00"))
+        );
+        assert_eq!(
+            upcoming_dates(std::slice::from_ref(&s), now, 30),
+            vec![dt("2026-06-14 11:00")]
+        );
+    }
+
+    #[test]
+    fn a_skipped_date_does_not_late_start_and_is_not_reported_missed() {
+        let mut s = sunday_1100();
+        s.skip_dates = vec![day("2026-06-07")];
+        assert!(!slot_is_active_now(
+            &s,
+            dt("2026-06-07 11:03"),
+            DEFAULT_WINDOW_MS
+        ));
+        assert!(slot_is_active_now(
+            &sunday_1100(),
+            dt("2026-06-07 11:03"),
+            DEFAULT_WINDOW_MS
+        ));
+        assert!(
+            active_within(
+                std::slice::from_ref(&s),
+                dt("2026-06-07 11:03"),
+                MISSED_WINDOW_MS
+            )
+            .is_empty()
+        );
+        let missed = missed_recordings(
+            std::slice::from_ref(&s),
+            dt("2026-06-07 15:00"),
+            &[],
+            &[],
+            &HashSet::new(),
+        );
+        assert!(missed.is_empty(), "{missed:?}");
+    }
+
+    #[test]
+    fn a_one_off_is_stored_without_weekdays_so_an_older_build_never_repeats_it() {
+        let mut s = sunday_1100();
+        s.days = vec![6];
+        s.date = Some(day("2026-06-10")); // a Wednesday
+        s.normalize();
+        assert!(s.days.is_empty(), "{:?}", s.days);
+        // …and nothing about the new reading changes.
+        assert_eq!(s.effective_days(), vec![2]);
+        assert!(s.starts_on(day("2026-06-10")));
+        assert!(!s.starts_on(day("2026-06-17")));
+        let now = dt("2026-06-01 09:00");
+        let ev = upcoming_events(std::slice::from_ref(&s), now, 15, 60);
+        assert!(ev.iter().all(|e| e.at.date() == day("2026-06-10")));
+        // A weekly slot keeps its days.
+        let mut w = sunday_1100();
+        w.normalize();
+        assert_eq!(w.days, vec![6]);
+    }
+
+    #[test]
+    fn a_one_off_runs_on_its_date_only_whatever_its_days_say() {
+        let mut s = sunday_1100();
+        s.days = vec![0, 1, 2]; // ignored
+        s.date = Some(day("2026-06-10")); // a Wednesday
+        let now = dt("2026-06-01 09:00");
+        let ev = upcoming_events(std::slice::from_ref(&s), now, 15, 60);
+        let starts: Vec<_> = ev
+            .iter()
+            .filter(|e| e.kind == ScheduledEventKind::Start)
+            .collect();
+        assert_eq!(starts.len(), 1);
+        assert_eq!(starts[0].at, dt("2026-06-10 11:00"));
+        // …stop, reminder and preflight belong to that date too.
+        assert_eq!(ev.len(), 4, "{ev:?}");
+        assert!(ev.iter().all(|e| e.at.date() == day("2026-06-10")));
+        // Once it has passed, it never comes back.
+        let later = dt("2026-06-10 12:30");
+        assert!(upcoming_events(std::slice::from_ref(&s), later, 15, 60).is_empty());
+        assert_eq!(next_recording(std::slice::from_ref(&s), later), None);
+        // It late-starts on its own date only.
+        assert!(slot_is_active_now(
+            &s,
+            dt("2026-06-10 11:02"),
+            DEFAULT_WINDOW_MS
+        ));
+        assert!(!slot_is_active_now(
+            &s,
+            dt("2026-06-17 11:02"),
+            DEFAULT_WINDOW_MS
+        ));
+        // A skipped one-off is simply gone.
+        s.skip_dates = vec![day("2026-06-10")];
+        assert!(upcoming_events(std::slice::from_ref(&s), now, 15, 60).is_empty());
+    }
+
+    #[test]
+    fn a_one_off_that_crosses_midnight_stops_the_next_day_and_late_starts_after_it() {
+        let mut s = ScheduleSlot::weekly(vec![], "23:00", "01:00");
+        s.date = Some(day("2026-06-06")); // Saturday
+        let now = dt("2026-06-06 08:00");
+        let ev = upcoming_events(std::slice::from_ref(&s), now, 0, 5);
+        let stop = ev
+            .iter()
+            .find(|e| e.kind == ScheduledEventKind::Stop)
+            .unwrap();
+        assert_eq!(stop.at, dt("2026-06-07 01:00"));
+        // 00:10 on the 7th: the one-off began on the 6th and is still running.
+        assert!(slot_is_active_now(
+            &s,
+            dt("2026-06-07 00:10"),
+            2 * 3_600_000
+        ));
+        // A skipped START date takes the next-day stop with it.
+        s.skip_dates = vec![day("2026-06-06")];
+        assert!(upcoming_events(std::slice::from_ref(&s), now, 0, 5).is_empty());
+    }
+
+    /// A weekly crossing slot whose lead (preflight, 30 min) crosses back over
+    /// midnight: skipping the START date must remove the preflight that lies on
+    /// the day BEFORE it.
+    #[test]
+    fn skipping_a_date_takes_the_lead_events_on_the_previous_day_with_it() {
+        let mut s = ScheduleSlot::weekly(vec![6], "00:10", "01:00"); // Sunday 00:10
+        s.skip_dates = vec![day("2026-06-07")];
+        let now = dt("2026-06-05 08:00");
+        let ev = upcoming_events(std::slice::from_ref(&s), now, 15, 5);
+        assert!(ev.is_empty(), "{ev:?}");
+        // Not skipped: the preflight is Saturday 23:40.
+        let s = ScheduleSlot::weekly(vec![6], "00:10", "01:00");
+        let ev = upcoming_events(std::slice::from_ref(&s), now, 0, 5);
+        let pf = ev
+            .iter()
+            .find(|e| e.kind == ScheduledEventKind::Preflight)
+            .unwrap();
+        assert_eq!(pf.at, dt("2026-06-06 23:40"));
+    }
+
+    /// DST: enumeration is wall-clock (local naive), so the Sunday after the
+    /// autumn change still starts at 11:00 local and a one-off on the change
+    /// day keeps its own wall time.
+    #[test]
+    fn dst_change_days_keep_their_wall_clock_times() {
+        // Europe: 2026-10-25 (Sunday) is the 25-hour day.
+        let weekly = sunday_1100();
+        let now = dt("2026-10-24 12:00");
+        assert_eq!(
+            next_recording(std::slice::from_ref(&weekly), now),
+            Some(dt("2026-10-25 11:00"))
+        );
+        let mut one = ScheduleSlot::weekly(vec![], "02:30", "03:30");
+        one.date = Some(day("2026-10-25"));
+        let ev = upcoming_events(std::slice::from_ref(&one), now, 0, 3);
+        let start = ev
+            .iter()
+            .find(|e| e.kind == ScheduledEventKind::Start)
+            .unwrap();
+        assert_eq!(start.at, dt("2026-10-25 02:30"));
+    }
+
+    #[test]
+    fn a_one_off_is_reported_missed_by_its_date_and_never_twice_as_weekly() {
+        let mut one = sunday_1100();
+        one.date = Some(day("2026-06-07"));
+        let now = dt("2026-06-07 15:00");
+        let missed = missed_recordings(std::slice::from_ref(&one), now, &[], &[], &HashSet::new());
+        assert_eq!(missed.len(), 1);
+        assert_eq!(missed[0].when, dt("2026-06-07 11:00"));
+        // A week later it is old news: neither missed again nor scheduled.
+        let next_week = dt("2026-06-14 15:00");
+        assert!(
+            missed_recordings(
+                std::slice::from_ref(&one),
+                next_week,
+                &[],
+                &[],
+                &HashSet::new()
+            )
+            .is_empty()
+        );
+        // Its dedup key differs from the weekly slot's.
+        assert_ne!(
+            slot_key(&one, dt("2026-06-07 11:00")),
+            slot_key(&sunday_1100(), dt("2026-06-07 11:00"))
+        );
+    }
+
+    #[test]
+    fn normalize_trims_the_name_bounds_the_numbers_and_tidies_the_skips() {
+        let mut s = sunday_1100();
+        s.options.name = Some("  ".into());
+        s.options.split_minutes = Some(9999);
+        s.options.pre_roll_seconds = Some(600);
+        s.options.camera = Some(SlotCamera {
+            name: " ".into(),
+            index: None,
+        });
+        s.skip_dates = vec![day("2026-12-25"), day("2026-12-24"), day("2026-12-25")];
+        s.normalize();
+        assert_eq!(s.options.name, None);
+        assert_eq!(s.options.split_minutes, Some(480));
+        assert_eq!(s.options.pre_roll_seconds, Some(60));
+        assert_eq!(s.options.camera, None);
+        assert_eq!(s.skip_dates, vec![day("2026-12-24"), day("2026-12-25")]);
+        s.options.name = Some(format!(" {} ", "å".repeat(200)));
+        s.normalize();
+        assert_eq!(
+            s.options.name.as_deref().map(|n| n.chars().count()),
+            Some(SLOT_NAME_MAX_CHARS)
+        );
+    }
+
+    #[test]
+    fn past_one_offs_and_skipped_dates_are_pruned_on_save() {
+        let today = day("2026-06-10");
+        let mut old_one = sunday_1100();
+        old_one.date = Some(day("2026-06-01"));
+        let mut recent_one = sunday_1100();
+        recent_one.date = Some(day("2026-06-09"));
+        let mut weekly = sunday_1100();
+        weekly.skip_dates = vec![day("2026-05-01"), day("2026-06-09"), day("2026-12-24")];
+        let mut slots = vec![old_one, recent_one.clone(), weekly];
+        assert!(prune_past_slots(&mut slots, today));
+        assert_eq!(slots.len(), 2);
+        assert_eq!(
+            slots[0], recent_one,
+            "yesterday's one-off is kept (missed-check)"
+        );
+        assert_eq!(
+            slots[1].skip_dates,
+            vec![day("2026-06-09"), day("2026-12-24")]
+        );
+        assert!(!prune_past_slots(&mut slots, today), "idempotent");
     }
 }

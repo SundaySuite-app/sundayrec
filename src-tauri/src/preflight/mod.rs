@@ -69,6 +69,10 @@ fn permission_blocked(kind: MediaKind) -> bool {
     status(kind).is_blocked()
 }
 
+/// How long the preflight waits for the audio device enumeration (A6) — the
+/// same bound the scheduler puts on a start.
+const ENUMERATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// Whether the audio device named in settings is among the enumerated inputs.
 ///
 /// Answers `true` for every case where we CANNOT establish absence — no device
@@ -92,12 +96,27 @@ async fn device_present(configured: Option<&str>) -> bool {
     // when cold), so it is asked only for a device that is an ASIO one — the
     // same economy the scheduler's own lookup keeps (rig item w14).
     let wanted = name.to_string();
-    let listed = tokio::task::spawn_blocking(move || {
-        let include_asio = crate::audio::asio::is_asio_device(&wanted);
-        crate::commands::audio::enumerate_tagged_inputs(include_asio)
-    })
+    // A6: bounded. A wedged audio driver (a stuck ASIO load, a CoreAudio call
+    // that never returns) used to hang this `.await` — and with it the
+    // scheduler's supervisor, which runs the preflight inline, so one hung
+    // driver at 10:30 silently cost every recording after it. The blocking
+    // thread itself cannot be killed; what is bounded is how long WE wait for it.
+    let listed = tokio::time::timeout(
+        ENUMERATION_TIMEOUT,
+        tokio::task::spawn_blocking(move || {
+            let include_asio = crate::audio::asio::is_asio_device(&wanted);
+            crate::commands::audio::enumerate_tagged_inputs(include_asio)
+        }),
+    )
     .await;
-    let Ok(Ok(inputs)) = listed else {
+    let Ok(Ok(Ok(inputs))) = listed else {
+        if listed.is_err() {
+            tracing::warn!(
+                "preflight: the audio device enumeration did not answer within {}s — \
+                 treating the device as unknown, not missing",
+                ENUMERATION_TIMEOUT.as_secs()
+            );
+        }
         return true; // could not enumerate — unknown, not absent
     };
     let candidates: Vec<FfmpegDevice> = inputs
@@ -144,7 +163,24 @@ pub async fn run_preflight_detailed(
     documents_dir: Option<&std::path::Path>,
     planned_minutes: Option<u32>,
 ) -> PreflightOutcome {
-    let settings = settings::load(pool).await.unwrap_or_default();
+    run_preflight_for(pool, documents_dir, planned_minutes, None).await
+}
+
+/// [`run_preflight_detailed`] for a scheduled slot with its own choices: the
+/// microphone and camera that are looked for, and whether video is on, are the
+/// slot's (`Settings::with_slot_options`), not the settings'. `None` = the
+/// settings, as for the manual preflight.
+pub async fn run_preflight_for(
+    pool: &SqlitePool,
+    documents_dir: Option<&std::path::Path>,
+    planned_minutes: Option<u32>,
+    slot: Option<&sundayrec_core::schedule::SlotOptions>,
+) -> PreflightOutcome {
+    let loaded = settings::load(pool).await.unwrap_or_default();
+    let settings = match slot {
+        Some(o) => loaded.with_slot_options(o),
+        None => loaded,
+    };
 
     let ffmpeg_missing = !ffmpeg_health().available;
 

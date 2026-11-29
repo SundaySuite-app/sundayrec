@@ -146,6 +146,12 @@ pub struct RecordingOpts {
     /// frontend and not part of the golden JSON.
     #[serde(skip)]
     pub video_flip: bool,
+    /// Resolution and frame rate of the video track (`Settings::video_quality`,
+    /// overlaid by the slot's choice for a scheduled take). Like `video_flip`
+    /// it is composed in Rust only, never sent by the frontend and not part of
+    /// the golden JSON.
+    #[serde(skip)]
+    pub video_quality: sundayrec_core::capture::VideoQuality,
 }
 
 // `RecordingOpts` must NOT be `Deserialize` (see its doc comment): this does
@@ -378,6 +384,7 @@ mod tests {
             keep_separate_audio: true,
             separate_audio_format: "wav".into(),
             video_flip: false,
+            video_quality: Default::default(),
         };
         let json = serde_json::to_string(&o).unwrap();
         // The wire shape is the struct's default snake_case keys (no rename_all).

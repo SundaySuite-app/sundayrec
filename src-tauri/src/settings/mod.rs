@@ -59,6 +59,11 @@ pub async fn load(pool: &SqlitePool) -> AppResult<Settings> {
 /// Validate then persist the settings, returning the stored (validated) value.
 pub async fn save(pool: &SqlitePool, mut settings: Settings) -> AppResult<Settings> {
     settings.validate();
+    // C1: one-off slots and skipped dates that are long past leave the plan.
+    sundayrec_core::schedule::prune_past_slots(
+        &mut settings.slots,
+        chrono::Local::now().date_naive(),
+    );
     let json = serde_json::to_string(&settings)?;
     store::set_setting(pool, SETTINGS_KEY, &json).await?;
     Ok(settings)
@@ -694,6 +699,7 @@ mod tests {
                 start: "11:00".into(),
                 stop: "12:30".into(),
                 max: None,
+                ..Default::default()
             }],
             ..Default::default()
         }

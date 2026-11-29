@@ -31,7 +31,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::schedule::ScheduleSlot;
+use crate::schedule::{ScheduleSlot, SlotOptions};
 
 /// Input channel layout. Serialised to the EXACT Electron string union
 /// (`'stereo' | 'monoL' | 'monoR' | 'monoMix'`, see `types/index.ts:1`), so the
@@ -240,6 +240,11 @@ pub struct Settings {
     /// and go).
     #[serde(default)]
     pub video_device_index: Option<i32>,
+    /// Resolution and frame rate of a video recording — the global default a
+    /// slot's «Videokvalitet» may override. Default 1080p30 (what every video
+    /// recording was before it became a choice).
+    #[serde(default, deserialize_with = "lenient")]
+    pub video_quality: crate::capture::VideoQuality,
     // (v0.15 — «lyd + video, ett valg»: `videoResolution`, `videoFramerate`,
     // `videoContainer`, `videoCodec` and `videoEncoder` left the settings. They
     // are the constants in `crate::capture` now — 1080p / 30 fps / mp4 / H.264 /
@@ -536,6 +541,7 @@ impl Default for Settings {
             video_enabled: false,
             video_device_name: None,
             video_device_index: None,
+            video_quality: crate::capture::VideoQuality::default(),
             video_flip: false,
             keep_separate_audio: true,
 
@@ -607,6 +613,11 @@ impl Settings {
         self.pre_roll_seconds = clamp_i32(self.pre_roll_seconds, 0, 60);
         self.reminder_minutes = clamp_i32(self.reminder_minutes, 0, 60);
 
+        // The plan: tidy each slot's name, numbers and skipped dates.
+        for slot in &mut self.slots {
+            slot.normalize();
+        }
+
         // Per-device channel map (R4): clamp every stored pair to real channel
         // indices, then DERIVE the flat recorder fields from the map. The map is
         // the source of truth whenever it exists at all: the selected device's
@@ -655,6 +666,53 @@ impl Settings {
         } else {
             &[]
         }
+    }
+
+    /// The settings a recording started from `options` runs with: `self` with
+    /// every field the slot overrides replaced («som vanlig» fields untouched).
+    /// The ONE place a slot's choices meet the global settings — the recording
+    /// options ([`Settings`] → `build_opts_in`), the preflight and the plan
+    /// health all read the result, so a slot's own microphone or camera is the
+    /// one that is checked, warned about and recorded.
+    ///
+    /// - `video: Some(true)` needs a camera: the slot's, else the settings'.
+    ///   Without either, video stays off (the recorder would have nothing to
+    ///   open). `Some(false)` turns video off whatever the settings say.
+    /// - A slot camera alone (`video: None`) changes WHICH camera the settings'
+    ///   video uses; it does not switch video on.
+    /// - The audio-quality card writes format and (for MP3) bitrate together.
+    pub fn with_slot_options(&self, o: &SlotOptions) -> Settings {
+        let mut s = self.clone();
+        if let Some(cam) = &o.camera {
+            s.video_device_name = Some(cam.name.clone());
+            s.video_device_index = cam.index.or(s.video_device_index);
+        }
+        if let Some(v) = o.video {
+            s.video_enabled = v;
+        }
+        if let Some(q) = o.video_quality {
+            s.video_quality = q;
+        }
+        if let Some(q) = o.audio_quality {
+            s.format = q.format();
+            if let Some(b) = q.bitrate() {
+                s.bitrate = b.to_string();
+            }
+        }
+        if let Some(d) = &o.audio_device {
+            s.device_id = d.id.clone();
+            s.device_name = Some(d.name.clone());
+        }
+        if let Some(b) = o.stop_on_silence {
+            s.stop_on_silence = b;
+        }
+        if let Some(m) = o.split_minutes {
+            s.split_minutes = m.min(480) as i32;
+        }
+        if let Some(sec) = o.pre_roll_seconds {
+            s.pre_roll_seconds = sec.min(60) as i32;
+        }
+        s
     }
 
     /// The lossy-codec bitrate in kbps, parsed from the Electron-heritage
@@ -1126,6 +1184,7 @@ mod tests {
                 start: "11:00".into(),
                 stop: "12:30".into(),
                 max: None,
+                ..Default::default()
             }],
             ..Settings::default()
         };
@@ -1148,6 +1207,7 @@ mod tests {
                 start: "11:00".to_string(),
                 stop: "12:30".to_string(),
                 max: Some(120),
+                ..Default::default()
             }],
             ..Default::default()
         };
@@ -1864,5 +1924,170 @@ mod tests {
             resolve_save_folder(Some("/Volumes/Rig/Opptak"), None).unwrap(),
             std::path::PathBuf::from("/Volumes/Rig/Opptak")
         );
+    }
+
+    // ── C1/C2: the slot overlay and the old-blob loads ──────────────────────
+
+    fn with_cameras() -> Settings {
+        Settings {
+            device_name: Some("Behringer UMC204HD".into()),
+            device_id: Some("dev-1".into()),
+            video_enabled: false,
+            video_device_name: Some("Hovedkamera".into()),
+            video_device_index: Some(0),
+            format: FileFormat::Mp3,
+            bitrate: "192".into(),
+            stop_on_silence: false,
+            split_minutes: 0,
+            pre_roll_seconds: 15,
+            ..Settings::default()
+        }
+    }
+
+    #[test]
+    fn a_default_slot_overlay_changes_nothing() {
+        let s = with_cameras();
+        assert_eq!(s.with_slot_options(&SlotOptions::default()), s);
+    }
+
+    #[test]
+    fn the_slot_overrides_what_it_names_and_only_that() {
+        use crate::capture::VideoQuality;
+        use crate::schedule::{AudioQuality, SlotAudioDevice, SlotCamera};
+        let s = with_cameras();
+        let o = SlotOptions {
+            name: Some("Kveld".into()),
+            video: Some(true),
+            camera: Some(SlotCamera {
+                name: "Kor-kamera".into(),
+                index: Some(2),
+            }),
+            video_quality: Some(VideoQuality::P720_30),
+            audio_quality: Some(AudioQuality::Flac),
+            audio_device: Some(SlotAudioDevice {
+                id: None,
+                name: "Allen & Heath".into(),
+            }),
+            stop_on_silence: Some(true),
+            split_minutes: Some(45),
+            pre_roll_seconds: Some(0),
+        };
+        let t = s.with_slot_options(&o);
+        assert!(t.video_enabled);
+        assert_eq!(t.video_device_name.as_deref(), Some("Kor-kamera"));
+        assert_eq!(t.video_device_index, Some(2));
+        assert_eq!(t.video_quality, VideoQuality::P720_30);
+        assert_eq!(t.format, FileFormat::Flac);
+        assert_eq!(t.bitrate, "192", "lossless leaves the bitrate alone");
+        assert_eq!(t.device_name.as_deref(), Some("Allen & Heath"));
+        assert_eq!(t.device_id, None, "the slot's device replaces the pair");
+        assert!(t.stop_on_silence);
+        assert_eq!(t.split_minutes, 45);
+        assert_eq!(t.pre_roll_seconds, 0);
+        // Everything it did not name is the settings'.
+        assert_eq!(t.channels, s.channels);
+        assert_eq!(t.save_folder, s.save_folder);
+        assert_eq!(t.filename_pattern, s.filename_pattern);
+        // The MP3 card writes its own bitrate with the format.
+        let mp3 = SlotOptions {
+            audio_quality: Some(AudioQuality::Mp3),
+            ..SlotOptions::default()
+        };
+        let u = Settings {
+            format: FileFormat::Wav,
+            bitrate: "128".into(),
+            ..Settings::default()
+        }
+        .with_slot_options(&mp3);
+        assert_eq!((u.format, u.bitrate.as_str()), (FileFormat::Mp3, "256"));
+    }
+
+    #[test]
+    fn video_off_in_the_slot_wins_over_video_on_in_the_settings() {
+        let s = Settings {
+            video_enabled: true,
+            ..with_cameras()
+        };
+        let o = SlotOptions {
+            video: Some(false),
+            ..SlotOptions::default()
+        };
+        assert!(!s.with_slot_options(&o).video_enabled);
+        // A camera alone picks WHICH camera; it does not switch video on.
+        let cam = SlotOptions {
+            camera: Some(crate::schedule::SlotCamera {
+                name: "Scene".into(),
+                index: None,
+            }),
+            ..SlotOptions::default()
+        };
+        let t = with_cameras().with_slot_options(&cam);
+        assert!(!t.video_enabled);
+        assert_eq!(t.video_device_name.as_deref(), Some("Scene"));
+        assert_eq!(
+            t.video_device_index,
+            Some(0),
+            "no index given keeps the old"
+        );
+    }
+
+    /// Settings blobs from before the options existed.
+    #[test]
+    fn an_old_settings_blob_with_old_slots_loads_whole() {
+        let blob = r#"{
+            "autoRecordEnabled": true,
+            "slots": [
+              { "days": [6], "start": "11:00", "stop": "12:30", "max": 120 },
+              { "days": [2], "start": "19:00", "stop": "20:00" }
+            ],
+            "format": "mp3"
+        }"#;
+        let (s, dropped) = Settings::from_json_merged_reporting(blob);
+        assert!(dropped.is_empty(), "{dropped:?}");
+        assert_eq!(s.slots.len(), 2);
+        assert!(s.slots.iter().all(|x| x.options.is_default()));
+        assert!(
+            s.slots
+                .iter()
+                .all(|x| x.date.is_none() && x.skip_dates.is_empty())
+        );
+        assert_eq!(s.slots[0].max, Some(120));
+        assert_eq!(s.video_quality, crate::capture::VideoQuality::P1080_30);
+    }
+
+    #[test]
+    fn a_future_slot_value_loses_only_itself_and_the_global_quality_is_lenient() {
+        let blob = r#"{
+            "videoQuality": "8k240",
+            "slots": [
+              { "days": [6], "start": "11:00", "stop": "12:00",
+                "options": { "videoQuality": "8k240", "name": "Gudstjeneste" },
+                "date": "2099-01-03" }
+            ]
+        }"#;
+        let (s, dropped) = Settings::from_json_merged_reporting(blob);
+        assert_eq!(s.video_quality, crate::capture::VideoQuality::P1080_30);
+        assert_eq!(s.slots.len(), 1, "the slot survived: {dropped:?}");
+        assert_eq!(s.slots[0].options.name.as_deref(), Some("Gudstjeneste"));
+        assert_eq!(s.slots[0].options.video_quality, None);
+        assert!(s.slots[0].date.is_some());
+    }
+
+    #[test]
+    fn validate_normalises_every_slot() {
+        let mut s = Settings {
+            slots: vec![ScheduleSlot {
+                options: SlotOptions {
+                    name: Some("  Kveld  ".into()),
+                    split_minutes: Some(10_000),
+                    ..SlotOptions::default()
+                },
+                ..ScheduleSlot::default()
+            }],
+            ..Settings::default()
+        };
+        s.validate();
+        assert_eq!(s.slots[0].options.name.as_deref(), Some("Kveld"));
+        assert_eq!(s.slots[0].options.split_minutes, Some(480));
     }
 }

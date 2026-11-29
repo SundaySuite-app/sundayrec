@@ -85,6 +85,11 @@ pub enum HideReason {
     Recording,
     /// The capture has stopped and the file is being finalised/written.
     Finishing,
+    /// Nothing is recording, but a scheduled start is armed within
+    /// [`PLAN_ARMED_HORIZON_DAYS`]. Closing the window used to quit the app, and
+    /// a quit app records nothing on Sunday morning — with no notice that it
+    /// would not (planlegger-tillit A1).
+    PlanArmed,
 }
 
 /// Where the app's background icon lives, so the notification can tell the
@@ -99,14 +104,120 @@ pub enum TraySpot {
 /// THE decision. One caller (the `CloseRequested` handler in
 /// `src-tauri/src/window.rs`), so this function is the only place the rule
 /// exists.
-pub fn close_action(state: RecorderState) -> CloseAction {
+///
+/// `plan_armed` is [`plan_armed`]'s answer: a scheduled start is coming within
+/// [`PLAN_ARMED_HORIZON_DAYS`]. It only matters when nothing is recording — a
+/// live session hides for its own reason whatever the plan says.
+pub fn close_action(state: RecorderState, plan_armed: bool) -> CloseAction {
     match state {
         RecorderState::Preparing | RecorderState::Recording | RecorderState::Reconnecting => {
             CloseAction::Hide(HideReason::Recording)
         }
         RecorderState::Stopping => CloseAction::Hide(HideReason::Finishing),
-        RecorderState::Idle | RecorderState::Stopped | RecorderState::Failed => CloseAction::Exit,
+        RecorderState::Idle | RecorderState::Stopped | RecorderState::Failed => {
+            if plan_armed {
+                CloseAction::Hide(HideReason::PlanArmed)
+            } else {
+                CloseAction::Exit
+            }
+        }
     }
+}
+
+/// How far ahead a scheduled start still counts as «the plan is armed» for the
+/// close button. 8 days = one weekly slot's whole period plus a day of slack, so
+/// a Saturday-night close always sees Sunday's start.
+pub const PLAN_ARMED_HORIZON_DAYS: i64 = 8;
+
+/// How close a scheduled start must be for the tray's «Avslutt» to ask first.
+pub const QUIT_CONFIRM_HORIZON_HOURS: i64 = 24;
+
+/// Whether the next scheduled start (`next`, local wall time — the scheduler's
+/// cached `next_recording`) is near enough that the app must stay alive for it.
+/// `None` (no plan) and a start already in the past are both «not armed».
+pub fn plan_armed(next: Option<chrono::NaiveDateTime>, now: chrono::NaiveDateTime) -> bool {
+    next.is_some_and(|n| n >= now && n - now <= chrono::Duration::days(PLAN_ARMED_HORIZON_DAYS))
+}
+
+/// Whether the tray's «Avslutt» should ask «are you sure?» first: a scheduled
+/// start within [`QUIT_CONFIRM_HORIZON_HOURS`].
+pub fn quit_needs_plan_confirm(
+    next: Option<chrono::NaiveDateTime>,
+    now: chrono::NaiveDateTime,
+) -> bool {
+    next.is_some_and(|n| n >= now && n - now <= chrono::Duration::hours(QUIT_CONFIRM_HORIZON_HOURS))
+}
+
+/// «søndag kl. 11.00» / «Sunday at 11:00» — the day and clock of a start, for the
+/// plan-armed notice. Norwegian writes the clock with a dot.
+pub fn plan_when_label(at: chrono::NaiveDateTime, lang: Lang) -> String {
+    use chrono::{Datelike, Timelike};
+    const NO: [&str; 7] = [
+        "mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag", "søndag",
+    ];
+    const EN: [&str; 7] = [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+    ];
+    let i = at.weekday().num_days_from_monday() as usize;
+    match lang {
+        Lang::No => format!("{} kl. {:02}.{:02}", NO[i], at.hour(), at.minute()),
+        Lang::En => format!("{} at {:02}:{:02}", EN[i], at.hour(), at.minute()),
+    }
+}
+
+/// The localised texts of the tray's «Avslutt» confirmation when a start is
+/// within [`QUIT_CONFIRM_HORIZON_HOURS`]: `(title, body, quit_label, stay_label)`.
+pub fn plan_quit_confirm_text(
+    at: chrono::NaiveDateTime,
+    lang: Lang,
+) -> (String, String, String, String) {
+    let when = plan_when_label(at, lang);
+    match lang {
+        Lang::No => (
+            "Avslutte SundayRec?".into(),
+            format!(
+                "Opptaket {when} starter ikke hvis SundayRec er avsluttet. \
+                 Lukk vinduet i stedet, så blir SundayRec liggende i bakgrunnen."
+            ),
+            "Avslutt".into(),
+            "Behold i bakgrunnen".into(),
+        ),
+        Lang::En => (
+            "Quit SundayRec?".into(),
+            format!(
+                "The recording {when} will not start if SundayRec is quit. \
+                 Close the window instead to keep the app in the background."
+            ),
+            "Quit".into(),
+            "Keep in background".into(),
+        ),
+    }
+}
+
+/// The `(title, body)` of the one-time «the app is still here for the recording»
+/// notice. Not gated by the comfort toggles, for the same reason as
+/// [`hidden_notice`].
+pub fn plan_armed_notice(
+    at: chrono::NaiveDateTime,
+    lang: Lang,
+    spot: TraySpot,
+) -> (String, String) {
+    let when = plan_when_label(at, lang);
+    let title = match lang {
+        Lang::No => format!("SundayRec ligger i bakgrunnen for opptaket {when}"),
+        Lang::En => format!("SundayRec stays in the background for the recording {when}"),
+    };
+    let body = match lang {
+        Lang::No => "Vinduet er skjult, ikke lukket. Hent det tilbake fra {spot}.",
+        Lang::En => "The window is hidden, not closed. Bring it back from the {spot}.",
+    };
+    (title, body.replace("{spot}", spot_noun(spot, lang)))
 }
 
 /// The localised `(title, body)` of the OS notification fired when the window
@@ -124,6 +235,12 @@ pub fn hidden_notice(reason: HideReason, lang: Lang, spot: TraySpot) -> (String,
         (HideReason::Recording, Lang::En) => "SundayRec is still recording",
         (HideReason::Finishing, Lang::No) => "SundayRec lagrer opptaket",
         (HideReason::Finishing, Lang::En) => "SundayRec is saving the recording",
+        // Without the time (the caller has it and uses `plan_armed_notice`); kept
+        // total so a future caller cannot hit a missing arm.
+        (HideReason::PlanArmed, Lang::No) => "SundayRec ligger i bakgrunnen for neste opptak",
+        (HideReason::PlanArmed, Lang::En) => {
+            "SundayRec stays in the background for the next recording"
+        }
     };
     let body = match lang {
         Lang::No => "Vinduet er skjult, ikke lukket. Hent det tilbake fra {spot}.",
@@ -139,7 +256,7 @@ pub fn hidden_notice(reason: HideReason, lang: Lang, spot: TraySpot) -> (String,
 /// the `{spot}` slot above needs ("from the …").
 fn spot_noun(spot: TraySpot, lang: Lang) -> &'static str {
     match (spot, lang) {
-        (TraySpot::Menubar, Lang::No) => "menylinja",
+        (TraySpot::Menubar, Lang::No) => "menylinjen",
         (TraySpot::Menubar, Lang::En) => "menu bar",
         (TraySpot::SystemTray, Lang::No) => "systemstatusfeltet",
         (TraySpot::SystemTray, Lang::En) => "system tray",
@@ -420,7 +537,7 @@ mod tests {
             RecorderState::Reconnecting,
         ] {
             assert_eq!(
-                close_action(state),
+                close_action(state, false),
                 CloseAction::Hide(HideReason::Recording),
                 "{state:?} must hide, never exit"
             );
@@ -434,7 +551,7 @@ mod tests {
         // service's transcode runs minutes. Exiting here loses a recording that
         // was otherwise complete.
         assert_eq!(
-            close_action(RecorderState::Stopping),
+            close_action(RecorderState::Stopping, false),
             CloseAction::Hide(HideReason::Finishing)
         );
     }
@@ -449,7 +566,7 @@ mod tests {
             RecorderState::Failed,
         ] {
             assert_eq!(
-                close_action(state),
+                close_action(state, false),
                 CloseAction::Exit,
                 "{state:?} must close as it always did"
             );
@@ -473,12 +590,101 @@ mod tests {
         ];
         let hides = all
             .iter()
-            .filter(|s| close_action(**s) != CloseAction::Exit);
+            .filter(|s| close_action(**s, false) != CloseAction::Exit);
         assert_eq!(
             hides.count(),
             4,
             "live + finalising states hide, the rest exit"
         );
+    }
+
+    // ── planlegger-tillit A1: a plan keeps the app alive ──────────────────────
+
+    fn ndt(s: &str) -> chrono::NaiveDateTime {
+        chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap()
+    }
+
+    #[test]
+    fn an_armed_plan_hides_an_idle_window_instead_of_quitting() {
+        for state in [
+            RecorderState::Idle,
+            RecorderState::Stopped,
+            RecorderState::Failed,
+        ] {
+            assert_eq!(
+                close_action(state, true),
+                CloseAction::Hide(HideReason::PlanArmed),
+                "{state:?} with a plan armed must hide"
+            );
+        }
+    }
+
+    #[test]
+    fn a_live_session_keeps_its_own_reason_whatever_the_plan_says() {
+        assert_eq!(
+            close_action(RecorderState::Recording, true),
+            CloseAction::Hide(HideReason::Recording)
+        );
+        assert_eq!(
+            close_action(RecorderState::Stopping, true),
+            CloseAction::Hide(HideReason::Finishing)
+        );
+    }
+
+    #[test]
+    fn plan_armed_means_a_start_within_eight_days() {
+        let now = ndt("2026-11-28 20:00");
+        assert!(!plan_armed(None, now));
+        assert!(plan_armed(Some(ndt("2026-11-29 11:00")), now));
+        assert!(
+            plan_armed(Some(ndt("2026-12-06 20:00")), now),
+            "exactly 8 days"
+        );
+        assert!(!plan_armed(Some(ndt("2026-12-06 20:01")), now));
+        assert!(
+            !plan_armed(Some(ndt("2026-11-28 19:00")), now),
+            "a past start is not armed"
+        );
+    }
+
+    #[test]
+    fn quit_asks_only_when_a_start_is_within_a_day() {
+        let now = ndt("2026-11-28 20:00");
+        assert!(!quit_needs_plan_confirm(None, now));
+        assert!(quit_needs_plan_confirm(Some(ndt("2026-11-29 11:00")), now));
+        assert!(quit_needs_plan_confirm(Some(ndt("2026-11-29 20:00")), now));
+        assert!(!quit_needs_plan_confirm(Some(ndt("2026-11-29 20:01")), now));
+    }
+
+    #[test]
+    fn the_quit_confirmation_says_closing_the_window_keeps_the_app_running() {
+        let (_, no, _, _) = plan_quit_confirm_text(ndt("2026-11-29 11:00"), Lang::No);
+        assert!(
+            no.contains("Lukk vinduet i stedet, så blir SundayRec liggende i bakgrunnen."),
+            "{no}"
+        );
+        assert!(
+            !no.contains("for å la appen ligge"),
+            "the old sentence said the opposite"
+        );
+        let (_, en, _, _) = plan_quit_confirm_text(ndt("2026-11-29 11:00"), Lang::En);
+        assert!(en.contains("Close the window instead to keep the app in the background."));
+    }
+
+    #[test]
+    fn the_plan_armed_notice_names_day_and_time_in_both_languages() {
+        let at = ndt("2026-11-29 11:00"); // a Sunday
+        let (no, no_body) = plan_armed_notice(at, Lang::No, TraySpot::Menubar);
+        assert_eq!(
+            no,
+            "SundayRec ligger i bakgrunnen for opptaket søndag kl. 11.00"
+        );
+        assert!(no_body.contains("menylinjen") && !no_body.contains("{spot}"));
+        let (en, _) = plan_armed_notice(at, Lang::En, TraySpot::SystemTray);
+        assert!(en.contains("Sunday at 11:00"), "{en}");
+        // The reason-only wording is total and distinct.
+        let (t, _) = hidden_notice(HideReason::PlanArmed, Lang::No, TraySpot::Menubar);
+        assert_ne!(t, "SundayRec tar fortsatt opp");
     }
 
     #[test]
@@ -519,7 +725,7 @@ mod tests {
     fn the_notice_names_the_right_place_per_platform() {
         let (_, mac) = hidden_notice(HideReason::Recording, Lang::No, TraySpot::Menubar);
         let (_, win) = hidden_notice(HideReason::Recording, Lang::No, TraySpot::SystemTray);
-        assert!(mac.contains("menylinja"), "{mac}");
+        assert!(mac.contains("menylinjen"), "{mac}");
         assert!(win.contains("systemstatusfeltet"), "{win}");
         let (_, mac_en) = hidden_notice(HideReason::Recording, Lang::En, TraySpot::Menubar);
         assert!(mac_en.contains("menu bar"), "{mac_en}");
@@ -704,7 +910,7 @@ mod tests {
             RecorderState::Stopped,
             RecorderState::Failed,
         ] {
-            let close_protects = close_action(state) != CloseAction::Exit;
+            let close_protects = close_action(state, false) != CloseAction::Exit;
             let quit_protects = quit_action(state, None) != QuitAction::ExitNow;
             assert_eq!(close_protects, quit_protects, "{state:?}");
         }
@@ -899,7 +1105,7 @@ mod tests {
         ] {
             assert_eq!(
                 relaunch_plan(state).waits_for_the_file(),
-                close_action(state) != CloseAction::Exit,
+                close_action(state, false) != CloseAction::Exit,
                 "{state:?}: the relaunch and the close button disagree about \
                  whether something is at stake"
             );

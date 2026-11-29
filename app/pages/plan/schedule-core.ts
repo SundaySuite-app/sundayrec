@@ -24,6 +24,13 @@
 import type { ScheduleSlot } from "@legacy/bindings/ScheduleSlot";
 
 import type { Settings } from "../../state/settings";
+import {
+  addDaysIso,
+  newSlot,
+  optionsOf,
+  skipDatesOnDays,
+  weekdayOfIso,
+} from "./slot-options-core";
 
 /**
  * Er automatisk opptak PÅ akkurat nå?
@@ -136,7 +143,11 @@ export function planFromSlots(
 ): WeeklyPlan | null {
   const first = slots?.[0];
   if (!first) return null;
-  const day = (first.days ?? []).find((d) => d >= 0 && d <= 6);
+  // En engangs-slot er på datoens ukedag, hva `days` enn sier (Rust gjør det
+  // samme: datoen bestemmer).
+  const day =
+    (first.date ? weekdayOfIso(first.date) : null) ??
+    (first.days ?? []).find((d) => d >= 0 && d <= 6);
   return {
     day: (day ?? DEFAULT_PLAN.day) as Weekday,
     start: isValidTime(first.start) ? first.start : DEFAULT_PLAN.start,
@@ -156,12 +167,29 @@ export function slotsFromPlan(
   existing: readonly ScheduleSlot[] | null | undefined,
 ): ScheduleSlot[] {
   const rest = (existing ?? []).slice(1);
+  const first = existing?.[0];
+  // Den første sloten bygges om fra dag, start og lengde — men det den bærer
+  // utover dem er ikke planens å kaste: egne valg følger med, og er den en
+  // engangs-slot flytter datoen seg med dagen (ellers sto den igjen på
+  // gammel dato mens ukedagen sa noe annet).
+  const day = first ? planFromSlots([first])?.day : undefined;
+  const moved =
+    first?.date && day !== undefined
+      ? addDaysIso(first.date, plan.day - day)
+      : (first?.date ?? null);
+  const fresh = newSlot(
+    moved ? [] : [plan.day],
+    plan.start,
+    stopFor(plan.start, plan.minutes),
+  );
   return [
     {
-      days: [plan.day],
-      start: plan.start,
-      stop: stopFor(plan.start, plan.minutes),
-      max: null,
+      ...fresh,
+      options: first ? optionsOf(first) : fresh.options,
+      date: moved,
+      skipDates: first
+        ? skipDatesOnDays(first.skipDates, [plan.day])
+        : fresh.skipDates,
     },
     ...rest,
   ];

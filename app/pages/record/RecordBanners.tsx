@@ -24,10 +24,13 @@ import {
   dismissPreflight,
   nextRecording,
 } from "../../state/next-recording";
+import { notifyBannerDismissed, planHealth } from "../../state/plan-health";
 import { LOW_DISK_MINUTES } from "../../state/status-line";
 import { Banner } from "../../ui/Banner/Banner";
 import { Button } from "../../ui/Button/Button";
 import { alertDialog } from "../../ui/dialog";
+import { toast } from "../../ui/toast";
+import { notificationsOff } from "./plan-health-core";
 import { preflightText } from "./preflight-text";
 import {
   nativeErrorDetail,
@@ -127,6 +130,32 @@ export function RecordBanners() {
           onDismiss={() => dismissBanner(entry.key)}
         />
       ))}
+
+      {notificationsOff(planHealth.value) && !notifyBannerDismissed.value ? (
+        <Banner
+          tone="warn"
+          testId="banner-notify-off"
+          title={t("app.banner.notifyOffTitle")}
+          detail={t("app.banner.notifyOffDesc")}
+          onDismiss={() => {
+            notifyBannerDismissed.value = true;
+          }}
+          actions={
+            <Button
+              variant="secondary"
+              testId="banner-notify-off-open"
+              onClick={() =>
+                void window.api.notificationOpenSettings().then((ok) => {
+                  if (!ok)
+                    toast("error", t("app.setup.notify.openSettingsFailed"));
+                })
+              }
+            >
+              {t("app.banner.notifyOffAction")}
+            </Button>
+          }
+        />
+      ) : null}
 
       {lowDisk ? (
         <Banner

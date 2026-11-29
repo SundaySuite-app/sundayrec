@@ -24,16 +24,16 @@ use crate::recorder::native_capture::video::{find_camera, open_camera};
 /// How long the camera gets to open (the recorder's own limit).
 const OPEN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
-/// The recording's target format (1080p30): the preview opens the camera with
-/// it, so the recording can take the session over unchanged.
+/// The recording's DEFAULT target format (1080p30): the preview opens the
+/// camera with it, so a default recording can take the session over unchanged.
+/// A slot that asks for another quality just opens the camera anew.
 fn recording_target() -> (u32, u32, sundayrec_core::video_conform::Fps) {
-    let (w, h) = sundayrec_core::capture::resolution_dims(
-        sundayrec_core::capture::RECORDING_VIDEO_RESOLUTION,
-    );
+    let quality = sundayrec_core::capture::VideoQuality::default();
+    let (w, h) = quality.dims();
     (
         w,
         h,
-        sundayrec_core::video_conform::Fps::new(sundayrec_core::capture::RECORDING_FRAMERATE, 1),
+        sundayrec_core::video_conform::Fps::new(quality.fps(), 1),
     )
 }
 

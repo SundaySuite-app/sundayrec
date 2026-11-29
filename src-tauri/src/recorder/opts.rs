@@ -18,6 +18,7 @@ use chrono::Local;
 use tauri::AppHandle;
 
 use sundayrec_core::filename::{FilenameParams, build_filename};
+use sundayrec_core::schedule::SlotOptions;
 use sundayrec_core::settings::{FileFormat, Settings};
 
 use crate::error::AppResult;
@@ -27,6 +28,11 @@ use crate::recorder::engine::RecordingOpts;
 /// persisted settings. Resolves the save folder (creating it), names the file
 /// via the core [`build_filename`], and maps the audio-processing settings the
 /// slim Tauri `RecordingOpts` carries.
+///
+/// `slot` is the scheduled slot's own choices (C2): they are laid over the
+/// settings HERE, in Rust ([`Settings::with_slot_options`]), and come from the
+/// stored plan only — the renderer cannot send them (security finding E1).
+/// `None` = «som vanlig» (manual take, test take, a slot without options).
 ///
 /// `custom_name` / `max_minutes` are what the two callers differ in: the
 /// manual path passes what the operator typed (and 0 = no auto-stop unless the
@@ -39,6 +45,7 @@ use crate::recorder::engine::RecordingOpts;
 pub(crate) fn build_opts(
     app: &AppHandle,
     settings: &Settings,
+    slot: Option<&SlotOptions>,
     custom_name: Option<&str>,
     max_minutes: u32,
     // `Some(b)` overrides the persisted `video_enabled` (the Home video toggle is
@@ -49,6 +56,7 @@ pub(crate) fn build_opts(
     build_opts_in(
         &folder,
         settings,
+        slot,
         custom_name,
         max_minutes,
         video_override,
@@ -81,12 +89,25 @@ pub(crate) fn trashed_origins(
 pub(crate) fn build_opts_in(
     folder: &std::path::Path,
     settings: &Settings,
+    slot: Option<&SlotOptions>,
     custom_name: Option<&str>,
     max_minutes: u32,
     video_override: Option<bool>,
     now: chrono::NaiveDateTime,
 ) -> AppResult<RecordingOpts> {
     std::fs::create_dir_all(folder)?;
+
+    // C2: the slot's choices over the settings. An explicit `custom_name` (the
+    // test take's marker, a typed manual name) wins over the slot's name.
+    let overlaid;
+    let settings = match slot {
+        Some(o) => {
+            overlaid = settings.with_slot_options(o);
+            &overlaid
+        }
+        None => settings,
+    };
+    let custom_name = custom_name.or_else(|| slot.and_then(|o| o.name.as_deref()));
 
     // Video is on when the user wants it (override, else the setting) AND a camera
     // is actually configured. When video is on the main file MUST be a video
@@ -166,6 +187,7 @@ pub(crate) fn build_opts_in(
         // C3a: the video track mirrors with `hflip` (the old ffmpeg paths
         // never did — the setting only flipped the preview).
         video_flip: settings.video_flip,
+        video_quality: settings.video_quality,
     })
 }
 
@@ -195,9 +217,17 @@ mod tests {
             .unwrap()
             .and_hms_opt(11, 0, 0)
             .unwrap();
-        build_opts_in(folder, &Settings::default(), None, 0, Some(false), now)
-            .unwrap()
-            .output_path
+        build_opts_in(
+            folder,
+            &Settings::default(),
+            None,
+            None,
+            0,
+            Some(false),
+            now,
+        )
+        .unwrap()
+        .output_path
     }
 
     /// A same-day recording must not reuse the path of one in the Papirkurv:

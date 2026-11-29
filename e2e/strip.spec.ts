@@ -85,7 +85,16 @@ test.describe("uten plan: bare kalenderknappen", () => {
     await expect(page.getByTestId("plan-block")).toHaveCount(1);
     await expect
       .poll(async () => (await storedSettings(page)).slots)
-      .toEqual([{ days: [1], start: "10:00", stop: "11:30", max: null }]);
+      .toMatchObject([{ days: [1], start: "10:00", stop: "11:30", max: null }]);
+    // En ny tid er ukentlig og «som vanlig»: ingen dato, ingen egne valg.
+    const [slot] = (await storedSettings(page)).slots as Array<{
+      date: string | null;
+      skipDates: string[];
+      options: Record<string, unknown>;
+    }>;
+    expect(slot.date).toBeNull();
+    expect(slot.skipDates).toEqual([]);
+    expect(Object.values(slot.options).every((v) => v === null)).toBe(true);
     const stored = await storedSettings(page);
     expect(stored.autoRecordEnabled).toBe(true);
     expect(stored.launchAtLogin).toBe(true);

@@ -39,6 +39,10 @@ import type { TestWakeResult } from "../../legacy/bindings/TestWakeResult";
 import type { WakeFailureEntry } from "../../legacy/bindings/WakeFailureEntry";
 import type { WakeResult } from "../../legacy/bindings/WakeResult";
 import type { WakeStatus } from "../../legacy/bindings/WakeStatus";
+import type { WakeFixResult } from "../../legacy/bindings/WakeFixResult";
+import type { PlanHealthReport } from "../../legacy/bindings/PlanHealthReport";
+import type { PlanTestStarted } from "../../legacy/bindings/PlanTestStarted";
+import type { TakeLogEntry } from "../../legacy/bindings/TakeLogEntry";
 import type { EditorExportResult } from "../../legacy/bindings/EditorExportResult";
 import type { EditorMediaInfo } from "../../legacy/bindings/EditorMediaInfo";
 import type { EditorChannelCheck } from "../../legacy/bindings/EditorChannelCheck";
@@ -77,6 +81,20 @@ declare global {
       getSettings: () => Promise<Settings>;
       saveSettings: (s: Partial<Settings>) => Promise<boolean>;
       getNextRecording: () => Promise<{ date: string } | null>;
+      /**
+       * Can the plan be trusted? (`scheduler_status`'s `health` block.) `refresh`
+       * re-reads device, camera and disk now instead of the cache. `null` when
+       * the backend did not answer.
+       */
+      getPlanHealth: (refresh?: boolean) => Promise<PlanHealthReport | null>;
+      /** The last 20 scheduled takes with how each ended, newest first. */
+      getTakeLog: () => Promise<TakeLogEntry[]>;
+      /** «Test planen»: plan a one-minute take two minutes from now. */
+      planTestStart: () => Promise<PlanTestStarted>;
+      /** Drop a test take that has not started yet. */
+      planTestCancel: () => Promise<boolean>;
+      /** Turn Windows' «Allow wake timers» on. */
+      wakeFixTimers: () => Promise<WakeFixResult>;
       getHistory: () => Promise<unknown[]>;
       /** Drop one history row by its id. Rejects when the delete failed. */
       deleteHistoryEntry: (id: string) => Promise<void>;

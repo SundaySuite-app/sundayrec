@@ -218,6 +218,43 @@
   box-shadow: inset 3px 0 0 var(--rec);
 }
 
+/* Egne valg: små ikoner (kamera, engangsdato) og navnet under klokkeslettet. */
+.marks {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.mark {
+  display: inline-flex;
+  flex: none;
+  color: inherit;
+  opacity: 0.85;
+}
+
+.markName {
+  min-width: 0;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* En dato som hoppes over: dempet og strøket, men fortsatt å ta tak i. */
+.block[data-skipped="true"] {
+  opacity: 0.5;
+  border-style: dashed;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-2);
+}
+
+.block[data-skipped="true"] .blockLabel {
+  text-decoration: line-through;
+}
+
 .blockLabel {
   display: block;
   font-weight: 600;
@@ -329,6 +366,91 @@
   border: 1px solid var(--line-2);
   border-radius: var(--r);
   box-shadow: var(--shadow-dialog);
+}
+
+/* «Flere valg» gjør kortet høyere: det ruller i seg selv i stedet for å
+   forlate kortet. */
+.pop[data-more="true"] {
+  width: 320px;
+  max-height: min(85%, 640px);
+  overflow-y: auto;
+}
+
+.moreToggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  min-height: 44px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-md);
+  cursor: pointer;
+}
+
+.moreToggle:hover {
+  border-color: var(--gold-line);
+}
+
+.moreToggle:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.chevron {
+  display: inline-flex;
+  transform: rotate(180deg);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.chevron[data-open="true"] {
+  transform: rotate(0deg);
+}
+
+.moreBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.optRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.optBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.optLabel {
+  font-size: var(--fs-sm);
+  color: var(--ink-2);
+}
+
+.optSub {
+  font-size: var(--fs-md);
+  color: var(--ink);
+}
+
+/* Segmentene er smalere her: fire valg skal få plass i kortet. */
+.optRow [role="radiogroup"] {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.optRow [role="radio"] {
+  min-width: 0;
+  padding: 0 var(--sp-3);
+  font-size: var(--fs-sm);
 }
 
 .popTitle {

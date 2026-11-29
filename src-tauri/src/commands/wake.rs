@@ -25,8 +25,10 @@ use crate::wake::{
     TestWakeResult, WakeEngine, WakeResult, WakeStatus, current_platform, verify_scheduled_wakes,
 };
 
-/// How many days of upcoming starts wake scheduling/verification considers.
-const WAKE_HORIZON_DAYS: i64 = 14;
+/// How many days of upcoming starts wake scheduling/verification considers —
+/// 8 weeks since the A3 layout (a repeating OS event + absolute events over the
+/// same window), not the 14 days the one-event-per-start design reached.
+const WAKE_HORIZON_DAYS: i64 = sundayrec_core::wake_layout::WAKE_HORIZON_DAYS;
 
 /// What this host can do re: wake-from-sleep, plus the CODES for its limits
 /// and its advice — the shell renders those in the volunteer's own language
@@ -77,6 +79,15 @@ pub async fn wake_reschedule(
         res.idle_reason = wake_idle_reason(s.auto_record_enabled, upcoming.len());
     }
     Ok(res)
+}
+
+/// B1: turn Windows' «Allow wake timers» on (the plan-health fix button). May
+/// answer `admin_required`; the health picture is re-read either way.
+#[tauri::command]
+pub async fn wake_fix_timers(app: tauri::AppHandle) -> AppResult<crate::wake::WakeFixResult> {
+    let result = crate::wake::fix_win_wake_timers().await;
+    crate::plan_health::check_wake_timers(&app).await;
+    Ok(result)
 }
 
 /// Schedule a manual test-wake `seconds_ahead` from now (default 60 s). Returns
@@ -164,6 +175,7 @@ mod tests {
                 start: "11:00".to_string(),
                 stop: "12:30".to_string(),
                 max: None,
+                ..Default::default()
             }],
             ..Default::default()
         }

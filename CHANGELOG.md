@@ -3,6 +3,37 @@
 Merkbare endringer for deg som bruker SundayRec. Eldre utgivelser enn v0.9.0 er
 dokumentert i [utgivelsene på GitHub](https://github.com/SundaySuite-app/sundayrec/releases).
 
+## v0.33.0 — planlegger du kan stole på, rett til stabil
+
+Planlagte opptak startet ikke alltid. Nå holder appen seg i live, vekker maskinen,
+prøver igjen og sier fra når noe er galt. Hver planlagt tid kan dessuten ha egne valg.
+Dette er første stabile slipp siden v0.30.1, så det tar også med «rent bord» (v0.31)
+og «én flate» (v0.32) — se de to oppføringene under.
+
+- **Appen avslutter ikke når noe er planlagt.** Lukker du vinduet, blir SundayRec
+  liggende i menylinjen til neste planlagte opptak. Avslutter du fra menylinjen eller
+  med Cmd+Q mindre enn et døgn før et opptak, spør appen først.
+- **Vekking som varer.** På Mac legges en ukentlig vekking inn med ett
+  administratorpassord, og den fornyes ikke bort etter 14 dager. Har maskinen alt en
+  egen gjentakende strømplan, rører appen den ikke. På Windows ligger vekkingen som en
+  oppgave i Oppgaveplanlegging, som også starter appen. Slår du av vekking eller
+  avinstallerer, fjernes den.
+- **Planleggeren merker at maskinen våknet** og tar opptaket med en gang, også når
+  starten passerte mens den sov.
+- **Tre forsøk før den gir opp.** En start som feiler prøves igjen, og mangler
+  lydkortet, tas det opp fra standardmikrofonen med et varsel. Er det stille ett
+  minutt etter start, får du et varsel (opptaket fortsetter).
+- **Planhelse på ukestripa.** En grønn eller gul prikk viser om alt er klart: vekking,
+  oppstart med maskinen, varsler, diskplass og lydkort. Hver feil har én knapp som
+  retter den. «Test planen» tar et prøveopptak på ett minutt og viser en kvittering.
+  De siste 20 planlagte opptakene står i en logg.
+- **Varsler som alltid kommer:** når starten feiler, når opptaket er stille, når et
+  opptak ble tapt (og hvorfor: appen var lukket eller maskinen sov), og når
+  planleggeren henger. Er systemvarsler slått av, sier appen fra.
+- **Egne valg per planlagt tid** under «Flere valg»: navn, video av/på med kamera og
+  kvalitet (720p, 1080p, 1080p60), lydkvalitet, lydkilde, stopp ved stillhet, deling
+  og før-opptak. En tid kan være **bare én gang**, eller **hoppe over** en dato.
+
 ## v0.32.0-beta.1 — én flate, til beta-ringen
 
 Skjermene er bygd om rundt det du faktisk gjør: ta opp, rediger, eksporter og planlegg.

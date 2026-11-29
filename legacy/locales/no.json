@@ -440,7 +440,10 @@
       "missedDesc": "Maskinen var av. Automatisk opptak krever at den står på eller i dvale.",
       "missedWhy": "Hva kan jeg gjøre?",
       "missedHelp": "La maskinen stå på, eller la den sove — SundayRec vekker den selv ti minutter før opptaket. Er den slått helt av, er det ingenting som kan starte den. Sjekk også at «Start automatisk med maskinen» er på i kortet «Ta opp automatisk» på Opptak-siden, så appen er i gang igjen etter en omstart.",
-      "globalErrorTitle": "Noe gikk galt"
+      "globalErrorTitle": "Noe gikk galt",
+      "notifyOffTitle": "Systemvarsler er av",
+      "notifyOffDesc": "Hvis et opptak mislykkes, får du ikke vite det. Slå på varsler for SundayRec.",
+      "notifyOffAction": "Slå på varsler"
     },
     "plan": {
       "gridLabel": "Ukeplan med faste opptak, mandag til søndag",
@@ -464,7 +467,42 @@
       "stop": "Slutter",
       "nextDay": "slutter neste dag",
       "runningNote": "Endringen gjelder fra neste gang — opptaket som går nå stopper kl. {time}",
-      "delete": "Slett"
+      "delete": "Slett",
+      "options": {
+        "more": "Flere valg",
+        "name": "Navn",
+        "namePlaceholder": "Som vanlig",
+        "inherit": "Som vanlig",
+        "video": "Video",
+        "camera": "Kamera",
+        "cameraNone": "Fant ikke noe kamera",
+        "videoQuality": "Videokvalitet",
+        "vq": {
+          "720p30": "720p",
+          "1080p30": "1080p",
+          "1080p60": "1080p60"
+        },
+        "audioQuality": "Lydkvalitet",
+        "audioDevice": "Lydkilde",
+        "deviceMissing": "{name} (ikke tilkoblet)",
+        "repeat": "Gjentakelse",
+        "weekly": "Hver uke",
+        "once": "Bare {date}",
+        "skipNext": "Hopp over neste {date}",
+        "stopRules": "Stoppregler",
+        "silence": "Stopp ved stillhet",
+        "split": "Del opp",
+        "preRoll": "Før-opptak",
+        "off": "Av",
+        "on": "På",
+        "preRollNote": "Bruker bufferen som går mens appen venter. Er før-opptak slått av i innstillingene, er det ingenting å hente.",
+        "addedOnce": "Lagt til: {date}, {range}. Vises i uka den gjelder.",
+        "blockVideo": "med video",
+        "blockOnce": "bare denne datoen",
+        "blockSkipped": "hoppes over denne uka",
+        "blockCustom": "egne valg",
+        "onces": "Kommende engangstider: {list}"
+      }
     },
     "sheet": {
       "title": "Lyd",
@@ -514,7 +552,67 @@
       },
       "autoNoTimes": "Ingen tider",
       "autoNoTimesTitle": "Auto er på, men uka er tom. Dra i uka for å legge inn et opptak.",
-      "notifyMore": "Varsler: status og testvarsel"
+      "notifyMore": "Varsler: status og testvarsel",
+      "health": {
+        "title": "Planhelse",
+        "dotOk": "Planen ser bra ut",
+        "dotProblem": "Noe må rettes før neste opptak",
+        "ok": "Alt er klart for neste opptak.",
+        "problem": {
+          "notifications_off": "Systemvarsler er av — du får ikke beskjed hvis noe går galt.",
+          "wake_not_armed": "Maskinen er ikke satt til å våkne for neste opptak.",
+          "wake_expiring": "Vekkingen utløper før neste opptak.",
+          "autostart_missing": "SundayRec starter ikke med maskinen.",
+          "disk_low": "For lite diskplass til neste opptak.",
+          "device_missing": "Lydkilden til neste opptak er ikke koblet til.",
+          "camera_missing": "Kameraet til neste opptak er ikke koblet til.",
+          "wake_timers_off": "Windows tillater ikke vekketimere.",
+          "wake_leftover": "Gammel vekking ligger igjen.",
+          "last_take_bad": "Det siste planlagte opptaket gikk galt."
+        },
+        "fix": {
+          "open_notification_settings": "Slå på varsler",
+          "register_wake": "Registrer vekking",
+          "enable_autostart": "Start med maskinen",
+          "fix_wake_timers": "Slå på vekketimere",
+          "open_source": "Velg lydkilde",
+          "open_folder": "Frigjør plass"
+        },
+        "fixFailed": "Det gikk ikke — prøv i systeminnstillingene.",
+        "test": {
+          "button": "Test planen",
+          "hint": "Tar opp ett minutt om to minutter, på den ekte veien. Filen slettes etterpå.",
+          "planned": "Test starter {time}",
+          "cancel": "Avbryt test",
+          "receiptOk": "Startet {time}, {s} s, lyd OK",
+          "receiptSilent": "Startet {time}, {s} s, men ingen lyd",
+          "receiptNotGrowing": "Startet {time}, men filen vokser ikke",
+          "receiptUnconfirmed": "Startet {time}, men lyden ble ikke bekreftet",
+          "receiptNoStart": "Opptaket startet ikke. {detail}",
+          "refusedRecording": "Du kan ikke teste mens det tas opp.",
+          "refusedNear": "Et ekte opptak er for nær — test senere.",
+          "refusedPlanned": "En test er allerede planlagt.",
+          "refusedError": "Kunne ikke planlegge testen."
+        },
+        "log": {
+          "title": "Siste planlagte opptak",
+          "empty": "Ingen planlagte opptak ennå.",
+          "outcome": {
+            "started": "Startet",
+            "retried": "Startet etter nytt forsøk",
+            "fallback_mic": "Standardmikrofon",
+            "silent": "Stille",
+            "failed": "Startet ikke",
+            "missed": "Gikk glipp av",
+            "test_ok": "Test OK",
+            "test_fail": "Test feilet"
+          },
+          "why": {
+            "app_closed": "appen var ikke åpen",
+            "asleep": "maskinen sov"
+          }
+        }
+      }
     },
     "rec": {
       "hold": "Hold",

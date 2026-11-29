@@ -75,13 +75,18 @@ use sundayrec_core::wake::{
     parse_pmset_batt, parse_pmset_sched, parse_pmset_standby, parse_powercfg_waketimers,
     parse_win_wake_timers, parse_wmic_battery_status, wake_points,
 };
+use sundayrec_core::wake_layout::{
+    SCHEDULED_ARG, WAKE_HORIZON_DAYS, WIN_TASK_NAME_LEGACY, WakeLayout, coverage_end,
+    expand_weekly, layout_key, needs_renewal, parse_pmset_repeating, parse_pmset_repeating_events,
+    plan_wake_layout, repeat_is_safe, utf16le_with_bom, win_wake_task_xml,
+};
 
 use crate::util::lock_recover;
 use plan::{
-    WAKE_OWNER, WAKE_OWNER_TEST, plan_mac_batt, plan_mac_cancel_all, plan_mac_cancel_one,
-    plan_mac_elevated_schedule, plan_mac_fix_sleep, plan_mac_sched, plan_mac_schedule_one,
-    plan_mac_sleep_config, plan_win_battery_cim, plan_win_battery_wmic, plan_win_fix_wake_timers,
-    plan_win_wake_timers_query, plan_win_waketimers,
+    MacWake, WAKE_OWNER, WAKE_OWNER_TEST, plan_mac_batt, plan_mac_cancel_all, plan_mac_cancel_one,
+    plan_mac_elevated_layout, plan_mac_fix_sleep, plan_mac_sched, plan_mac_sleep_config,
+    plan_mac_wake, plan_win_battery_cim, plan_win_battery_wmic, plan_win_fix_wake_timers,
+    plan_win_task_create, plan_win_task_delete, plan_win_wake_timers_query, plan_win_waketimers,
 };
 use shell::{RealShell, Shell, run_text};
 use win_timer::{TimerSlot, WaitableTimers, plan_wake_timers};
@@ -193,11 +198,90 @@ fn global_timers() -> Arc<dyn WaitableTimers> {
 //   Engine (Tauri-managed state) — dedups repeated scheduling
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// Managed-state handle. Holds the last successfully-scheduled wake-point key so
-/// an unchanged reschedule (the common case — the supervisor recomputes often)
-/// is a cheap no-op. Mirrors the Electron `lastScheduledByPlatform` dedup.
+/// What the Windows wake task needs from the machine: where the app lives (the
+/// task's action) and where the XML is staged for `schtasks /XML`.
+#[derive(Debug, Clone)]
+pub struct TaskEnv {
+    /// The running executable — what the task launches, with `--scheduled`.
+    pub exe: String,
+    /// The staged task definition.
+    pub xml_path: std::path::PathBuf,
+    /// This user's task name (`SundayRec\Wake-<user>`).
+    pub task_name: String,
+}
+
+impl TaskEnv {
+    fn detect() -> Self {
+        Self {
+            exe: std::env::current_exe()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            xml_path: std::env::temp_dir().join("sundayrec-wake-task.xml"),
+            task_name: sundayrec_core::wake_layout::win_task_name(
+                &std::env::var("USERNAME")
+                    .or_else(|_| std::env::var("USER"))
+                    .unwrap_or_default(),
+            ),
+        }
+    }
+}
+
+/// What the engine remembers about the layout the OS holds. Persisted
+/// ([`ArmedState`]) so a restart does not forget it.
+#[derive(Debug, Clone, Default)]
+struct Armed {
+    key: Option<String>,
+    /// When the layout's ABSOLUTE events run out (`None` = never: it is all
+    /// repeating events).
+    valid_until: Option<NaiveDateTime>,
+    /// macOS: a `pmset repeat` event of ours is installed, so a plan with no
+    /// weekly slot has to cancel it.
+    has_repeat: bool,
+    /// macOS: our `pmset repeat` event should come down but cancelling it needs
+    /// root, and this pass may not ask. Kept (and persisted) until an
+    /// admin-capable reschedule can do it; the plan health says so calmly.
+    cancel_pending: bool,
+    /// macOS: somebody else's `pmset repeat` event exists (a nightly shutdown, a
+    /// foreign wake), and `pmset repeat` would replace it — so the layout is
+    /// absolute `schedule wake` events only.
+    repeat_blocked: bool,
+}
+
+/// The `app_setting` key the armed state is persisted under.
+const ARMED_SETTING_KEY: &str = "wakeArmed";
+
+/// The persisted armed state — «what the OS was last told, and until when».
+///
+/// In memory only (the old `last_key`), every launch started from «nothing
+/// armed»: the background pass re-tried `pmset`, failed for lack of root, and
+/// told the volunteer «Vekking ikke armert» on each start although the wake was
+/// fine. Persisted, a restart with an unchanged plan finds the key it already
+/// armed and stays quiet; a CHANGED plan has a different key and (rightly)
+/// asks again.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct ArmedState {
+    /// `WakePlatform` kebab string — a state armed for another OS is not ours.
+    platform: String,
+    key: String,
+    /// ISO local time the absolute events run out; `None` = never.
+    valid_until: Option<String>,
+    has_repeat: bool,
+    /// See [`Armed::cancel_pending`]. Absent in states an older build wrote.
+    #[serde(default)]
+    cancel_pending: bool,
+    /// See [`Armed::repeat_blocked`]. Absent in states an older build wrote.
+    #[serde(default)]
+    repeat_blocked: bool,
+    armed_at: String,
+}
+
+/// Managed-state handle. Holds the layout last successfully handed to the OS
+/// (persisted — see [`ArmedState`]) so an unchanged reschedule (the common case —
+/// the supervisor recomputes often) is a cheap no-op. Mirrors the Electron
+/// `lastScheduledByPlatform` dedup.
 pub struct WakeEngine {
-    last_key: Mutex<Option<String>>,
+    armed: Mutex<Armed>,
     /// The wall clock of the manual test-wake this process filed and has not
     /// cancelled, if any — the ONE event [`Self::cancel_test`] is allowed to
     /// remove on macOS. In memory only: after a restart we no longer know the
@@ -205,9 +289,12 @@ pub struct WakeEngine {
     /// once and nothing else). The alternative — sweeping a `pmset` label to be
     /// sure — is precisely the F2-W3 bug.
     pending_test: Mutex<Option<NaiveDateTime>>,
+    /// Where the armed state is persisted, once the db is up.
+    pool: std::sync::OnceLock<sqlx::SqlitePool>,
     shell: Arc<dyn Shell>,
     timers: Arc<dyn WaitableTimers>,
     platform: WakePlatform,
+    task_env: TaskEnv,
 }
 
 impl Default for WakeEngine {
@@ -219,11 +306,13 @@ impl Default for WakeEngine {
 impl WakeEngine {
     pub fn new() -> Self {
         Self {
-            last_key: Mutex::new(None),
+            armed: Mutex::new(Armed::default()),
             pending_test: Mutex::new(None),
+            pool: std::sync::OnceLock::new(),
             shell: real_shell(),
             timers: global_timers(),
             platform: current_platform(),
+            task_env: TaskEnv::detect(),
         }
     }
 
@@ -236,11 +325,105 @@ impl WakeEngine {
         platform: WakePlatform,
     ) -> Self {
         Self {
-            last_key: Mutex::new(None),
+            armed: Mutex::new(Armed::default()),
             pending_test: Mutex::new(None),
+            pool: std::sync::OnceLock::new(),
             shell,
             timers,
             platform,
+            task_env: TaskEnv {
+                exe: r"C:\Program Files\SundayRec\SundayRec.exe".to_string(),
+                xml_path: std::env::temp_dir()
+                    .join(format!("sundayrec-wake-test-{}.xml", std::process::id())),
+                task_name: "SundayRec\\Wake-tester".to_string(),
+            },
+        }
+    }
+
+    /// Attach the database the armed state is persisted in, and load what an
+    /// earlier run armed. Idempotent; the first call wins. A stored state for
+    /// another platform, or whose absolute events have run out, is ignored.
+    pub async fn restore(&self, pool: &sqlx::SqlitePool, now: NaiveDateTime) {
+        if self.pool.set(pool.clone()).is_err() {
+            return;
+        }
+        let raw = match crate::db::store::get_setting(pool, ARMED_SETTING_KEY).await {
+            Ok(Some(raw)) => raw,
+            Ok(None) => return,
+            Err(e) => {
+                tracing::warn!("wake: could not read the armed state: {e}");
+                return;
+            }
+        };
+        let Ok(state) = serde_json::from_str::<ArmedState>(&raw) else {
+            tracing::warn!("wake: the stored armed state is unreadable — ignoring it");
+            return;
+        };
+        if let Some(armed) = armed_from_state(&state, self.platform, now) {
+            tracing::info!(key = %state.key, "wake: restored the armed layout from the last run");
+            *lock_recover(&self.armed) = armed;
+        }
+    }
+
+    /// B1: does the OS hold the layout the CURRENT plan needs (`Some(true)`), and
+    /// until when do its absolute events last? `(None, None)` = no wake points
+    /// at all, so nothing to be armed for. Reads the engine's (persisted)
+    /// record, not the OS — `wake_verify` is the read-back, and it spawns
+    /// `pmset`; this is cheap enough for a once-a-minute status.
+    pub fn armed_for(
+        &self,
+        upcoming: &[NaiveDateTime],
+        now: NaiveDateTime,
+    ) -> (Option<bool>, Option<NaiveDateTime>) {
+        let points = wake_points(upcoming, now, WAKE_LEAD_MINUTES);
+        if points.is_empty() {
+            return (None, None);
+        }
+        let armed = lock_recover(&self.armed).clone();
+        let key = layout_key(&layout_for(self.platform, &points, armed.repeat_blocked));
+        (
+            Some(armed.key.as_deref() == Some(key.as_str())),
+            armed.valid_until,
+        )
+    }
+
+    /// Forget what was armed — the next [`Self::reschedule`] re-applies. Used when
+    /// a read-back shows the OS no longer holds what we persisted (someone ran
+    /// `pmset repeat cancel`, a Windows task was deleted).
+    pub fn invalidate(&self) {
+        let mut armed = lock_recover(&self.armed);
+        // A cancel still owed is not something the OS «forgot».
+        *armed = Armed {
+            cancel_pending: armed.cancel_pending,
+            has_repeat: armed.cancel_pending && armed.has_repeat,
+            ..Armed::default()
+        };
+    }
+
+    /// An old wake of ours still sits in the OS because taking it down needs an
+    /// admin password nobody was there to give. The plan health shows it.
+    pub fn cancel_pending(&self) -> bool {
+        lock_recover(&self.armed).cancel_pending
+    }
+
+    async fn persist(&self, armed: &Armed, now: NaiveDateTime) {
+        let Some(pool) = self.pool.get() else {
+            return;
+        };
+        let state = ArmedState {
+            platform: platform_tag(self.platform).to_string(),
+            key: armed.key.clone().unwrap_or_default(),
+            valid_until: armed.valid_until.as_ref().map(fmt_local),
+            has_repeat: armed.has_repeat,
+            cancel_pending: armed.cancel_pending,
+            repeat_blocked: armed.repeat_blocked,
+            armed_at: fmt_local(&now),
+        };
+        let Ok(json) = serde_json::to_string(&state) else {
+            return;
+        };
+        if let Err(e) = crate::db::store::set_setting(pool, ARMED_SETTING_KEY, &json).await {
+            tracing::warn!("wake: could not persist the armed state: {e}");
         }
     }
 
@@ -248,6 +431,14 @@ impl WakeEngine {
     /// subtracted here). De-dupes against the last call unless `allow_admin`
     /// (a user-initiated reschedule always runs). Returns `disabled` when the
     /// user has turned wake off. Port of `wake.ts` `reschedule` + `scheduleOsWakes`.
+    ///
+    /// ## Layout, not occurrences (A3)
+    ///
+    /// The points are laid out as repeating OS events plus a few absolute ones
+    /// ([`plan_wake_layout`]), and the dedup key is the LAYOUT's — which does
+    /// not move when the 8-week window slides, so an unchanged plan does not ask
+    /// for a password every day. Absolute events run out; [`needs_renewal`]
+    /// re-applies a week before they do.
     pub async fn reschedule(
         &self,
         upcoming: &[NaiveDateTime],
@@ -255,20 +446,64 @@ impl WakeEngine {
         wake_from_sleep: bool,
         allow_admin: bool,
     ) -> WakeResult {
-        if !wake_from_sleep {
-            return WakeResult::fail(WakeErrorReason::Disabled, None);
-        }
-        let points = wake_points(upcoming, now, WAKE_LEAD_MINUTES);
-        let key = key_of(&points);
-
+        // Wake OFF is «no points», not «touch nothing»: whatever an earlier run
+        // armed (the Windows task, the pmset repeat) comes down. The answer to the
+        // caller stays `Disabled`.
+        let points = if wake_from_sleep {
+            wake_points(upcoming, now, WAKE_LEAD_MINUTES)
+        } else {
+            Vec::new()
+        };
         // Dedup / stale-clear decision (pure, tested in core). We read the last
         // applied key, then decide; a poisoned lock is recovered rather than
         // panicking the supervisor thread that calls this.
-        let last_key = lock_recover(&self.last_key).clone();
-        if let WakeRescheduleAction::SkipUnchanged =
-            decide_reschedule(last_key.as_deref(), &key, points.is_empty(), allow_admin)
+        let armed = lock_recover(&self.armed).clone();
+        let mut repeat_blocked = armed.repeat_blocked;
+        let mut layout = layout_for(self.platform, &points, repeat_blocked);
+        let mut key = layout_key(&layout);
+        if !wake_from_sleep
+            && armed.key.as_deref().is_none_or(str::is_empty)
+            && !armed.has_repeat
+            && !armed.cancel_pending
         {
-            return WakeResult::ok(points.len() as u32, points.first().map(fmt_local));
+            // Off, and nothing of ours is armed: there is nothing to take down.
+            return WakeResult::fail(WakeErrorReason::Disabled, None);
+        }
+        if let WakeRescheduleAction::SkipUnchanged =
+            decide_reschedule(armed.key.as_deref(), &key, points.is_empty(), allow_admin)
+            && !(armed.key.as_deref() == Some(key.as_str())
+                && needs_renewal(&layout, armed.valid_until, now))
+        {
+            return if wake_from_sleep {
+                WakeResult::ok(points.len() as u32, points.first().map(fmt_local))
+            } else {
+                WakeResult::fail(WakeErrorReason::Disabled, None)
+            };
+        }
+
+        // About to hand the OS a `pmset repeat`: it replaces EVERYTHING in the
+        // repeating set, so look first. Somebody else's event there (an IT
+        // shutdown, a foreign wake) and the layout becomes absolute events only.
+        let mac = matches!(self.platform, WakePlatform::MacArm | WakePlatform::MacIntel);
+        if mac && let Some(ours) = layout_for(self.platform, &points, false).weekly.first() {
+            let blocked = match run_text(self.shell.as_ref(), &plan_mac_sched()).await {
+                Ok(text) => {
+                    !repeat_is_safe(&parse_pmset_repeating_events(&text), ours, armed.has_repeat)
+                }
+                // Cannot read it: behave as before rather than lose the repeat.
+                Err(_) => false,
+            };
+            if blocked != repeat_blocked {
+                repeat_blocked = blocked;
+                layout = layout_for(self.platform, &points, repeat_blocked);
+                key = layout_key(&layout);
+                if blocked {
+                    tracing::warn!(
+                        "wake: another repeating power event exists — not touching `pmset \
+                         repeat`, using absolute wake events only"
+                    );
+                }
+            }
         }
 
         let result = schedule_os_wakes(
@@ -278,15 +513,59 @@ impl WakeEngine {
             &points,
             now,
             allow_admin,
+            armed.has_repeat,
+            repeat_blocked,
+            &self.task_env,
         )
         .await;
+        // A cancel that needs root, asked of a pass that may not ask: nothing
+        // is wrong with any WAKE (there are none to arm) — remember that the
+        // old one is still there, and do not retry on every pass.
+        if points.is_empty()
+            && mac
+            && !allow_admin
+            && !result.ok
+            && result.reason.as_deref() == Some("permission")
+        {
+            let owed = Armed {
+                key: Some(key),
+                valid_until: None,
+                has_repeat: armed.has_repeat,
+                cancel_pending: true,
+                repeat_blocked: false,
+            };
+            *lock_recover(&self.armed) = owed.clone();
+            self.persist(&owed, now).await;
+            return if wake_from_sleep {
+                WakeResult::ok(0, None)
+            } else {
+                WakeResult::fail(WakeErrorReason::Disabled, None)
+            };
+        }
         if result.ok {
             // Record the applied set — INCLUDING the empty key after a clear, so a
             // later re-add of the same time is recognised as a real change and
             // re-registers (rather than dedup'ing against a now-cancelled timer).
-            *lock_recover(&self.last_key) = Some(key);
+            let now_armed = Armed {
+                key: Some(key),
+                valid_until: coverage_end(&layout, now),
+                // Blocked: our repeat (if any) was left alone, not replaced.
+                has_repeat: if repeat_blocked {
+                    armed.has_repeat
+                } else {
+                    mac && !layout.weekly.is_empty()
+                },
+                cancel_pending: false,
+                repeat_blocked,
+            };
+            *lock_recover(&self.armed) = now_armed.clone();
+            self.persist(&now_armed, now).await;
         }
-        result
+        if wake_from_sleep {
+            result
+        } else {
+            WakeResult::fail(WakeErrorReason::Disabled, None)
+        }
     }
 
     /// Schedule the manual test-wake `seconds_ahead` from `now` — **beside** the
@@ -374,6 +653,59 @@ impl WakeEngine {
 //   Scheduling
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// The layout `platform` can hold: macOS has ONE repeating wake event, Windows
+/// a task with any number of weekly triggers.
+fn layout_for(
+    platform: WakePlatform,
+    points: &[NaiveDateTime],
+    repeat_blocked: bool,
+) -> WakeLayout {
+    match platform {
+        WakePlatform::MacArm | WakePlatform::MacIntel => {
+            plan_wake_layout(points, if repeat_blocked { 0 } else { 1 })
+        }
+        _ => plan_wake_layout(points, usize::MAX),
+    }
+}
+
+/// The stable tag a persisted state carries for its platform.
+fn platform_tag(platform: WakePlatform) -> &'static str {
+    match platform {
+        WakePlatform::MacArm => "mac-arm",
+        WakePlatform::MacIntel => "mac-intel",
+        WakePlatform::Win => "win",
+        WakePlatform::Linux => "linux",
+        WakePlatform::Other => "other",
+    }
+}
+
+/// A persisted state back to the in-memory one — `None` when it is not ours
+/// (another platform) or its absolute events have already run out.
+fn armed_from_state(
+    state: &ArmedState,
+    platform: WakePlatform,
+    now: NaiveDateTime,
+) -> Option<Armed> {
+    if state.platform != platform_tag(platform) {
+        return None;
+    }
+    let valid_until = match &state.valid_until {
+        Some(iso) => Some(NaiveDateTime::parse_from_str(iso, "%Y-%m-%dT%H:%M:%S").ok()?),
+        None => None,
+    };
+    if valid_until.is_some_and(|v| v <= now) {
+        return None;
+    }
+    Some(Armed {
+        key: Some(state.key.clone()),
+        valid_until,
+        has_repeat: state.has_repeat,
+        cancel_pending: state.cancel_pending,
+        repeat_blocked: state.repeat_blocked,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn schedule_os_wakes(
     shell: &dyn Shell,
     timers: &dyn WaitableTimers,
@@ -381,36 +713,66 @@ async fn schedule_os_wakes(
     points: &[NaiveDateTime],
     now: NaiveDateTime,
     allow_admin: bool,
+    had_repeat: bool,
+    repeat_blocked: bool,
+    task_env: &TaskEnv,
 ) -> WakeResult {
     match platform {
         WakePlatform::MacArm | WakePlatform::MacIntel => {
-            schedule_mac(shell, points, allow_admin).await
+            schedule_mac(shell, points, allow_admin, had_repeat, repeat_blocked).await
         }
-        WakePlatform::Win => schedule_windows(timers, points, now, TimerSlot::Schedule),
+        WakePlatform::Win => schedule_windows_task(shell, timers, points, now, task_env).await,
         _ => WakeResult::fail(WakeErrorReason::Unsupported, None),
     }
 }
 
 /// macOS ladder: cancel ours, try each `pmset` unelevated, and only if some
-/// failed escalate to ONE admin prompt covering the whole set.
+/// failed escalate to ONE admin prompt covering the whole layout.
+///
+/// The layout (A3): ONE `pmset repeat wakeorpoweron` event for the most common
+/// weekly time — installed once, valid until somebody removes it — plus absolute
+/// `schedule wake` events for everything the repeating event does not cover.
+/// `had_repeat` says a repeating event of ours is installed, so a plan that no
+/// longer has a weekly slot cancels it.
 async fn schedule_mac(
     shell: &dyn Shell,
     points: &[NaiveDateTime],
     allow_admin: bool,
+    had_repeat: bool,
+    repeat_blocked: bool,
 ) -> WakeResult {
     // Clear our previously-scheduled wakes (best-effort). Scoped to
     // `WAKE_OWNER`, which the manual test-wake deliberately does NOT share: a
     // reschedule replaces the SCHEDULE's wakes, not every wake in the app.
     let _ = run_text(shell, &plan_mac_cancel_all(WAKE_OWNER)).await;
 
-    if points.is_empty() {
+    // Blocked (somebody else's repeating event): no weekly part at all, and no
+    // `repeat cancel` either — it would clear THEIR event as well.
+    let layout = plan_wake_layout(points, if repeat_blocked { 0 } else { 1 });
+    let mut cmds: Vec<MacWake> = Vec::new();
+    match layout.weekly.first() {
+        Some(w) => cmds.push(MacWake::Repeat(w.clone())),
+        None if had_repeat && !repeat_blocked => cmds.push(MacWake::CancelRepeat),
+        None => {}
+    }
+    cmds.extend(layout.one_offs.iter().map(|d| MacWake::At(*d)));
+    if cmds.is_empty() {
         return WakeResult::ok(0, None);
     }
-    file_mac_wakes(shell, points, allow_admin, WAKE_OWNER).await
+    file_mac_cmds(
+        shell,
+        &cmds,
+        points.len() as u32,
+        points.first().map(fmt_local),
+        allow_admin,
+        WAKE_OWNER,
+    )
+    .await
 }
 
-/// File `points` under `owner`: each `pmset` unelevated first, and only if some
-/// failed escalate to ONE admin prompt covering the whole set.
+/// File absolute `points` under `owner` (the test-wake's path): each `pmset`
+/// unelevated first, and only if some failed escalate to ONE admin prompt
+/// covering the whole set.
 ///
 /// Clearing whatever was there before is the CALLER's job, because the two owners
 /// clear differently — the real schedule sweeps its whole label, the test-wake
@@ -421,17 +783,37 @@ async fn file_mac_wakes(
     allow_admin: bool,
     owner: &str,
 ) -> WakeResult {
-    let mut scheduled = 0u32;
-    for d in points {
-        if run_text(shell, &plan_mac_schedule_one(*d, owner))
-            .await
-            .is_ok()
-        {
-            scheduled += 1;
+    let cmds: Vec<MacWake> = points.iter().map(|d| MacWake::At(*d)).collect();
+    file_mac_cmds(
+        shell,
+        &cmds,
+        points.len() as u32,
+        points.first().map(fmt_local),
+        allow_admin,
+        owner,
+    )
+    .await
+}
+
+/// Run `cmds` unelevated one by one; if every one worked, report `count`/`next`.
+/// Otherwise — and only when `allow_admin` — escalate to ONE `osascript` prompt
+/// that runs the whole list.
+async fn file_mac_cmds(
+    shell: &dyn Shell,
+    cmds: &[MacWake],
+    count: u32,
+    next: Option<String>,
+    allow_admin: bool,
+    owner: &str,
+) -> WakeResult {
+    let mut done = 0usize;
+    for c in cmds {
+        if run_text(shell, &plan_mac_wake(c, owner)).await.is_ok() {
+            done += 1;
         }
     }
-    if scheduled as usize == points.len() {
-        return WakeResult::ok(scheduled, points.first().map(fmt_local));
+    if done == cmds.len() {
+        return WakeResult::ok(count, next);
     }
 
     if !allow_admin {
@@ -440,8 +822,8 @@ async fn file_mac_wakes(
         return WakeResult::fail(WakeErrorReason::Permission, None);
     }
 
-    match run_text(shell, &plan_mac_elevated_schedule(points, owner)).await {
-        Ok(_) => WakeResult::ok(points.len() as u32, points.first().map(fmt_local)),
+    match run_text(shell, &plan_mac_elevated_layout(cmds, owner)).await {
+        Ok(_) => WakeResult::ok(count, next),
         Err(msg) => {
             if is_admin_prompt_cancel(&msg) {
                 WakeResult::fail(WakeErrorReason::Cancelled, None)
@@ -494,6 +876,71 @@ fn schedule_windows(
     match timers.arm(slot, &plans) {
         Ok(count) => WakeResult::ok(count, next),
         Err(msg) => WakeResult::fail(WakeErrorReason::Error, Some(msg)),
+    }
+}
+
+/// Windows (A3): the wake is a per-user Task Scheduler task — `WakeToRun`, one
+/// weekly trigger per distinct time, action «start SundayRec `--scheduled`». It
+/// outlives the app, wakes the machine and relaunches SundayRec, and needs no
+/// admin. Replaces the in-process relative `SetWaitableTimer`, which died with
+/// the process and with the 2-minute unattended-sleep timeout.
+///
+/// `/Create /F` replaces the task, so a changed plan is delete-and-recreate in
+/// one call. An empty plan deletes the task. If the task cannot be created
+/// (policy, a missing `schtasks`), the in-process timers are armed as before
+/// rather than leaving the machine with nothing — the message says so.
+///
+/// ⚠️ HARDWARE-UNVERIFIED: compiled on every host (it is plain `std` + the
+/// `schtasks` plan), run only on Windows.
+async fn schedule_windows_task(
+    shell: &dyn Shell,
+    timers: &dyn WaitableTimers,
+    points: &[NaiveDateTime],
+    now: NaiveDateTime,
+    env: &TaskEnv,
+) -> WakeResult {
+    if points.is_empty() {
+        // Nothing to wake for: remove the task (and any in-process timer). A
+        // missing task is not an error.
+        let _ = run_text(shell, &plan_win_task_delete(&env.task_name)).await;
+        let _ = run_text(shell, &plan_win_task_delete(WIN_TASK_NAME_LEGACY)).await;
+        timers.clear(TimerSlot::Schedule);
+        return WakeResult::ok(0, None);
+    }
+    let layout = plan_wake_layout(points, usize::MAX);
+    let xml = win_wake_task_xml(&layout, &env.exe, SCHEDULED_ARG, now);
+    let staged = std::fs::write(&env.xml_path, utf16le_with_bom(&xml))
+        .map_err(|e| format!("could not stage the task XML: {e}"));
+    let created = match staged {
+        Ok(()) => {
+            run_text(
+                shell,
+                &plan_win_task_create(&env.task_name, &env.xml_path.to_string_lossy()),
+            )
+            .await
+        }
+        Err(e) => Err(e),
+    };
+    let _ = std::fs::remove_file(&env.xml_path);
+    match created {
+        Ok(_) => {
+            // The task owns the wake now; an in-process timer from an older
+            // build or an earlier fallback would only double it.
+            timers.clear(TimerSlot::Schedule);
+            // The first build's machine-wide name: this user's task replaces it.
+            let _ = run_text(shell, &plan_win_task_delete(WIN_TASK_NAME_LEGACY)).await;
+            WakeResult::ok(points.len() as u32, points.first().map(fmt_local))
+        }
+        Err(msg) => {
+            tracing::warn!(
+                "wake: the Task Scheduler task could not be created ({msg}) — arming the in-process timers instead"
+            );
+            let mut res = schedule_windows(timers, points, now, TimerSlot::Schedule);
+            if res.ok {
+                res.message = Some(format!("task_failed: {msg}"));
+            }
+            res
+        }
     }
 }
 
@@ -702,16 +1149,33 @@ async fn verify_with(
     iokit: Option<Vec<VerifiedWake>>,
     expected: &[NaiveDateTime],
 ) -> WakeStatus {
-    let observed = observed_wakes(shell, platform, iokit).await;
+    let now = chrono::Local::now().naive_local();
+    let observed = observed_wakes(shell, platform, iokit, now).await;
     let on_battery = check_power_source(shell, platform).await;
     let standby_enabled = check_standby(shell, platform).await;
+    // Windows: the Task Scheduler task holds its NEXT trigger as the OS wake
+    // timer, not all eight weeks of them — so only the next expected wake can be
+    // found in `powercfg -waketimers`. (macOS expands its repeating event into
+    // the whole window, see `observed_wakes`.)
+    let compared: &[NaiveDateTime] = match platform {
+        WakePlatform::Win => &expected[..expected.len().min(1)],
+        _ => expected,
+    };
     let (has_mismatch, _missing) =
-        compare_expected_to_observed(expected, &observed, WAKE_MATCH_TOLERANCE_MS);
+        compare_expected_to_observed(compared, &observed, WAKE_MATCH_TOLERANCE_MS);
 
+    // The lists are verdict inputs over the whole 8-week window; the panel shows
+    // the next two weeks, as it always did.
+    let shown_until = now + chrono::Duration::days(14);
     WakeStatus {
-        expected_wakes: expected.iter().map(fmt_local).collect(),
+        expected_wakes: expected
+            .iter()
+            .filter(|d| **d <= shown_until)
+            .map(fmt_local)
+            .collect(),
         observed_wakes: observed
             .into_iter()
+            .filter(|o| o.scheduled_at <= shown_until)
             .map(|o| ObservedWake {
                 scheduled_at: fmt_local(&o.scheduled_at),
                 owner_label: o.owner_label,
@@ -725,26 +1189,38 @@ async fn verify_with(
 
 /// What the OS says it has scheduled.
 ///
-/// On macOS the IOKit answer wins when it has anything to say; an EMPTY IOKit
-/// answer still falls through to `pmset -g sched`, because the two sources are
-/// known to disagree on Apple Silicon and reporting "nothing scheduled" would
-/// make the UI tell the user to re-register a wake that already exists.
+/// On macOS the IOKit answer wins for the ABSOLUTE events when it has anything to
+/// say; an EMPTY IOKit answer still falls through to `pmset -g sched`, because
+/// the two sources are known to disagree on Apple Silicon and reporting
+/// "nothing scheduled" would make the UI tell the user to re-register a wake
+/// that already exists. The REPEATING event (A3) is only in the `pmset -g sched`
+/// text, so that is read either way and expanded into concrete instants over the
+/// wake horizon — the same list of points the expected side is held against.
 async fn observed_wakes(
     shell: &dyn Shell,
     platform: WakePlatform,
     iokit: Option<Vec<VerifiedWake>>,
+    now: NaiveDateTime,
 ) -> Vec<VerifiedWake> {
     match platform {
         WakePlatform::MacArm | WakePlatform::MacIntel => {
-            if let Some(wakes) = iokit
-                && !wakes.is_empty()
-            {
-                return wakes;
+            let text = run_text(shell, &plan_mac_sched()).await.ok();
+            let mut observed = match iokit {
+                Some(wakes) if !wakes.is_empty() => wakes,
+                _ => text
+                    .as_deref()
+                    .map(|t| parse_pmset_sched(t, Some(Utc::now().year_ce().1 as i32)))
+                    .unwrap_or_default(),
+            };
+            if let Some(t) = text.as_deref() {
+                observed.extend(expand_weekly(
+                    &parse_pmset_repeating(t),
+                    now - chrono::Duration::minutes(1),
+                    now + chrono::Duration::days(WAKE_HORIZON_DAYS),
+                    "pmset repeat",
+                ));
             }
-            match run_text(shell, &plan_mac_sched()).await {
-                Ok(out) => parse_pmset_sched(&out, Some(Utc::now().year_ce().1 as i32)),
-                Err(_) => Vec::new(),
-            }
+            observed
         }
         WakePlatform::Win => match run_text(shell, &plan_win_waketimers()).await {
             Ok(out) => parse_powercfg_waketimers(&out),
@@ -879,6 +1355,14 @@ mod tests {
         }
     }
 
+    fn test_task_env() -> TaskEnv {
+        TaskEnv {
+            exe: r"C:\Program Files\SundayRec\SundayRec.exe".to_string(),
+            xml_path: std::env::temp_dir().join("sundayrec-wake-test-env.xml"),
+            task_name: "SundayRec\\Wake-tester".to_string(),
+        }
+    }
+
     fn no_timers() -> Arc<dyn WaitableTimers> {
         Arc::new(FakeTimers::default())
     }
@@ -921,7 +1405,9 @@ mod tests {
         let shell = Arc::new(FakeShell::new());
         let res = schedule_mac(
             shell.as_ref(),
-            &[dtm("2026-05-31 10:20"), dtm("2026-06-07 10:20")],
+            &[dtm("2026-05-31 10:20"), dtm("2026-06-10 10:20")],
+            false,
+            false,
             false,
         )
         .await;
@@ -934,7 +1420,7 @@ mod tests {
         assert_eq!(log[0], "pmset schedule cancelall SundayRec");
         assert_eq!(log.len(), 3);
         assert!(log[1].contains("05/31/26 10:20:00"));
-        assert!(log[2].contains("06/07/26 10:20:00"));
+        assert!(log[2].contains("06/10/26 10:20:00"));
         // The happy path must NOT raise an admin prompt.
         assert_eq!(shell.count("osascript"), 0);
     }
@@ -946,12 +1432,14 @@ mod tests {
         // reported failure the UI can surface.
         let shell = Arc::new(
             FakeShell::new()
-                .on("06/07/26", Ok(CmdOutput::failed(1, "not authorized")))
+                .on("06/10/26", Ok(CmdOutput::failed(1, "not authorized")))
                 .otherwise(Ok(CmdOutput::ok(""))),
         );
         let res = schedule_mac(
             shell.as_ref(),
-            &[dtm("2026-05-31 10:20"), dtm("2026-06-07 10:20")],
+            &[dtm("2026-05-31 10:20"), dtm("2026-06-10 10:20")],
+            false,
+            false,
             false,
         )
         .await;
@@ -968,8 +1456,8 @@ mod tests {
                 .on("schedule wake", Ok(CmdOutput::failed(1, "not authorized")))
                 .otherwise(Ok(CmdOutput::ok(""))),
         );
-        let points = [dtm("2026-05-31 10:20"), dtm("2026-06-07 10:20")];
-        let res = schedule_mac(shell.as_ref(), &points, true).await;
+        let points = [dtm("2026-05-31 10:20"), dtm("2026-06-10 10:20")];
+        let res = schedule_mac(shell.as_ref(), &points, true, false, false).await;
         assert!(res.ok);
         assert_eq!(res.count, Some(2));
         // ONE prompt, not one per wake point — two password dialogs in a row is
@@ -981,7 +1469,7 @@ mod tests {
             .find(|l| l.contains("osascript"))
             .unwrap();
         assert!(script.contains("05/31/26 10:20:00"));
-        assert!(script.contains("06/07/26 10:20:00"));
+        assert!(script.contains("06/10/26 10:20:00"));
     }
 
     #[tokio::test]
@@ -997,7 +1485,14 @@ mod tests {
                 )
                 .otherwise(Ok(CmdOutput::failed(1, "not authorized"))),
         );
-        let res = schedule_mac(shell.as_ref(), &[dtm("2026-05-31 10:20")], true).await;
+        let res = schedule_mac(
+            shell.as_ref(),
+            &[dtm("2026-05-31 10:20")],
+            true,
+            false,
+            false,
+        )
+        .await;
         assert!(!res.ok);
         assert_eq!(res.reason.as_deref(), Some("cancelled"));
         assert!(res.message.is_none());
@@ -1013,7 +1508,14 @@ mod tests {
                 )
                 .otherwise(Ok(CmdOutput::failed(1, "not authorized"))),
         );
-        let res = schedule_mac(shell.as_ref(), &[dtm("2026-05-31 10:20")], true).await;
+        let res = schedule_mac(
+            shell.as_ref(),
+            &[dtm("2026-05-31 10:20")],
+            true,
+            false,
+            false,
+        )
+        .await;
         assert_eq!(res.reason.as_deref(), Some("permission"));
         assert!(res.message.unwrap().contains("Operation not permitted"));
     }
@@ -1021,7 +1523,7 @@ mod tests {
     #[tokio::test]
     async fn mac_empty_schedule_cancels_and_registers_nothing() {
         let shell = Arc::new(FakeShell::new());
-        let res = schedule_mac(shell.as_ref(), &[], true).await;
+        let res = schedule_mac(shell.as_ref(), &[], true, false, false).await;
         assert!(res.ok);
         assert_eq!(res.count, Some(0));
         assert_eq!(shell.log(), vec!["pmset schedule cancelall SundayRec"]);
@@ -1107,6 +1609,9 @@ mod tests {
             &[dtm("2026-05-31 10:20")],
             dtm("2026-05-31 10:00"),
             true,
+            false,
+            false,
+            &test_task_env(),
         )
         .await;
         assert_eq!(res.reason.as_deref(), Some("unsupported"));
@@ -1151,7 +1656,7 @@ mod tests {
         assert!(engine.reschedule(&upcoming, now, true, false).await.ok);
         // Schedule emptied → cancel, and the empty key is recorded.
         assert!(engine.reschedule(&[], now, true, false).await.ok);
-        assert_eq!(lock_recover(&engine.last_key).as_deref(), Some(""));
+        assert_eq!(lock_recover(&engine.armed).key.as_deref(), Some(""));
 
         let before = shell.count("schedule wake");
         // Re-add the very same time: this MUST reach the OS again.
@@ -1176,6 +1681,90 @@ mod tests {
             .await;
         assert_eq!(res.reason.as_deref(), Some("disabled"));
         assert!(shell.log().is_empty());
+    }
+
+    // ── An emptied plan and a switched-off wake take the OS wake down (3, 4) ──
+
+    /// A mac shell that refuses every `pmset repeat` (no root) but not the rest.
+    fn no_root_for_repeat() -> Arc<FakeShell> {
+        Arc::new(FakeShell::new().otherwise(Ok(CmdOutput::failed(1, "not authorized"))))
+    }
+
+    #[tokio::test]
+    async fn an_emptied_plan_that_cannot_cancel_the_repeat_is_not_a_wake_failure() {
+        let now = dtm("2026-05-30 12:00");
+        let ok = Arc::new(FakeShell::new());
+        let engine = WakeEngine::with(ok.clone(), no_timers(), WakePlatform::MacArm);
+        assert!(
+            engine
+                .reschedule(&eight_sundays(), now, true, false)
+                .await
+                .ok
+        );
+        assert!(!engine.cancel_pending());
+
+        // The plan is emptied; the background pass has no root.
+        let refusing = no_root_for_repeat();
+        let engine2 = WakeEngine::with(refusing.clone(), no_timers(), WakePlatform::MacArm);
+        *lock_recover(&engine2.armed) = lock_recover(&engine.armed).clone();
+        assert!(lock_recover(&engine2.armed).has_repeat);
+        let res = engine2.reschedule(&[], now, true, false).await;
+        assert!(res.ok, "no wake points: nothing is «not armed»: {res:?}");
+        assert!(engine2.cancel_pending(), "the owed cancel is remembered");
+
+        // …and the next pass does not try (and fail) again.
+        let tried = refusing.log().len();
+        let res = engine2.reschedule(&[], now, true, false).await;
+        assert!(res.ok);
+        assert_eq!(refusing.log().len(), tried, "retried on every pass");
+
+        // An admin-capable reschedule takes it down and clears the debt.
+        let admin = Arc::new(FakeShell::new());
+        let engine3 = WakeEngine::with(admin.clone(), no_timers(), WakePlatform::MacArm);
+        *lock_recover(&engine3.armed) = lock_recover(&engine2.armed).clone();
+        let res = engine3.reschedule(&[], now, true, true).await;
+        assert!(res.ok);
+        assert!(!engine3.cancel_pending());
+        assert!(admin.count("repeat cancel") >= 1, "{:?}", admin.log());
+    }
+
+    #[tokio::test]
+    async fn turning_wake_off_takes_the_windows_task_down() {
+        let now = dtm("2026-05-30 12:00");
+        let shell = Arc::new(FakeShell::new());
+        let engine = WakeEngine::with(shell.clone(), no_timers(), WakePlatform::Win);
+        assert!(
+            engine
+                .reschedule(&eight_sundays(), now, true, false)
+                .await
+                .ok
+        );
+        let own = "schtasks /Delete /TN SundayRec\\Wake-tester";
+        assert_eq!(shell.count(own), 0);
+
+        let res = engine.reschedule(&eight_sundays(), now, false, false).await;
+        assert_eq!(res.reason.as_deref(), Some("disabled"));
+        assert_eq!(shell.count(own), 1, "{:?}", shell.log());
+        // Off and cleared: further passes touch nothing.
+        let n = shell.log().len();
+        let _ = engine.reschedule(&eight_sundays(), now, false, false).await;
+        assert_eq!(shell.log().len(), n);
+    }
+
+    #[tokio::test]
+    async fn turning_wake_off_cancels_the_mac_repeat_when_it_can() {
+        let now = dtm("2026-05-30 12:00");
+        let shell = Arc::new(FakeShell::new());
+        let engine = WakeEngine::with(shell.clone(), no_timers(), WakePlatform::MacArm);
+        assert!(
+            engine
+                .reschedule(&eight_sundays(), now, true, false)
+                .await
+                .ok
+        );
+        let res = engine.reschedule(&eight_sundays(), now, false, false).await;
+        assert_eq!(res.reason.as_deref(), Some("disabled"));
+        assert!(shell.count("repeat cancel") >= 1, "{:?}", shell.log());
     }
 
     // ── The test-wake lives BESIDE the schedule (F2-W3) ─────────────────────
@@ -1311,16 +1900,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn windows_test_wake_and_its_cancel_leave_the_schedule_slot_armed() {
-        // The same story on the platform where the clear is unavoidable: the two
-        // sets are different slots, so the test-wake's clear-then-arm cannot
-        // reach the schedule's timers.
+    async fn windows_test_wake_and_its_cancel_leave_the_schedule_task_alone() {
+        // The same story on the platform where the clear is unavoidable. Since A3
+        // the real schedule is a Task Scheduler task, and the manual test-wake is
+        // an in-process timer in its own slot: neither can reach the other.
         let timers = Arc::new(FakeTimers::default());
-        let engine = WakeEngine::with(
-            Arc::new(FakeShell::new()),
-            timers.clone(),
-            WakePlatform::Win,
-        );
+        let shell = Arc::new(FakeShell::new());
+        let engine = WakeEngine::with(shell.clone(), timers.clone(), WakePlatform::Win);
         let upcoming = [dtm("2026-05-31 11:00")];
 
         assert!(
@@ -1329,30 +1915,29 @@ mod tests {
                 .await
                 .ok
         );
-        assert_eq!(
-            timers.armed_in(TimerSlot::Schedule),
-            vec!["2026-05-31T10:50:00"]
-        );
+        assert_eq!(shell.count("schtasks /Create"), 1);
+        assert!(timers.armed_in(TimerSlot::Schedule).is_empty());
+        let task_calls = shell.count("schtasks");
+        let own_deletes = shell.count("schtasks /Delete /TN SundayRec\\Wake-tester");
 
         assert!(engine.schedule_test(120, saturday()).await.ok);
-        assert_eq!(
-            timers.armed_in(TimerSlot::Schedule),
-            vec!["2026-05-31T10:50:00"],
-            "the test-wake cleared the schedule's timers"
-        );
         assert_eq!(
             timers.armed_in(TimerSlot::Test),
             vec!["2026-05-30T12:02:00"]
         );
+        assert_eq!(
+            shell.count("schtasks"),
+            task_calls,
+            "the test-wake touched the task"
+        );
 
         assert!(engine.cancel_test().await);
-        assert_eq!(
-            timers.armed_in(TimerSlot::Schedule),
-            vec!["2026-05-31T10:50:00"],
-            "cancelling the test-wake cleared the schedule's timers"
-        );
         assert!(timers.armed_in(TimerSlot::Test).is_empty());
-        // The schedule's slot was cleared exactly once — by its own reschedule.
+        assert_eq!(
+            shell.count("schtasks /Delete /TN SundayRec\\Wake-tester"),
+            own_deletes
+        );
+        // The schedule's slot was cleared only by its own reschedule.
         assert_eq!(timers.clears(TimerSlot::Schedule), 1);
     }
 
@@ -1374,16 +1959,24 @@ mod tests {
     // ── Verification reads ──────────────────────────────────────────────────
 
     #[tokio::test]
-    async fn mac_observed_wakes_prefer_iokit_and_skip_the_pmset_spawn() {
+    async fn mac_observed_wakes_prefer_iokit_for_absolute_events() {
         let shell = Arc::new(FakeShell::new().otherwise(Err("pmset must not run".into())));
         let iokit = vec![VerifiedWake {
             scheduled_at: dtm("2026-05-31 10:20"),
             owner_label: "SundayRec".into(),
         }];
-        let got = observed_wakes(shell.as_ref(), WakePlatform::MacArm, Some(iokit)).await;
+        let got = observed_wakes(
+            shell.as_ref(),
+            WakePlatform::MacArm,
+            Some(iokit),
+            dtm("2026-05-31 10:00"),
+        )
+        .await;
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].owner_label, "SundayRec");
-        assert_eq!(shell.count("pmset"), 0);
+        // IOKit has no repeating events: `pmset -g sched` is read once for those
+        // (A3) — and only once, not as the fallback ladder as well.
+        assert_eq!(shell.count("pmset"), 1);
     }
 
     #[tokio::test]
@@ -1393,7 +1986,13 @@ mod tests {
         // missing and prompt a pointless admin re-register.
         let sched = "Scheduled power events:\n [0]  wake at 5/31/2026 10:20:00 by 'SundayRec'\n";
         let shell = Arc::new(FakeShell::new().on("pmset -g sched", Ok(CmdOutput::ok(sched))));
-        let got = observed_wakes(shell.as_ref(), WakePlatform::MacArm, Some(Vec::new())).await;
+        let got = observed_wakes(
+            shell.as_ref(),
+            WakePlatform::MacArm,
+            Some(Vec::new()),
+            dtm("2026-05-31 10:00"),
+        )
+        .await;
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].scheduled_at, dtm("2026-05-31 10:20"));
         assert_eq!(shell.count("pmset -g sched"), 1);
@@ -1431,7 +2030,7 @@ mod tests {
     #[tokio::test]
     async fn verify_flags_a_mismatch_when_the_os_is_missing_one_of_our_wakes() {
         let shell = Arc::new(FakeShell::new().otherwise(Ok(CmdOutput::ok(""))));
-        let expected = [dtm("2026-05-31 10:20"), dtm("2026-06-07 10:20")];
+        let expected = [dtm("2026-05-31 10:20"), dtm("2026-06-10 10:20")];
         let iokit = vec![VerifiedWake {
             scheduled_at: dtm("2026-05-31 10:20"),
             owner_label: "SundayRec".into(),
@@ -1500,7 +2099,7 @@ mod tests {
         // triggers exist to prevent — a settings change is one of them
         // precisely because a blind (un-keyed) cache would otherwise serve a
         // stale mismatch for up to `WAKE_VERIFY_CACHE_TTL` after it.
-        let other_key = key_of(&[dtm("2026-06-07 10:20")]);
+        let other_key = key_of(&[dtm("2026-06-10 10:20")]);
         assert!(
             cached_wake_status(&other_key).is_none(),
             "a changed schedule must not read the previous schedule's cached verdict"
@@ -1522,5 +2121,324 @@ mod tests {
         // stray `Some` here would be a fixture only this test knows about,
         // silently changing whatever runs next in the same process.
         *lock_recover(&WAKE_VERIFY_CACHE) = None;
+    }
+
+    // ── A3: the layout — pmset repeat, persisted arming, the Windows task ─────
+
+    /// Eight Sundays 10:20 starting 2026-05-31 (starts at 10:30).
+    fn eight_sundays() -> Vec<NaiveDateTime> {
+        (0..8)
+            .map(|w| dtm("2026-05-31 10:30") + chrono::Duration::weeks(w))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn mac_never_replaces_somebody_elses_repeating_event() {
+        let now = dtm("2026-05-30 12:00");
+        let shell = Arc::new(FakeShell::new().on(
+            "pmset -g sched",
+            Ok(CmdOutput::ok(
+                "Repeating power events:\n  shutdown at 11:00PM every day\n",
+            )),
+        ));
+        let engine = WakeEngine::with(shell.clone(), no_timers(), WakePlatform::MacArm);
+        let res = engine.reschedule(&eight_sundays(), now, true, false).await;
+        assert!(res.ok, "{res:?}");
+        assert_eq!(shell.count("pmset repeat"), 0, "{:?}", shell.log());
+        assert_eq!(shell.count("schedule wake"), 8, "absolute events instead");
+        // The decision is remembered, so the next pass is a no-op.
+        let n = shell.log().len();
+        assert!(
+            engine
+                .reschedule(&eight_sundays(), now, true, false)
+                .await
+                .ok
+        );
+        assert_eq!(shell.log().len(), n);
+        // …and emptying the plan does not `repeat cancel` their event either.
+        let _ = engine.reschedule(&[], now, true, true).await;
+        assert_eq!(shell.count("pmset repeat"), 0, "{:?}", shell.log());
+    }
+
+    #[tokio::test]
+    async fn mac_files_one_repeating_event_for_a_weekly_slot_not_eight_absolute_ones() {
+        let shell = Arc::new(FakeShell::new());
+        let engine = WakeEngine::with(shell.clone(), no_timers(), WakePlatform::MacArm);
+        let res = engine
+            .reschedule(&eight_sundays(), dtm("2026-05-30 12:00"), true, false)
+            .await;
+        assert!(res.ok);
+        assert_eq!(shell.count("pmset repeat wakeorpoweron U 10:20:00"), 1);
+        assert_eq!(
+            shell.count("schedule wake"),
+            0,
+            "no absolute events for a pure weekly plan"
+        );
+        assert_eq!(shell.count("osascript"), 0);
+    }
+
+    #[tokio::test]
+    async fn mac_escalates_the_repeat_and_the_absolute_events_in_one_prompt() {
+        // Sunday 10:30 weekly (repeat) + Wednesday 18:30 at a second time → one repeat + 8 absolute.
+        let mut starts = eight_sundays();
+        starts.extend((0..8).map(|w| dtm("2026-06-03 18:30") + chrono::Duration::weeks(w)));
+        let shell = Arc::new(
+            FakeShell::new()
+                .on("osascript", Ok(CmdOutput::ok("")))
+                .on("pmset repeat", Ok(CmdOutput::failed(1, "not authorized")))
+                .otherwise(Ok(CmdOutput::ok(""))),
+        );
+        let engine = WakeEngine::with(shell.clone(), no_timers(), WakePlatform::MacArm);
+        let res = engine
+            .reschedule(&starts, dtm("2026-05-30 12:00"), true, true)
+            .await;
+        assert!(res.ok);
+        assert_eq!(
+            shell.count("osascript"),
+            1,
+            "ONE prompt for the whole layout"
+        );
+        let script = shell
+            .log()
+            .into_iter()
+            .find(|l| l.contains("osascript"))
+            .unwrap();
+        assert!(
+            script.contains("pmset repeat wakeorpoweron 'U'")
+                || script.contains("pmset repeat wakeorpoweron 'W'")
+        );
+        assert!(script.contains("pmset schedule wake"));
+    }
+
+    #[tokio::test]
+    async fn a_plan_that_loses_its_weekly_slot_cancels_the_repeat_we_installed() {
+        let shell = Arc::new(FakeShell::new());
+        let engine = WakeEngine::with(shell.clone(), no_timers(), WakePlatform::MacArm);
+        let now = dtm("2026-05-30 12:00");
+        assert!(
+            engine
+                .reschedule(&eight_sundays(), now, true, false)
+                .await
+                .ok
+        );
+        assert_eq!(shell.count("pmset repeat cancel"), 0);
+        assert!(engine.reschedule(&[], now, true, false).await.ok);
+        assert_eq!(shell.count("pmset repeat cancel"), 1);
+        // …and a plan that never had one does not touch the user's repeating events.
+        let shell2 = Arc::new(FakeShell::new());
+        let engine2 = WakeEngine::with(shell2.clone(), no_timers(), WakePlatform::MacArm);
+        assert!(engine2.reschedule(&[], now, true, true).await.ok);
+        assert_eq!(shell2.count("pmset repeat"), 0);
+    }
+
+    #[tokio::test]
+    async fn the_sliding_horizon_does_not_re_ask_for_the_password_every_day() {
+        let shell = Arc::new(FakeShell::new());
+        let engine = WakeEngine::with(shell.clone(), no_timers(), WakePlatform::MacArm);
+        let starts = eight_sundays();
+        assert!(
+            engine
+                .reschedule(&starts, dtm("2026-05-30 12:00"), true, false)
+                .await
+                .ok
+        );
+        let after_first = shell.log().len();
+        // A week later the first occurrence has passed: same plan, same layout key.
+        let later: Vec<_> = starts[1..].to_vec();
+        assert!(
+            engine
+                .reschedule(&later, dtm("2026-06-06 12:00"), true, false)
+                .await
+                .ok
+        );
+        assert_eq!(
+            shell.log().len(),
+            after_first,
+            "an unchanged plan must be a no-op"
+        );
+    }
+
+    #[tokio::test]
+    async fn absolute_events_are_renewed_a_week_before_they_run_out() {
+        let mut starts = eight_sundays();
+        starts.extend((0..8).map(|w| dtm("2026-06-03 18:30") + chrono::Duration::weeks(w)));
+        let shell = Arc::new(FakeShell::new());
+        let engine = WakeEngine::with(shell.clone(), no_timers(), WakePlatform::MacArm);
+        let now = dtm("2026-05-30 12:00");
+        assert!(engine.reschedule(&starts, now, true, false).await.ok);
+        let after_first = shell.log().len();
+        assert!(
+            engine
+                .reschedule(&starts, now + chrono::Duration::days(20), true, false)
+                .await
+                .ok
+        );
+        assert_eq!(shell.log().len(), after_first);
+        // 50 days later: within the renewal margin of the 56-day coverage.
+        assert!(
+            engine
+                .reschedule(&starts, now + chrono::Duration::days(50), true, false)
+                .await
+                .ok
+        );
+        assert!(
+            shell.log().len() > after_first,
+            "the absolute events were not renewed"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_armed_layout_survives_a_restart_so_nothing_is_re_failed() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = crate::db::store::open_pool(&dir.path().join("t.sqlite"))
+            .await
+            .unwrap();
+        let now = dtm("2026-05-30 12:00");
+        let first = WakeEngine::with(
+            Arc::new(FakeShell::new()),
+            no_timers(),
+            WakePlatform::MacArm,
+        );
+        first.restore(&pool, now).await;
+        assert!(
+            first
+                .reschedule(&eight_sundays(), now, true, false)
+                .await
+                .ok
+        );
+
+        // «Restart»: a fresh engine whose `pmset` would FAIL (no root in the
+        // background). With the persisted state it never gets that far.
+        let failing =
+            Arc::new(FakeShell::new().otherwise(Ok(CmdOutput::failed(1, "not authorized"))));
+        let second = WakeEngine::with(failing.clone(), no_timers(), WakePlatform::MacArm);
+        second.restore(&pool, now).await;
+        let res = second.reschedule(&eight_sundays(), now, true, false).await;
+        assert!(res.ok, "a restart with an unchanged plan must not re-fail");
+        assert!(failing.log().is_empty());
+
+        // A CHANGED plan is a different key and does reach the OS (and fails — the
+        // volunteer is rightly told).
+        let mut changed = eight_sundays();
+        changed.extend((0..8).map(|w| dtm("2026-06-03 18:30") + chrono::Duration::weeks(w)));
+        let res = second.reschedule(&changed, now, true, false).await;
+        assert!(!res.ok);
+        assert_eq!(res.reason.as_deref(), Some("permission"));
+    }
+
+    #[tokio::test]
+    async fn an_armed_state_for_another_platform_or_one_that_ran_out_is_ignored() {
+        let now = dtm("2026-05-30 12:00");
+        let st = |platform: &str, valid_until: Option<&str>| ArmedState {
+            platform: platform.into(),
+            key: "k".into(),
+            valid_until: valid_until.map(String::from),
+            has_repeat: true,
+            cancel_pending: false,
+            repeat_blocked: false,
+            armed_at: "2026-05-01T00:00:00".into(),
+        };
+        assert!(armed_from_state(&st("mac-arm", None), WakePlatform::MacArm, now).is_some());
+        assert!(armed_from_state(&st("win", None), WakePlatform::MacArm, now).is_none());
+        assert!(
+            armed_from_state(
+                &st("mac-arm", Some("2026-05-29T00:00:00")),
+                WakePlatform::MacArm,
+                now
+            )
+            .is_none()
+        );
+        assert!(
+            armed_from_state(
+                &st("mac-arm", Some("2026-07-29T00:00:00")),
+                WakePlatform::MacArm,
+                now
+            )
+            .is_some()
+        );
+    }
+
+    #[tokio::test]
+    async fn windows_creates_the_task_unelevated_and_replaces_the_in_process_timer() {
+        let timers = Arc::new(FakeTimers::default());
+        let shell = Arc::new(FakeShell::new());
+        let engine = WakeEngine::with(shell.clone(), timers.clone(), WakePlatform::Win);
+        let res = engine
+            .reschedule(&eight_sundays(), dtm("2026-05-30 12:00"), true, false)
+            .await;
+        assert!(res.ok);
+        assert_eq!(res.count, Some(8));
+        assert_eq!(
+            shell.count("schtasks /Create /TN SundayRec\\Wake-tester /XML"),
+            1
+        );
+        assert!(
+            !shell
+                .log()
+                .iter()
+                .any(|l| l.contains("/RU") || l.contains("HIGHEST"))
+        );
+        assert!(timers.armed_in(TimerSlot::Schedule).is_empty());
+        // An empty plan removes the task.
+        assert!(
+            engine
+                .reschedule(&[], dtm("2026-05-30 12:00"), true, false)
+                .await
+                .ok
+        );
+        assert_eq!(
+            shell.count("schtasks /Delete /TN SundayRec\\Wake-tester"),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn windows_falls_back_to_the_in_process_timers_when_the_task_cannot_be_created() {
+        let timers = Arc::new(FakeTimers::default());
+        let shell = Arc::new(FakeShell::new().on(
+            "schtasks",
+            Ok(CmdOutput::failed(1, "ERROR: Access is denied.")),
+        ));
+        let engine = WakeEngine::with(shell, timers.clone(), WakePlatform::Win);
+        let res = engine
+            .reschedule(
+                &[dtm("2026-05-31 11:00")],
+                dtm("2026-05-30 12:00"),
+                true,
+                false,
+            )
+            .await;
+        assert!(res.ok);
+        assert_eq!(
+            timers.armed_in(TimerSlot::Schedule),
+            vec!["2026-05-31T10:50:00"]
+        );
+        assert!(res.message.unwrap().starts_with("task_failed"));
+    }
+
+    #[tokio::test]
+    async fn mac_verification_finds_the_repeating_event_the_absolute_reader_cannot_see() {
+        // Expected: the eight Sundays. Observed: only `pmset repeat` — the old
+        // absolute-only read would have called every one of them missing.
+        let now = chrono::Local::now().naive_local();
+        let first_sunday = (0..8)
+            .map(|d| (now + chrono::Duration::days(d)).date())
+            .find(|d| d.weekday() == chrono::Weekday::Sun)
+            .unwrap();
+        let expected: Vec<_> = (0..4)
+            .map(|w| first_sunday.and_hms_opt(10, 20, 0).unwrap() + chrono::Duration::weeks(w))
+            .filter(|d| *d > now)
+            .collect();
+        let sched = "Repeating power events:\n  wakepoweron at 10:20AM every Sunday\n";
+        let shell = FakeShell::new().on("pmset -g sched", Ok(CmdOutput::ok(sched)));
+        let status = verify_with(&shell, WakePlatform::MacArm, Some(Vec::new()), &expected).await;
+        assert!(!status.has_mismatch, "{status:?}");
+        // …and with the repeating event gone, it IS a mismatch.
+        let shell = FakeShell::new().on(
+            "pmset -g sched",
+            Ok(CmdOutput::ok("Scheduled power events:\n")),
+        );
+        let status = verify_with(&shell, WakePlatform::MacArm, Some(Vec::new()), &expected).await;
+        assert!(status.has_mismatch);
     }
 }

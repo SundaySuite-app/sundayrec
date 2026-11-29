@@ -156,6 +156,7 @@ pub(crate) fn plan_manual_in(
     crate::recorder::opts::build_opts_in(
         folder,
         settings,
+        None, // a manual take has no slot
         request.custom_name.as_deref(),
         request.max_minutes.unwrap_or(0),
         request.video,
@@ -780,6 +781,7 @@ mod tests {
             keep_separate_audio: false,
             separate_audio_format: "wav".into(),
             video_flip: false,
+            video_quality: Default::default(),
         }
     }
 
@@ -1170,10 +1172,17 @@ mod tests {
             .expect("hand-off call");
         let engine_call = prod.find(".start(app.clone()").unwrap();
         assert!(wrapper < handoff && handoff < engine_call);
+        // Since A7 the retry loop `start_scheduled` is the one caller of the
+        // hand-off, and fire() and check_missed() both go through it.
         assert_eq!(
             prod.matches("start_with_handoff(").count(),
+            2, // definition + the retry loop
+            "only start_scheduled may call the hand-off"
+        );
+        assert_eq!(
+            prod.matches("start_scheduled(").count(),
             3, // definition + fire + check_missed
-            "both fire() and check_missed() must use it"
+            "both fire() and check_missed() must use the retrying start"
         );
     }
 
@@ -1583,6 +1592,7 @@ mod tests {
         crate::recorder::opts::build_opts_in(
             folder,
             settings,
+            None,
             custom_name.as_deref(),
             max_minutes.unwrap_or(0),
             video,

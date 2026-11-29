@@ -16,6 +16,7 @@
 use chrono::NaiveDateTime;
 
 use sundayrec_core::wake::format_pmset_date;
+use sundayrec_core::wake_layout::{WeeklyWake, pmset_repeat_args};
 
 /// The label `pmset` files our scheduled wakes under. `cancelall` matches on it,
 /// so the schedule and the cancel MUST use the same string.
@@ -157,6 +158,65 @@ pub fn plan_mac_schedule_one(d: NaiveDateTime, owner: &str) -> PlannedCommand {
     )
 }
 
+/// One thing the macOS wake layout asks `pmset` to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MacWake {
+    /// `pmset repeat wakeorpoweron <days> <time>` — the weekly event (A3).
+    Repeat(WeeklyWake),
+    /// `pmset repeat cancel` — remove the repeating event WE installed when the
+    /// plan no longer has a weekly slot. ⚠️ This clears every `pmset repeat`
+    /// event (the OS has no per-type cancel), including a shutdown/sleep one the
+    /// owner set by hand — which is why the caller only asks for it when it
+    /// knows it installed a repeat itself.
+    CancelRepeat,
+    /// `pmset schedule wake <date> <owner>` — one absolute event.
+    At(NaiveDateTime),
+}
+
+/// The un-elevated plan for one [`MacWake`].
+pub fn plan_mac_wake(w: &MacWake, owner: &str) -> PlannedCommand {
+    match w {
+        MacWake::Repeat(weekly) => {
+            let (days, time) = pmset_repeat_args(weekly);
+            PlannedCommand::new("pmset", &["repeat", "wakeorpoweron", &days, &time], 5_000)
+        }
+        MacWake::CancelRepeat => PlannedCommand::new("pmset", &["repeat", "cancel"], 5_000),
+        MacWake::At(d) => plan_mac_schedule_one(*d, owner),
+    }
+}
+
+/// The shell line of one [`MacWake`] for the elevated chain (absolute `pmset`
+/// path, every argument quoted).
+fn mac_wake_shell_line(w: &MacWake, owner: &str) -> String {
+    match w {
+        MacWake::Repeat(weekly) => {
+            let (days, time) = pmset_repeat_args(weekly);
+            format!(
+                "/usr/bin/pmset repeat wakeorpoweron {} {}",
+                shell_quote(&days),
+                shell_quote(&time)
+            )
+        }
+        MacWake::CancelRepeat => "/usr/bin/pmset repeat cancel".to_string(),
+        MacWake::At(d) => format!(
+            "/usr/bin/pmset schedule wake {} {}",
+            shell_quote(&format_pmset_date(*d)),
+            shell_quote(owner)
+        ),
+    }
+}
+
+/// ONE `osascript` admin prompt for a whole [`MacWake`] layout — the repeating
+/// event and every absolute one — chained with `&&`.
+pub fn plan_mac_elevated_layout(cmds: &[MacWake], owner: &str) -> PlannedCommand {
+    let line = cmds
+        .iter()
+        .map(|c| mac_wake_shell_line(c, owner))
+        .collect::<Vec<_>>()
+        .join(" && ");
+    plan_mac_admin_shell(&line, 30_000)
+}
+
 /// The elevated fallback: ONE `osascript` admin prompt that runs every `pmset`
 /// call, chained with `&&` so a failure stops the rest.
 ///
@@ -199,6 +259,24 @@ fn plan_mac_admin_shell(shell_line: &str, timeout_ms: u64) -> PlannedCommand {
         applescript_literal(shell_line)
     );
     PlannedCommand::new("osascript", &["-e", &script], timeout_ms)
+}
+
+/// `schtasks /Create` the per-user wake task from the XML at `xml_path`
+/// (UTF-16, see [`sundayrec_core::wake_layout::utf16le_with_bom`]). `/F`
+/// replaces the task of the same name, so a changed plan is delete-and-recreate
+/// in one call. No `/RU`, no `/RL HIGHEST`: the task is the current user's and
+/// needs no admin.
+pub fn plan_win_task_create(task_name: &str, xml_path: &str) -> PlannedCommand {
+    PlannedCommand::new(
+        "schtasks",
+        &["/Create", "/TN", task_name, "/XML", xml_path, "/F"],
+        15_000,
+    )
+}
+
+/// `schtasks /Delete` the wake task (the plan has no wake points any more).
+pub fn plan_win_task_delete(task_name: &str) -> PlannedCommand {
+    PlannedCommand::new("schtasks", &["/Delete", "/TN", task_name, "/F"], 10_000)
 }
 
 /// `pmset -g` — the full power configuration (standby, autopoweroff, hibernate).
@@ -283,6 +361,46 @@ mod tests {
 
     fn dt(s: &str) -> NaiveDateTime {
         NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").unwrap()
+    }
+
+    #[test]
+    fn the_layout_plans_name_pmset_repeat_and_the_user_level_task() {
+        use chrono::NaiveTime;
+        let weekly = WeeklyWake {
+            days: vec![6],
+            time: NaiveTime::from_hms_opt(10, 50, 0).unwrap(),
+        };
+        assert_eq!(
+            plan_mac_wake(&MacWake::Repeat(weekly.clone()), WAKE_OWNER).rendered(),
+            "pmset repeat wakeorpoweron U 10:50:00"
+        );
+        assert_eq!(
+            plan_mac_wake(&MacWake::CancelRepeat, WAKE_OWNER).rendered(),
+            "pmset repeat cancel"
+        );
+        let elevated = plan_mac_elevated_layout(
+            &[
+                MacWake::Repeat(weekly),
+                MacWake::At(dt("2026-12-10 09:00:00")),
+            ],
+            WAKE_OWNER,
+        );
+        assert_eq!(
+            elevated.args[1],
+            "do shell script \"/usr/bin/pmset repeat wakeorpoweron 'U' '10:50:00' && /usr/bin/pmset schedule wake '12/10/26 09:00:00' 'SundayRec'\" with administrator privileges"
+        );
+        let create = plan_win_task_create("SundayRec\\Wake-anna", r"C:\t\wake.xml");
+        assert!(create.rendered().contains("/TN SundayRec\\Wake-anna"));
+        assert_eq!(create.program, "schtasks");
+        assert!(create.rendered().contains("/XML C:\\t\\wake.xml"));
+        assert!(create.rendered().contains("/F"));
+        // No elevation anywhere in the task plans.
+        assert!(!create.rendered().contains("/RU") && !create.rendered().contains("HIGHEST"));
+        assert!(
+            plan_win_task_delete("SundayRec\\Wake-anna")
+                .rendered()
+                .contains("/Delete /TN SundayRec\\Wake-anna")
+        );
     }
 
     #[test]

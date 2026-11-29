@@ -1,0 +1,178 @@
+/*
+ * Planhelse: prikken øverst til høyre på ukestripa og arket bak den. Prikken er
+ * en stor treffflate (36 px) rundt en liten, tydelig dott; arket er en fast
+ * posisjonert popover over den, som vekke- og varselpopoverne.
+ */
+
+.dotBtn {
+  position: absolute;
+  top: 6px;
+  right: 14px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  cursor: pointer;
+}
+
+.dotBtn:hover,
+.dotBtn[aria-expanded="true"] {
+  background: var(--ink-soft);
+}
+
+.dotBtn:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+}
+
+.dot {
+  width: 14px;
+  height: 14px;
+  border-radius: var(--r-pill);
+  background: var(--good);
+  box-shadow: 0 0 0 4px var(--good-soft);
+}
+
+.dotBtn[data-tone="problem"] .dot {
+  background: var(--warn);
+  box-shadow: 0 0 0 4px var(--warn-soft);
+}
+
+.holder {
+  position: fixed;
+  z-index: var(--z-header);
+  display: flex;
+}
+
+.sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  width: 380px;
+  max-width: calc(100vw - 2 * var(--sp-4));
+  overflow-y: auto;
+  padding: var(--sp-4);
+  border-radius: var(--r);
+  background: var(--raised);
+  border: 1px solid var(--line-2);
+  box-shadow: var(--shadow-toast);
+  text-align: start;
+  animation: rise var(--dur) var(--ease-out);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.ok {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  font-size: var(--fs-base);
+  color: var(--good);
+}
+
+.problems {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.problem {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border-radius: var(--r-sm);
+  border: 1px solid var(--warn-line);
+  background: var(--warn-soft);
+}
+
+.problem[data-severity="error"] {
+  border-color: var(--bad-line);
+  background: var(--bad-soft);
+}
+
+.problemText {
+  font-size: var(--fs-base);
+  color: var(--ink);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.note {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--ink-3);
+}
+
+.refused {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--warn);
+}
+
+.receipt {
+  margin: 0;
+  padding: var(--sp-3);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-base);
+  font-weight: 600;
+}
+
+.receiptOk {
+  color: var(--good);
+  border: 1px solid var(--good-line);
+  background: var(--good-soft);
+}
+
+.receiptBad {
+  color: var(--bad);
+  border: 1px solid var(--bad-line);
+  background: var(--bad-soft);
+}
+
+.logTitle {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--ink-3);
+}
+
+.log {
+  max-height: 180px;
+  margin: 0;
+  padding-inline-start: var(--sp-4);
+  overflow-y: auto;
+  font-size: var(--fs-sm);
+  color: var(--ink-2);
+}
+
+.logBad {
+  color: var(--warn);
+}

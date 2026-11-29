@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ScheduleSlot } from "@legacy/bindings/ScheduleSlot";
 
+import { newSlot } from "./slot-options-core";
 import {
   appendPlacement,
   ceilSnap,
@@ -45,7 +46,7 @@ const slot = (
   start: string,
   stop: string,
   max: number | null = null,
-): ScheduleSlot => ({ days, start, stop, max });
+): ScheduleSlot => ({ ...newSlot(days, start, stop), max });
 
 const SUNDAY_SERVICE = slot([6], "11:00", "12:30");
 
@@ -428,12 +429,7 @@ describe("skriving til slot-listen", () => {
       { index: 0, day: 6 },
       { day: 0, start: 540, duration: 60 },
     );
-    expect(out.slots[0]).toEqual({
-      days: [0],
-      start: "09:00",
-      stop: "10:00",
-      max: null,
-    });
+    expect(out.slots[0]).toEqual(slot([0], "09:00", "10:00"));
     expect(out.slots[1]).toEqual(slots[1]);
     expect(out.ref).toEqual({ index: 0, day: 0 });
     // Inndata er urørt.
@@ -446,12 +442,7 @@ describe("skriving til slot-listen", () => {
       { index: 0, day: 6 },
       { day: 6, start: 480, duration: 600 },
     );
-    expect(out.slots[0]).toEqual({
-      days: [6],
-      start: "08:00",
-      stop: "18:00",
-      max: null,
-    });
+    expect(out.slots[0]).toEqual(slot([6], "08:00", "18:00"));
   });
 
   it("skriver slutt etter midnatt som en stopp som er mindre enn starten", () => {
@@ -471,8 +462,8 @@ describe("skriving til slot-listen", () => {
       { day: 4, start: 720, duration: 30 },
     );
     expect(out.slots).toEqual([
-      { days: [1], start: "10:00", stop: "11:00", max: 70 },
-      { days: [4], start: "12:00", stop: "12:30", max: null },
+      slot([1], "10:00", "11:00", 70),
+      slot([4], "12:00", "12:30"),
     ]);
     expect(out.ref).toEqual({ index: 1, day: 4 });
   });
@@ -506,13 +497,196 @@ describe("skriving til slot-listen", () => {
       duration: 90,
     });
     expect(out.slots).toHaveLength(2);
-    expect(out.slots[1]).toEqual({
-      days: [2],
-      start: "19:00",
-      stop: "20:30",
-      max: null,
-    });
+    expect(out.slots[1]).toEqual(slot([2], "19:00", "20:30"));
     expect(out.ref).toEqual({ index: 1, day: 2 });
+  });
+});
+
+describe("flere valg følger sloten", () => {
+  const named = (): ScheduleSlot => ({
+    ...slot([6], "11:00", "12:30", 100),
+    options: {
+      ...newSlot([], "", "").options,
+      name: "Gudstjeneste",
+      video: true,
+      videoQuality: "1080p60",
+      audioQuality: "flac",
+    },
+    skipDates: ["2026-12-27", "2026-12-20"],
+  });
+
+  it("flytting og strekking beholder navn, video og kvalitet", () => {
+    const slots = [named()];
+    const moved = replaceOccurrence(
+      slots,
+      { index: 0, day: 6 },
+      { day: 6, start: 600, duration: 120 },
+    );
+    expect(moved.slots[0].options).toEqual(slots[0].options);
+    expect(moved.slots[0].skipDates).toEqual(["2026-12-27", "2026-12-20"]);
+    expect(moved.slots[0]).toMatchObject({ start: "10:00", stop: "12:00" });
+  });
+
+  it("til en annen ukedag: hoppede datoer som ikke lenger passer, går", () => {
+    // 27. og 20. des. 2026 er søndager. Slotten flyttes til mandag.
+    const out = replaceOccurrence(
+      [named()],
+      { index: 0, day: 6 },
+      { day: 0, start: 660, duration: 90 },
+    );
+    expect(out.slots[0].options.name).toBe("Gudstjeneste");
+    expect(out.slots[0].skipDates).toEqual([]);
+  });
+
+  it("en engangs-slot tar datoen med seg: én dag til høyre = én dato fram", () => {
+    // 2026-12-24 er en torsdag (3).
+    const once: ScheduleSlot = {
+      ...slot([3], "19:00", "20:00"),
+      date: "2026-12-24",
+      options: { ...named().options },
+    };
+    const out = replaceOccurrence(
+      [once],
+      { index: 0, day: 3 },
+      { day: 4, start: 1140, duration: 60 },
+    );
+    // Uten ukedager: en eldre versjon leser `days` og skal aldri se en ukentlig slot.
+    expect(out.slots[0]).toMatchObject({ days: [], date: "2026-12-25" });
+    expect(out.slots[0].options.name).toBe("Gudstjeneste");
+    // …og over månedsskifte/årsskifte.
+    const eve: ScheduleSlot = { ...once, date: "2026-12-31" };
+    const next = replaceOccurrence(
+      [eve],
+      { index: 0, day: 3 },
+      { day: 4, start: 1140, duration: 60 },
+    );
+    expect(next.slots[0].date).toBe("2027-01-01");
+  });
+
+  it("en engangs-slot ligger på datoens ukedag, ikke på det `days` sier", () => {
+    const once: ScheduleSlot = {
+      ...slot([0, 1], "19:00", "20:00"),
+      date: "2026-12-24", // torsdag
+    };
+    expect(occurrencesOf([once])).toEqual([
+      {
+        index: 0,
+        day: 3,
+        start: 1140,
+        duration: 60,
+        date: "2026-12-24",
+      },
+    ]);
+  });
+
+  it("redigeringens patch vinner: egne valg, dato og hoppede datoer skrives", () => {
+    const patch = {
+      options: { ...newSlot([], "", "").options, name: "Påskeaften" },
+      date: "2027-03-27",
+      skipDates: [],
+    };
+    const out = replaceOccurrence(
+      [SUNDAY_SERVICE],
+      { index: 0, day: 6 },
+      { day: 5, start: 660, duration: 90 },
+      patch,
+    );
+    expect(out.slots[0].options.name).toBe("Påskeaften");
+    expect(out.slots[0].date).toBe("2027-03-27");
+    // Å gjøre den ukentlig igjen: `date: null`.
+    const back = replaceOccurrence(
+      out.slots,
+      { index: 0, day: 5 },
+      { day: 5, start: 660, duration: 90 },
+      { date: null },
+    );
+    expect(back.slots[0].date).toBeNull();
+    expect(back.slots[0].options.name).toBe("Påskeaften");
+    // Engangen er skrevet uten ukedager; ukentlig igjen får dagen tilbake.
+    expect(out.slots[0].days).toEqual([]);
+    expect(back.slots[0].days).toEqual([5]);
+  });
+
+  it("en ny slot kan bære valgene fra første lagring", () => {
+    const out = appendPlacement(
+      [],
+      { day: 6, start: 660, duration: 90 },
+      {
+        options: { ...newSlot([], "", "").options, video: true },
+        date: "2026-12-27",
+      },
+    );
+    expect(out.slots[0].options.video).toBe(true);
+    expect(out.slots[0].date).toBe("2026-12-27");
+    expect(out.slots[0].days).toEqual([]);
+    // …og den leses fortsatt på datoens ukedag (søndag).
+    expect(occurrencesOf(out.slots)[0].day).toBe(6);
+    expect(out.slots[0].skipDates).toEqual([]);
+  });
+
+  it("deleteOccurrence av en engangs-slot fjerner hele sloten", () => {
+    const once: ScheduleSlot = {
+      ...slot([0, 1], "19:00", "20:00"),
+      date: "2026-12-24",
+    };
+    expect(deleteOccurrence([once], { index: 0, day: 3 })).toEqual([]);
+  });
+});
+
+describe("overlapp med datoer", () => {
+  const weekly = slot([6], "11:00", "12:30");
+  const cand = { day: 6 as const, start: 660, duration: 90 };
+
+  it("en engangs-tid kolliderer med den ukentlige — med mindre den hopper over datoen", () => {
+    const once: ScheduleSlot = {
+      ...slot([6], "11:00", "12:30"),
+      date: "2026-12-27",
+    };
+    // Ukentlig kandidat mot engangs-slot: kolliderer (kan ramle samme dato).
+    expect(findConflict(occurrencesOf([once]), cand)).not.toBeNull();
+    // …men den ukentlige som hopper over 27. des. kolliderer ikke med den.
+    const skipping = { ...weekly, skipDates: ["2026-12-27"] };
+    expect(
+      findConflict(occurrencesOf([once]), cand, null, { skip: ["2026-12-27"] }),
+    ).toBeNull();
+    expect(
+      findConflict(occurrencesOf([skipping]), cand, null, {
+        date: "2026-12-27",
+      }),
+    ).toBeNull();
+    expect(
+      findConflict(occurrencesOf([skipping]), cand, null, {
+        date: "2026-12-20",
+      }),
+    ).not.toBeNull();
+  });
+
+  it("to engangs-tider kolliderer bare på samme dato", () => {
+    const a: ScheduleSlot = { ...weekly, date: "2026-12-27" };
+    expect(
+      findConflict(occurrencesOf([a]), cand, null, { date: "2027-01-03" }),
+    ).toBeNull();
+    expect(
+      findConflict(occurrencesOf([a]), cand, null, { date: "2026-12-27" }),
+    ).not.toBeNull();
+  });
+
+  it("flytter du en engangs-tid, regnes kollisjonen på den nye datoen", () => {
+    // 2026-12-24 torsdag (3); en ukentlig fredag (4) 19:00–20:00 hopper over 25. des.
+    const once: ScheduleSlot = {
+      ...slot([3], "19:00", "20:00"),
+      date: "2026-12-24",
+    };
+    const friday: ScheduleSlot = {
+      ...slot([4], "19:00", "20:00"),
+      skipDates: ["2026-12-25"],
+    };
+    const occs = occurrencesOf([once, friday]);
+    const toFriday = { day: 4 as const, start: 1140, duration: 60 };
+    expect(findConflict(occs, toFriday, { index: 0, day: 3 })).toBeNull();
+    // Ikke hoppet over: da er det en kollisjon.
+    const occs2 = occurrencesOf([once, { ...friday, skipDates: [] }]);
+    expect(findConflict(occs2, toFriday, { index: 0, day: 3 })).not.toBeNull();
   });
 });
 

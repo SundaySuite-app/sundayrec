@@ -41,6 +41,10 @@ import type { TestWakeResult } from "../../legacy/bindings/TestWakeResult";
 import type { WakeFailureEntry } from "../../legacy/bindings/WakeFailureEntry";
 import type { WakeResult } from "../../legacy/bindings/WakeResult";
 import type { WakeStatus } from "../../legacy/bindings/WakeStatus";
+import type { WakeFixResult } from "../../legacy/bindings/WakeFixResult";
+import type { PlanHealthReport } from "../../legacy/bindings/PlanHealthReport";
+import type { PlanTestStarted } from "../../legacy/bindings/PlanTestStarted";
+import type { TakeLogEntry } from "../../legacy/bindings/TakeLogEntry";
 import type { RecordingRow } from "../../legacy/bindings/RecordingRow";
 import type { RecorderStatePayload } from "../../legacy/bindings/RecorderStatePayload";
 import type { ManualStartRequest } from "../../legacy/bindings/ManualStartRequest";
@@ -628,6 +632,32 @@ const api: Record<string, unknown> = {
     );
     return s.next ? { date: s.next } : null;
   },
+
+  // ── Plan health (planlegger-tillit fase B) ───────────────────────────────
+  // `scheduler_status` carries the health block; a failed read is `null`
+  // («unknown»), never an empty report that would paint the dot green.
+  getPlanHealth: async (refresh = false) => {
+    const s = await call<{ health?: PlanHealthReport | null }>(
+      "scheduler_status",
+      refresh ? { refresh: true } : undefined,
+      { health: null },
+    );
+    return s.health ?? null;
+  },
+  getTakeLog: async () => call<TakeLogEntry[]>("plan_take_log", undefined, []),
+  planTestStart: async () =>
+    call<PlanTestStarted>("plan_test_start", undefined, {
+      ok: false,
+      startAt: null,
+      reason: "error",
+    }),
+  planTestCancel: async () =>
+    call<boolean>("plan_test_cancel", undefined, false),
+  wakeFixTimers: async () =>
+    call<WakeFixResult>("wake_fix_timers", undefined, {
+      ok: false,
+      message: null,
+    }),
 
   // ── History (recordings_list → RecordingEntry[]) ─────────────────────────
   //

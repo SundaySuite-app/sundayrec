@@ -716,6 +716,7 @@ mod tests {
             keep_separate_audio: false,
             separate_audio_format: "wav".into(),
             video_flip: false,
+            video_quality: Default::default(),
         }
     }
 
