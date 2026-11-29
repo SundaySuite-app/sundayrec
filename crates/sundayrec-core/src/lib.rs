@@ -68,6 +68,7 @@ pub mod notify;
 pub mod open_read;
 pub mod pcm_stream;
 pub mod plan_guard;
+pub mod plan_report;
 pub mod playback;
 pub mod preflight;
 pub mod preroll;

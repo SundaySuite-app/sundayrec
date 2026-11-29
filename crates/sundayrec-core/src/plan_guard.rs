@@ -16,6 +16,7 @@
 //! * A8 [`silence_verdict`] — is the recording that «runs» actually capturing?
 
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::alerts::AlertText;
 
@@ -25,7 +26,8 @@ use crate::alerts::AlertText;
 
 /// What the shell found when it read the autostart registration back.
 /// Stored where the plan-health status (fase B) reads it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "AutostartState.ts")]
 #[serde(rename_all = "camelCase")]
 pub enum AutostartState {
     /// Not read yet in this process.

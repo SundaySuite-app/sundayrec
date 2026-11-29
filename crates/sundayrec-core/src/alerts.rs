@@ -123,6 +123,12 @@ pub enum AlertText {
     RecordingSilent,
     /// The recording runs but its file is not growing.
     RecordingNotGrowing,
+    /// Appended to a missed-recording notice: the app was not running.
+    MissedWhyAppClosed,
+    /// Appended to a missed-recording notice: the machine was asleep.
+    MissedWhyAsleep,
+    /// T-30: the machine is not set to wake for this recording.
+    PreflightWakeNotArmed,
     /// The pre-service reminder. `{min}`
     Reminder,
     /// Exactly one scheduled occurrence was never recorded. `{label}` `{at}`
@@ -226,6 +232,9 @@ impl AlertText {
         AlertText::SchedulerHung,
         AlertText::RecordingSilent,
         AlertText::RecordingNotGrowing,
+        AlertText::MissedWhyAppClosed,
+        AlertText::MissedWhyAsleep,
+        AlertText::PreflightWakeNotArmed,
         AlertText::Reminder,
         AlertText::MissedOne,
         AlertText::MissedMany,
@@ -477,6 +486,24 @@ impl AlertText {
             }
             (A::RecordingNotGrowing, L::En) => {
                 "The recording is running, but the file is not growing. Check the audio source."
+            }
+
+            // ── MissedWhyAppClosed ──────────────────────────────────────────
+            (A::MissedWhyAppClosed, L::No) => "SundayRec var ikke åpen da opptaket skulle starte.",
+            (A::MissedWhyAppClosed, L::En) => {
+                "SundayRec was not running when the recording was due."
+            }
+
+            // ── MissedWhyAsleep ─────────────────────────────────────────────
+            (A::MissedWhyAsleep, L::No) => "Maskinen sov da opptaket skulle starte.",
+            (A::MissedWhyAsleep, L::En) => "The machine was asleep when the recording was due.",
+
+            // ── PreflightWakeNotArmed ───────────────────────────────────────
+            (A::PreflightWakeNotArmed, L::No) => {
+                "Maskinen er ikke satt til å våkne for opptaket. Åpne SundayRec og trykk «Registrer vekking»."
+            }
+            (A::PreflightWakeNotArmed, L::En) => {
+                "The machine is not set to wake for the recording. Open SundayRec and press «Register wake»."
             }
 
             // ── Reminder ────────────────────────────────────────────────────
@@ -753,7 +780,7 @@ mod tests {
         // when you add a variant, and read the two lists beside each other.
         assert_eq!(
             AlertText::ALL.len(),
-            53,
+            56,
             "AlertText::ALL is out of step with the enum"
         );
         let mut seen = std::collections::HashSet::new();
