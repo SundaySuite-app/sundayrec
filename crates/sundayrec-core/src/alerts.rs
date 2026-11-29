@@ -114,6 +114,15 @@ pub enum AlertText {
     ScheduledPrepareFailed,
     /// The late-start net's recovery attempt failed too. `{detail}`
     ScheduledLateStartFailed,
+    /// A scheduled start only worked on the last attempt, from the system
+    /// default microphone, because the configured device was missing. `{name}`
+    ScheduledStartFallbackMic,
+    /// The scheduler hung while a start was near and was restarted.
+    SchedulerHung,
+    /// The recording runs but the audio has been flat for a minute.
+    RecordingSilent,
+    /// The recording runs but its file is not growing.
+    RecordingNotGrowing,
     /// The pre-service reminder. `{min}`
     Reminder,
     /// Exactly one scheduled occurrence was never recorded. `{label}` `{at}`
@@ -213,6 +222,10 @@ impl AlertText {
         AlertText::ScheduledStartTimeout,
         AlertText::ScheduledPrepareFailed,
         AlertText::ScheduledLateStartFailed,
+        AlertText::ScheduledStartFallbackMic,
+        AlertText::SchedulerHung,
+        AlertText::RecordingSilent,
+        AlertText::RecordingNotGrowing,
         AlertText::Reminder,
         AlertText::MissedOne,
         AlertText::MissedMany,
@@ -289,6 +302,7 @@ impl AlertText {
             AlertText::ScheduledStartFailed
             | AlertText::ScheduledPrepareFailed
             | AlertText::ScheduledLateStartFailed => &["detail"],
+            AlertText::ScheduledStartFallbackMic => &["name"],
             AlertText::Reminder => &["min"],
             AlertText::PreflightDiskLow | AlertText::TakeDiskLow => &["gb"],
             AlertText::MissedOne => &["label", "at"],
@@ -431,6 +445,38 @@ impl AlertText {
             }
             (A::ScheduledLateStartFailed, L::En) => {
                 "The late start of the scheduled recording failed: {detail}"
+            }
+
+            // ── ScheduledStartFallbackMic ───────────────────────────────────
+            (A::ScheduledStartFallbackMic, L::No) => {
+                "SundayRec tar opp fra standardmikrofon fordi «{name}» manglet."
+            }
+            (A::ScheduledStartFallbackMic, L::En) => {
+                "SundayRec is recording from the default microphone because «{name}» was missing."
+            }
+
+            // ── SchedulerHung ───────────────────────────────────────────────
+            (A::SchedulerHung, L::No) => {
+                "Planleggeren hang seg opp rett før et opptak og ble startet på nytt. Sjekk at opptaket går."
+            }
+            (A::SchedulerHung, L::En) => {
+                "The scheduler hung just before a recording and was restarted. Check that the recording is running."
+            }
+
+            // ── RecordingSilent ─────────────────────────────────────────────
+            (A::RecordingSilent, L::No) => {
+                "Opptaket går, men det kommer ikke lyd. Sjekk mikseren og kabelen."
+            }
+            (A::RecordingSilent, L::En) => {
+                "The recording is running, but no sound is coming in. Check the mixer and cable."
+            }
+
+            // ── RecordingNotGrowing ─────────────────────────────────────────
+            (A::RecordingNotGrowing, L::No) => {
+                "Opptaket går, men filen vokser ikke. Sjekk lydkilden."
+            }
+            (A::RecordingNotGrowing, L::En) => {
+                "The recording is running, but the file is not growing. Check the audio source."
             }
 
             // ── Reminder ────────────────────────────────────────────────────
@@ -707,7 +753,7 @@ mod tests {
         // when you add a variant, and read the two lists beside each other.
         assert_eq!(
             AlertText::ALL.len(),
-            49,
+            53,
             "AlertText::ALL is out of step with the enum"
         );
         let mut seen = std::collections::HashSet::new();

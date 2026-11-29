@@ -17,7 +17,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::lang::Lang;
+use crate::alerts::AlertText;
 
 // ─────────────────────────────────────────────────────────────────────────────
 //   A2 — the login item
@@ -99,6 +99,47 @@ pub const WAKE_POLL_MS: u64 = 5_000;
 /// and is just as worth a re-check of the plan.
 pub fn wake_jump_detected(wall_delta_ms: i64, mono_delta_ms: i64) -> bool {
     wall_delta_ms.saturating_sub(mono_delta_ms) > WAKE_JUMP_THRESHOLD_MS
+}
+
+/// The wall clock has run this far past the requested sleep before the
+/// supervisor believes the machine slept (or the clock jumped).
+pub const OVERSLEEP_SLACK_MS: i64 = 120_000;
+
+/// What the supervisor does after its `select!` returns — decided from the
+/// facts, NOT from which branch won (planlegger-tillit A5).
+///
+/// ## The race this closes
+///
+/// The oversleep check used to live inside the `sleep` arm only. When the
+/// machine woke and a reschedule signal (`Notify`) won the `select!` in the same
+/// moment, the check was skipped, the loop recomputed from «now», and the start
+/// that had passed during the nap was dropped without a word. The check is a
+/// property of the clock, not of the branch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PostSleep {
+    /// Run the late-start / missed-recording net.
+    pub run_net: bool,
+    /// Fire the events that are due (only when the TIMER branch won and its
+    /// sleep covered the whole wait).
+    pub fire: bool,
+}
+
+/// `wall_elapsed_ms`: wall-clock time since the sleep began. `sleep_ms`: how
+/// long was asked for. `resumed`: the wake detector flagged a resume since the
+/// last pass (it ALWAYS runs the net). `timer_won`/`fire_now`: which branch won
+/// and whether its sleep reached the event.
+pub fn post_sleep(
+    wall_elapsed_ms: i64,
+    sleep_ms: u64,
+    resumed: bool,
+    timer_won: bool,
+    fire_now: bool,
+) -> PostSleep {
+    let overslept = wall_elapsed_ms.saturating_sub(sleep_ms as i64) > OVERSLEEP_SLACK_MS;
+    PostSleep {
+        run_net: overslept || resumed,
+        fire: timer_won && fire_now,
+    }
 }
 
 /// When the next event is closer than this, the supervisor sleeps in short
@@ -183,6 +224,21 @@ pub enum StartFailure {
     Other,
 }
 
+/// Classify a start error by the stable code that leads the engine's error text
+/// (`«device_permission_denied: …»`, `«device_not_found: …»` — see
+/// `NativeStartError::into_app_error` and `media::permissions::blocked_message`).
+/// The CAMERA's permission code is deliberately not a permanent start failure:
+/// a camera never fails a start.
+pub fn classify_start_error(text: &str) -> StartFailure {
+    if text.contains("device_permission_denied") {
+        StartFailure::PermissionDenied
+    } else if text.contains("device_not_found") {
+        StartFailure::DeviceMissing
+    } else {
+        StartFailure::Other
+    }
+}
+
 /// Which device the next attempt opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AttemptDevice {
@@ -225,17 +281,6 @@ pub fn retry_decision(
         AttemptDevice::Configured
     };
     RetryDecision::Retry { device }
-}
-
-/// «tar opp fra standardmikrofon fordi <navn> manglet» — said when the last
-/// attempt used the system default. Failure-class: ignores the notify toggles.
-pub fn fallback_notice(name: &str, lang: Lang) -> String {
-    match lang {
-        Lang::No => format!("SundayRec tar opp fra standardmikrofon fordi «{name}» manglet."),
-        Lang::En => format!(
-            "SundayRec is recording from the default microphone because «{name}» was missing."
-        ),
-    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -284,23 +329,65 @@ pub fn silence_verdict(
     SilenceVerdict::Fine
 }
 
-/// The notification for a non-`Fine` verdict, `None` when there is nothing to say.
-pub fn silence_notice(verdict: SilenceVerdict, lang: Lang) -> Option<String> {
-    match (verdict, lang) {
-        (SilenceVerdict::NoSound, Lang::No) => {
-            Some("Opptaket går, men det kommer ikke lyd. Sjekk mikseren og kabelen.".into())
+/// Collects what the 60 s sound check needs from the engine's own heartbeat
+/// (`recording://progress` bytes) and level (`recording://levels` peaks) events.
+///
+/// «Unknown» must never read as «silent»: with no level event seen the peak
+/// counts as fine, with no progress event seen the file counts as growing — a
+/// missing signal is not evidence of a dead input, and a false «no sound» alarm
+/// in the middle of a service teaches the volunteer to ignore the real one.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SoundProbe {
+    first_bytes: Option<u64>,
+    max_bytes: u64,
+    peak_max: f32,
+    levels_seen: bool,
+}
+
+impl SoundProbe {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// One progress heartbeat: bytes written to the current segment.
+    pub fn observe_bytes(&mut self, bytes: u64) {
+        if self.first_bytes.is_none() {
+            self.first_bytes = Some(bytes);
         }
-        (SilenceVerdict::NoSound, Lang::En) => Some(
-            "The recording is running, but no sound is coming in. Check the mixer and cable."
-                .into(),
-        ),
-        (SilenceVerdict::NotGrowing, Lang::No) => {
-            Some("Opptaket går, men filen vokser ikke. Sjekk lydkilden.".into())
-        }
-        (SilenceVerdict::NotGrowing, Lang::En) => Some(
-            "The recording is running, but the file is not growing. Check the audio source.".into(),
-        ),
-        (SilenceVerdict::Fine | SilenceVerdict::NotRunning, _) => None,
+        self.max_bytes = self.max_bytes.max(bytes);
+    }
+
+    /// One level event: the loudest channel's peak in dBFS (`-inf`/NaN = digital
+    /// silence).
+    pub fn observe_peak_db(&mut self, peak_db: f64) {
+        self.levels_seen = true;
+        let linear = if peak_db.is_finite() {
+            10f64.powf(peak_db / 20.0) as f32
+        } else {
+            0.0
+        };
+        self.peak_max = self.peak_max.max(linear);
+    }
+
+    /// The verdict at the end of the window.
+    pub fn verdict(&self, still_recording: bool) -> SilenceVerdict {
+        let (then, now) = match self.first_bytes {
+            Some(first) => (first, self.max_bytes),
+            None => (0, 1),
+        };
+        let peak = if self.levels_seen { self.peak_max } else { 1.0 };
+        silence_verdict(still_recording, then, now, peak)
+    }
+}
+
+/// The notification sentence for a non-`Fine` verdict, `None` when there is
+/// nothing to say. The wording lives in [`AlertText`] (both languages); like
+/// every failure notice it ignores the notify_start/notify_stop toggles.
+pub fn silence_alert(verdict: SilenceVerdict) -> Option<AlertText> {
+    match verdict {
+        SilenceVerdict::NoSound => Some(AlertText::RecordingSilent),
+        SilenceVerdict::NotGrowing => Some(AlertText::RecordingNotGrowing),
+        SilenceVerdict::Fine | SilenceVerdict::NotRunning => None,
     }
 }
 
@@ -470,16 +557,6 @@ mod tests {
     }
 
     #[test]
-    fn the_fallback_notice_names_the_missing_device() {
-        let no = fallback_notice("Behringer X32", Lang::No);
-        assert!(
-            no.contains("standardmikrofon") && no.contains("Behringer X32"),
-            "{no}"
-        );
-        assert!(fallback_notice("X32", Lang::En).contains("default microphone"));
-    }
-
-    #[test]
     fn a_flat_but_growing_recording_is_reported_as_silent() {
         assert_eq!(
             silence_verdict(true, 1_000, 900_000, 0.0),
@@ -509,22 +586,102 @@ mod tests {
             silence_verdict(false, 0, 0, 0.0),
             SilenceVerdict::NotRunning
         );
-        assert_eq!(silence_notice(SilenceVerdict::NotRunning, Lang::No), None);
-        assert_eq!(silence_notice(SilenceVerdict::Fine, Lang::En), None);
+        assert_eq!(silence_alert(SilenceVerdict::NotRunning), None);
+        assert_eq!(silence_alert(SilenceVerdict::Fine), None);
     }
 
     #[test]
-    fn the_silence_notice_uses_the_agreed_sentence() {
-        let s = silence_notice(SilenceVerdict::NoSound, Lang::No).unwrap();
-        assert!(
-            s.starts_with("Opptaket går, men det kommer ikke lyd"),
-            "{s}"
+    fn the_silence_alerts_have_their_own_sentences() {
+        use crate::lang::Lang;
+        assert_eq!(
+            silence_alert(SilenceVerdict::NoSound),
+            Some(AlertText::RecordingSilent)
+        );
+        assert_eq!(
+            silence_alert(SilenceVerdict::NotGrowing),
+            Some(AlertText::RecordingNotGrowing)
         );
         assert!(
-            silence_notice(SilenceVerdict::NoSound, Lang::En)
-                .unwrap()
-                .contains("no sound")
+            AlertText::RecordingSilent
+                .text(Lang::No)
+                .starts_with("Opptaket går, men det kommer ikke lyd")
         );
-        assert!(silence_notice(SilenceVerdict::NotGrowing, Lang::No).is_some());
+        let fb = AlertText::ScheduledStartFallbackMic.fill(Lang::No, &[("name", "Behringer X32")]);
+        assert!(
+            fb.contains("standardmikrofon") && fb.contains("Behringer X32"),
+            "{fb}"
+        );
+    }
+
+    #[test]
+    fn the_oversleep_check_runs_whichever_branch_won() {
+        // The A5 race: the machine slept 30 min through a 5-min sleep and the
+        // reschedule NOTIFY won the select — the net must still run.
+        let p = post_sleep(30 * 60_000, 300_000, false, false, false);
+        assert!(
+            p.run_net,
+            "a notify win right after an oversleep skipped the net"
+        );
+        assert!(!p.fire, "only the timer branch fires");
+        // The timer branch, same oversleep: net AND fire.
+        let p = post_sleep(30 * 60_000, 300_000, false, true, true);
+        assert!(p.run_net && p.fire);
+        // An ordinary early notify: no net.
+        let p = post_sleep(10_000, 300_000, false, false, false);
+        assert!(!p.run_net);
+        // An ordinary sleep that ended on time: no net, fire when it reached the event.
+        let p = post_sleep(300_050, 300_000, false, true, true);
+        assert!(!p.run_net && p.fire);
+        // The wake detector's resume ALWAYS runs it, even after a short nap.
+        assert!(post_sleep(40_000, 20_000, true, false, false).run_net);
+    }
+
+    #[test]
+    fn start_errors_are_classified_by_their_leading_code() {
+        assert_eq!(
+            classify_start_error(
+                "recording error: device_permission_denied: cannot use the microphone."
+            ),
+            StartFailure::PermissionDenied
+        );
+        assert_eq!(
+            classify_start_error("recording error: device_not_found: input device not found: X32"),
+            StartFailure::DeviceMissing
+        );
+        assert_eq!(
+            classify_start_error("recording error: device_busy: in use"),
+            StartFailure::Other
+        );
+        assert_eq!(
+            classify_start_error("camera_permission_denied: cannot use the camera"),
+            StartFailure::Other,
+            "a camera never fails a start"
+        );
+    }
+
+    #[test]
+    fn the_sound_probe_never_reads_unknown_as_silent() {
+        // Nothing observed at all → fine (no evidence of a dead input).
+        assert_eq!(SoundProbe::new().verdict(true), SilenceVerdict::Fine);
+        // Growing file, no level events → fine.
+        let mut p = SoundProbe::new();
+        p.observe_bytes(1_000);
+        p.observe_bytes(500_000);
+        assert_eq!(p.verdict(true), SilenceVerdict::Fine);
+        // Levels seen, all flat (-inf and -120 dBFS) → no sound.
+        p.observe_peak_db(f64::NEG_INFINITY);
+        p.observe_peak_db(-120.0);
+        assert_eq!(p.verdict(true), SilenceVerdict::NoSound);
+        // One real peak in the minute is enough.
+        p.observe_peak_db(-30.0);
+        assert_eq!(p.verdict(true), SilenceVerdict::Fine);
+        // A flat byte counter is reported even with a good level.
+        let mut q = SoundProbe::new();
+        q.observe_bytes(9_000);
+        q.observe_bytes(9_000);
+        q.observe_peak_db(-20.0);
+        assert_eq!(q.verdict(true), SilenceVerdict::NotGrowing);
+        // The session ended: nothing to say.
+        assert_eq!(q.verdict(false), SilenceVerdict::NotRunning);
     }
 }
