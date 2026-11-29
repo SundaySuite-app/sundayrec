@@ -1170,10 +1170,17 @@ mod tests {
             .expect("hand-off call");
         let engine_call = prod.find(".start(app.clone()").unwrap();
         assert!(wrapper < handoff && handoff < engine_call);
+        // Since A7 the retry loop `start_scheduled` is the one caller of the
+        // hand-off, and fire() and check_missed() both go through it.
         assert_eq!(
             prod.matches("start_with_handoff(").count(),
+            2, // definition + the retry loop
+            "only start_scheduled may call the hand-off"
+        );
+        assert_eq!(
+            prod.matches("start_scheduled(").count(),
             3, // definition + fire + check_missed
-            "both fire() and check_missed() must use it"
+            "both fire() and check_missed() must use the retrying start"
         );
     }
 
