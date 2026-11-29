@@ -166,9 +166,15 @@ pub(super) async fn fire_start(
     match start_scheduled(app, engine, pool, settings, TriggerKind::Test).await {
         StartOutcome::Started { .. } | StartOutcome::KeptSlow => {
             claim_session(engine, TriggerKind::Test);
-            mark_recording(crate::util::now_ms());
+            let started_ms = crate::util::now_ms();
+            mark_recording(started_ms);
             spawn_sound_check(app, lang_of(settings), SoundCheck::Test);
-            arm_cleanup(app);
+            // The clean-up deletes ONLY what this record describes — written
+            // before anything can be left behind, so a quit or crash mid-test
+            // still lets the next launch tell which file was the test's.
+            let record = TestTakeRecord::new(started_ms);
+            remember_take(pool, &record).await;
+            arm_cleanup(app, record);
         }
         StartOutcome::Preempted => fail(app, "busy").await,
         StartOutcome::Failed(info) => fail(app, &info.detail()).await,
@@ -231,25 +237,96 @@ pub(super) async fn complete(app: &AppHandle) {
 //   Clean-up
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// Is `file_name` the test take's (or one of its sidecars)?
-fn is_test_file(file_name: &str) -> bool {
-    file_name.contains(TEST_FILE_MARKER)
+/// The `app_setting` key the running test take is recorded under.
+const TAKE_SETTING_KEY: &str = "planTestTake";
+
+/// How far around the test's start a leftover file's modification time may lie
+/// and still be the test's: the take lasts a minute and finalises within
+/// minutes; this is generous on both sides yet nowhere near «any file with the
+/// marker, ever».
+const LEFTOVER_MTIME_BEFORE_MS: i64 = 60_000;
+const LEFTOVER_MTIME_AFTER_MS: i64 = 3 * 60 * 60_000;
+
+/// What identifies THE test take, written when it starts: the minute it began
+/// and the day its file name carries. A file is the test's only when its name
+/// has exactly the shape the recorder generates for it
+/// (`SundayRec-test_<day>[_N].<ext>`, see [`is_generated_test_name`]) — and, for
+/// the leftover sweep, when it was written in the test's own time window. The
+/// marker alone is not enough: a file somebody named «SundayRec-test…» is theirs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct TestTakeRecord {
+    started_ms: i64,
+    /// `YYYY-MM-DD`, local — the date the recorder puts in the file name.
+    day: String,
+}
+
+impl TestTakeRecord {
+    fn new(started_ms: i64) -> Self {
+        Self {
+            started_ms,
+            day: sundayrec_core::filename::local_date_str(Local::now().naive_local()),
+        }
+    }
+}
+
+async fn remember_take(pool: &SqlitePool, record: &TestTakeRecord) {
+    if let Ok(json) = serde_json::to_string(record)
+        && let Err(e) = crate::db::store::set_setting(pool, TAKE_SETTING_KEY, &json).await
+    {
+        tracing::warn!("scheduler: could not record the test take for its clean-up: {e}");
+    }
+}
+
+async fn forget_take(pool: &SqlitePool) {
+    if let Err(e) = crate::db::store::delete_setting(pool, TAKE_SETTING_KEY).await {
+        tracing::warn!("scheduler: could not clear the test take record: {e}");
+    }
+}
+
+async fn recorded_take(pool: &SqlitePool) -> Option<TestTakeRecord> {
+    let raw = crate::db::store::get_setting(pool, TAKE_SETTING_KEY)
+        .await
+        .ok()??;
+    serde_json::from_str(&raw).ok()
+}
+
+/// Is `name` the file (or a sidecar of it) the recorder makes for the test take
+/// of `day`: `SundayRec-test_<day>`, an optional `_<n>` (the same-day
+/// uniqueness suffix), then the extension. Pure.
+fn is_generated_test_name(name: &str, day: &str) -> bool {
+    let Some(rest) = name.strip_prefix(&format!("{TEST_FILE_MARKER}_{day}")) else {
+        return false;
+    };
+    let rest = match rest.strip_prefix('_') {
+        Some(after) => {
+            let digits = after.chars().take_while(char::is_ascii_digit).count();
+            if digits == 0 {
+                return false;
+            }
+            &after[digits..]
+        }
+        None => rest,
+    };
+    rest.starts_with('.')
 }
 
 /// Does `candidate` belong to the take whose main file stem is `stem`? The main
-/// file and its sidecars share the stem; the marker is checked again so a stem
-/// that somehow lacks it deletes nothing.
-fn belongs_to_take(stem: &str, candidate: &str) -> bool {
-    is_test_file(stem) && candidate.starts_with(stem) && is_test_file(candidate)
+/// file and its sidecars share the stem, and the stem must have the generated
+/// shape of the test take of `day`.
+fn belongs_to_take(stem: &str, candidate: &str, day: &str) -> bool {
+    is_generated_test_name(&format!("{stem}.x"), day)
+        && candidate.starts_with(stem)
+        && is_generated_test_name(candidate, day)
 }
 
 /// Delete the test take once the engine reports it finished.
-fn arm_cleanup(app: &AppHandle) {
+fn arm_cleanup(app: &AppHandle, record: TestTakeRecord) {
     use crate::recorder::engine::{FINISHED_EVENT, RecordingFinished};
     use tauri::Listener;
 
     let slot: Arc<Mutex<Option<tauri::EventId>>> = Arc::new(Mutex::new(None));
     let (slot_in, app_in) = (slot.clone(), app.clone());
+    let day = record.day.clone();
     let id = app.listen(FINISHED_EVENT, move |ev| {
         let Ok(f) = serde_json::from_str::<RecordingFinished>(ev.payload()) else {
             return;
@@ -258,14 +335,15 @@ fn arm_cleanup(app: &AppHandle) {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        if !is_test_file(&name) {
+        if !is_generated_test_name(&name, &day) {
             return;
         }
         if let Some(id) = lock_recover(&slot_in).take() {
             app_in.unlisten(id);
         }
         let app = app_in.clone();
-        tauri::async_runtime::spawn(async move { delete_take(&app, &f).await });
+        let day = day.clone();
+        tauri::async_runtime::spawn(async move { delete_take(&app, &f, &day).await });
     });
     *lock_recover(&slot) = Some(id);
     let app = app.clone();
@@ -282,25 +360,45 @@ fn arm_cleanup(app: &AppHandle) {
 /// writing must not be deleted under it.
 const LEFTOVER_SWEEP_DELAY: StdDuration = StdDuration::from_secs(120);
 
-/// The regular files directly in `dir` that belong to a test take — the marker
-/// in the NAME, the same check [`delete_take`] makes. Not recursive: a take's
-/// file and its sidecars sit beside each other in the save folder.
-fn leftover_test_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+/// The regular files directly in `dir` that are the test take `record` describes:
+/// the generated name of its day AND a modification time inside its window. Not
+/// recursive: a take's file and its sidecars sit beside each other in the save
+/// folder.
+fn leftover_test_files(dir: &std::path::Path, record: &TestTakeRecord) -> Vec<std::path::PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
     entries
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-        .filter(|e| is_test_file(&e.file_name().to_string_lossy()))
+        .filter(|e| is_generated_test_name(&e.file_name().to_string_lossy(), &record.day))
+        .filter(|e| {
+            let mtime_ms = e
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as i64);
+            mtime_in_window(mtime_ms, record.started_ms)
+        })
         .map(|e| e.path())
         .collect()
 }
 
+/// Was a file last written inside the window of a test that began at
+/// `started_ms`? An unreadable time is NOT inside. Pure.
+fn mtime_in_window(mtime_ms: Option<i64>, started_ms: i64) -> bool {
+    mtime_ms.is_some_and(|m| {
+        m >= started_ms - LEFTOVER_MTIME_BEFORE_MS && m <= started_ms + LEFTOVER_MTIME_AFTER_MS
+    })
+}
+
 /// On startup: delete a test take a quit (or crash) left behind — the in-memory
 /// listener that deletes it when the engine reports it finished died with the
-/// process. Files and history rows, marker-checked, never while a recording is
-/// active, and after a delay (see [`LEFTOVER_SWEEP_DELAY`]).
+/// process. Only what the persisted test-take record describes (the generated
+/// name of ITS day, written in ITS window) — no record, nothing is deleted. Files
+/// and history rows; never while a recording is active, and after a delay (see
+/// [`LEFTOVER_SWEEP_DELAY`]).
 pub(super) fn spawn_leftover_sweep(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(LEFTOVER_SWEEP_DELAY).await;
@@ -310,13 +408,19 @@ pub(super) fn spawn_leftover_sweep(app: AppHandle) {
         let Some(db) = app.try_state::<Db>() else {
             return;
         };
+        // No record = no test take to clean up. A file named like one is theirs.
+        let Some(record) = recorded_take(&db.pool).await else {
+            return;
+        };
         let settings = settings::load(&db.pool).await.unwrap_or_default();
         let Ok(folder) = crate::save_folder::resolve(&app, settings.save_folder.as_deref()) else {
             return;
         };
-        let found = tauri::async_runtime::spawn_blocking(move || leftover_test_files(&folder))
-            .await
-            .unwrap_or_default();
+        let rec = record.clone();
+        let found =
+            tauri::async_runtime::spawn_blocking(move || leftover_test_files(&folder, &rec))
+                .await
+                .unwrap_or_default();
         for path in found {
             match std::fs::remove_file(&path) {
                 Ok(()) => {
@@ -330,17 +434,18 @@ pub(super) fn spawn_leftover_sweep(app: AppHandle) {
                 Err(e) => tracing::warn!("scheduler: could not delete {path:?}: {e}"),
             }
         }
+        forget_take(&db.pool).await;
     });
 }
 
-async fn delete_take(app: &AppHandle, f: &crate::recorder::engine::RecordingFinished) {
+async fn delete_take(app: &AppHandle, f: &crate::recorder::engine::RecordingFinished, day: &str) {
     let path = std::path::PathBuf::from(&f.file_path);
     if let (Some(dir), Some(stem)) = (path.parent(), path.file_stem()) {
         let stem = stem.to_string_lossy().into_owned();
         if let Ok(entries) = std::fs::read_dir(dir) {
             for entry in entries.flatten() {
                 let name = entry.file_name().to_string_lossy().into_owned();
-                if belongs_to_take(&stem, &name)
+                if belongs_to_take(&stem, &name, day)
                     && let Err(e) = std::fs::remove_file(entry.path())
                 {
                     tracing::warn!("scheduler: could not delete the test file {name}: {e}");
@@ -364,6 +469,7 @@ async fn delete_take(app: &AppHandle, f: &crate::recorder::engine::RecordingFini
         if let Err(e) = removed {
             tracing::warn!("scheduler: could not remove the test take's history row: {e}");
         }
+        forget_take(&db.pool).await;
     }
     tracing::info!("scheduler: the test take was deleted");
 }
@@ -373,7 +479,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_leftover_sweep_finds_only_marked_files_in_the_folder_itself() {
+    fn the_leftover_sweep_finds_only_the_recorded_take_in_its_window() {
         let dir = tempfile::tempdir().unwrap();
         let mk = |rel: &str| {
             let p = dir.path().join(rel);
@@ -381,18 +487,79 @@ mod tests {
             std::fs::write(&p, b"x").unwrap();
             p
         };
-        let take = mk(&format!("2026-06-07 {TEST_FILE_MARKER}.mp3"));
-        let sidecar = mk(&format!("2026-06-07 {TEST_FILE_MARKER}.audio.wav"));
-        let _real = mk("2026-06-07 Gudstjeneste.mp3");
-        let _nested = mk(&format!("sub/{TEST_FILE_MARKER}.mp3"));
+        let day = "2026-06-07";
+        let take = mk(&format!("{TEST_FILE_MARKER}_{day}.mp3"));
+        let sidecar = mk(&format!("{TEST_FILE_MARKER}_{day}.audio.wav"));
+        let unique = mk(&format!("{TEST_FILE_MARKER}_{day}_2.mp3"));
+        // Not the test's, however much they look like it.
+        let lookalike = mk("SundayRec-testopptak.mp3");
+        let manual_other_day = mk(&format!("{TEST_FILE_MARKER}_2026-06-01.mp3"));
+        let _real = mk(&format!("Gudstjeneste_{day}.mp3"));
+        let _nested = mk(&format!("sub/{TEST_FILE_MARKER}_{day}.mp3"));
         // A directory with the marker in its name is not a file.
         std::fs::create_dir_all(dir.path().join(format!("{TEST_FILE_MARKER}-dir"))).unwrap();
-        let mut found = leftover_test_files(dir.path());
+        // Files were just written: a record that began a minute ago owns them…
+        let now_ms = crate::util::now_ms();
+        let record = TestTakeRecord {
+            started_ms: now_ms - 60_000,
+            day: day.to_string(),
+        };
+        let mut found = leftover_test_files(dir.path(), &record);
         found.sort();
-        let mut want = vec![take, sidecar];
+        let mut want = vec![take.clone(), sidecar, unique];
         want.sort();
         assert_eq!(found, want);
-        assert!(leftover_test_files(&dir.path().join("nope")).is_empty());
+        assert!(!found.contains(&lookalike));
+        assert!(!found.contains(&manual_other_day));
+        // …a test from two days ago does not own a file written now (a manual
+        // take given the same name on the same day later).
+        let old = TestTakeRecord {
+            started_ms: now_ms - 2 * 24 * 60 * 60_000,
+            day: day.to_string(),
+        };
+        assert!(leftover_test_files(dir.path(), &old).is_empty());
+        assert!(leftover_test_files(&dir.path().join("nope"), &record).is_empty());
+    }
+
+    #[test]
+    fn the_name_must_have_the_exact_generated_shape() {
+        let day = "2026-11-29";
+        assert!(is_generated_test_name("SundayRec-test_2026-11-29.mp3", day));
+        assert!(is_generated_test_name(
+            "SundayRec-test_2026-11-29_2.mp3",
+            day
+        ));
+        assert!(is_generated_test_name(
+            "SundayRec-test_2026-11-29.audio.wav",
+            day
+        ));
+        // The two named in the review: both survive.
+        assert!(!is_generated_test_name("SundayRec-testopptak.mp3", day));
+        assert!(!is_generated_test_name("SundayRec-test.mp3", day));
+        // Other days, other names, a suffix that is not a number.
+        assert!(!is_generated_test_name(
+            "SundayRec-test_2026-11-28.mp3",
+            day
+        ));
+        assert!(!is_generated_test_name(
+            "SundayRec-test_2026-11-29_x.mp3",
+            day
+        ));
+        assert!(!is_generated_test_name(
+            "My SundayRec-test_2026-11-29.mp3",
+            day
+        ));
+        assert!(!is_generated_test_name("SundayRec-test_2026-11-29", day));
+    }
+
+    #[test]
+    fn the_window_is_around_the_tests_own_start() {
+        let start = 1_000_000_000_000_i64;
+        assert!(mtime_in_window(Some(start), start));
+        assert!(mtime_in_window(Some(start + 10 * 60_000), start));
+        assert!(!mtime_in_window(Some(start + 4 * 60 * 60_000), start));
+        assert!(!mtime_in_window(Some(start - 5 * 60_000), start));
+        assert!(!mtime_in_window(None, start));
     }
 
     fn run(started: Option<i64>, sound: Option<SilenceVerdict>, err: Option<&str>) -> TestRun {
@@ -437,18 +604,23 @@ mod tests {
     }
 
     #[test]
-    fn only_files_with_the_marker_are_ever_deleted() {
-        assert!(is_test_file("2026-11-29_SundayRec-test.wav"));
-        assert!(!is_test_file("2026-11-29_Gudstjeneste.wav"));
+    fn only_the_generated_files_of_the_recorded_day_are_ever_deleted() {
+        let day = "2026-11-29";
         // A sidecar shares the stem; an unrelated file in the folder does not.
-        let stem = "2026-11-29_SundayRec-test";
-        assert!(belongs_to_take(stem, "2026-11-29_SundayRec-test.wav"));
-        assert!(belongs_to_take(stem, "2026-11-29_SundayRec-test.json"));
-        assert!(!belongs_to_take(stem, "2026-11-29_Gudstjeneste.wav"));
-        // A stem without the marker deletes nothing, whatever the candidate.
+        let stem = "SundayRec-test_2026-11-29";
+        assert!(belongs_to_take(stem, "SundayRec-test_2026-11-29.wav", day));
+        assert!(belongs_to_take(stem, "SundayRec-test_2026-11-29.json", day));
+        assert!(!belongs_to_take(stem, "2026-11-29_Gudstjeneste.wav", day));
+        // A stem that is not the test's deletes nothing, whatever the candidate.
         assert!(!belongs_to_take(
-            "2026-11-29_Gudstjeneste",
-            "2026-11-29_Gudstjeneste.wav"
+            "Gudstjeneste_2026-11-29",
+            "Gudstjeneste_2026-11-29.wav",
+            day
+        ));
+        assert!(!belongs_to_take(
+            "SundayRec-testopptak",
+            "SundayRec-testopptak.mp3",
+            day
         ));
     }
 
