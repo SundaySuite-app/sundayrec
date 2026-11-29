@@ -1,6 +1,6 @@
 # Plan — SundayRec etter «rent bord»
 
-_Sist gått gjennom: 2026-11-29. **v0.33.0 «planlegger-tillit»** går rett til stabil og beta (eierbeslutning 2026-11-29) og tar med «rent bord» (v0.31) og «én flate» (v0.32), som bare hadde vært på beta. Første ekte søndag på v0.33.0 er helseporten (RELEASE-CHECKLIST §6a)._
+_Sist gått gjennom: 2026-11-29. **v0.34.0 «jevn monitor»** går rett til stabil og beta (eierbeslutning 2026-11-29): jevn forhåndsvisning under opptak, hele bildet og en chip med formatet som faktisk tas opp. Før det: v0.33.0 «planlegger-tillit» samme dag. Første ekte søndag på v0.34.0 er helseporten (RELEASE-CHECKLIST §6a)._
 
 Én side som svarer på «hva er SundayRec nå, hva er bevisst fjernet, og hva er ikke
 gjort?». Et punkt som ikke står her, er ikke planlagt. Kartet over alle
@@ -86,7 +86,8 @@ Ingenting av dette kan bevises i den headless gaten. Gå gjennom det på
 - [ ] **Flere valg per planlagt opptak:** en tid med video og 720p, og en med bare lyd. Filene skal stemme med valgene (mp4 med bilde og 1280×720 mot lydfil), navnet står i filnavnet, og en tid med egen lydkilde tar opp fra den kilden. En «hopp over»-dato skal ikke starte, og en «bare denne datoen»-tid skal starte én gang og aldri igjen. Prøv også 1080p60 på kameraet som skal brukes: et kamera som ikke leverer 60 bilder gir like fullt jevn 60 (bildene gjentas).
 - [ ] **Planlagt start/stopp og vekking:** en tid noen minutter fram starter og stopper av seg selv, også fra hvilemodus (Mac: admin-ledetekst én gang; Windows: vekketimere).
 - [ ] **Første gang på en fersk maskin:** alle tre hintene, inkludert lydporten med ekte lyd og mappedialogen, og at Tab når hintboblen mens lydarket står åpent.
-- [ ] **Kamerabildet på svak Windows-PC:** forhåndsvisningen er 1280 px / 12 bilder i sekundet i hvile og 640 px / 4 under opptak. Mål CPU med kamera på, før og under et opptak, og se at ingen bilder hoppes over i opptaket (`PREVIEW_WIDTH`/`TARGET_FPS` i `src-tauri/src/camera/preview.rs` er knappene hvis tallene er for høye).
+- [ ] **Kamerabildet på svak Windows-PC (v0.34.0):** forhåndsvisningen sikter på kameraets egen rate, høyst 30 bilder i sekundet og 1280 px, også under opptak, og bremser selv (30→20→15→10, 1280→960) når kamerakøen fylles, bilder droppes, lyden får xrun eller forhåndsvisningen bruker over 60 % av tiden. Mål CPU med kamera på, før og under et opptak, se at ingen bilder hoppes over i opptaket, og at bremsen slipper igjen etter ro. Tersklene (50 % kø, 60 % travel, 10 s ro) står i `crates/sundayrec-core/src/camera_monitor.rs` og er ikke stemt på ekte maskin.
+- [ ] **Formatchipen og hele bildet (v0.34.0):** chipen («1920×1080 · 16:9 · 30 fps») skal stemme med `ffprobe` på filen; et kamera som ikke gir valgt kvalitet gir gul chip. Prøv et eksternt USB/MJPEG-kamera og et 4:3-kamera: hele bildet synlig, ingen beskjæring, klokke og målere utenfor bildet når det er plass, også i WebView2.
 - [ ] **H.264-avspilling i redigeringen:** et videoopptak spilles i `<video>` i WKWebView (Mac) og WebView2 (Windows); spill, søk og pause følger spillehodet, og bildet står i takt med lyden etter klipp.
 - [ ] **Hold-for-stopp med VoiceOver og Narrator:** knappen leses opp som «Hold inne for å stoppe», et klikk fra skjermleseren åpner bekreftelsen, Escape lar opptaket gå; og med tastatur holder Mellomrom/Enter i ett sekund.
 - [ ] **Planlagt opptak med «+30» og «∞» på ekte utstyr:** en tid noen minutter fram; «+30» flytter slutten, «∞» gjør at det aldri stopper av seg selv, og Tab i opptaksmodus går bare mellom Hold, +30 og ∞.

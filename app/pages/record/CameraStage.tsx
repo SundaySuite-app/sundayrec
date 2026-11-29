@@ -12,6 +12,8 @@
 import { t } from "../../i18n";
 import { settings } from "../../state/settings";
 import { CameraPreview } from "../../ui/CameraPreview/CameraPreview";
+import { useCameraFormat } from "../../ui/CameraPreview/camera-format";
+import { FormatChip } from "../../ui/CameraPreview/FormatChip";
 import { BigButton } from "./BigButton";
 import { CameraControls, type CameraToggle } from "./CameraControls";
 import styles from "./CameraStage.module.css";
@@ -44,29 +46,48 @@ export function CameraStage({
   picture = true,
 }: CameraStageProps) {
   const name = (settings.value.videoDeviceName ?? "").trim();
+  const format = useCameraFormat();
+  // Navn, format og måler står PÅ bildet (i marginen utenfor bildekanten når
+  // den rommer dem — se `CameraFrame`). Uten bilde (overlegget står oppå) står
+  // de som før, på flata.
+  const nameChip = (
+    <span class={styles.name}>
+      <span aria-hidden="true" class={styles.live} />
+      {name || t("app.record.camDefault")}
+    </span>
+  );
+  const meterEl = meter ? (
+    <StereoMeter
+      variant="vertical"
+      testId="record-vu"
+      deviceName={source.kind === "no-source" ? null : source.name}
+      off={source.kind === "no-source"}
+      pick={() => pickForSource(settings.peek(), source)}
+    />
+  ) : null;
   return (
     <div data-testid="camera-stage" class={styles.stage}>
       <div class={styles.picture}>
-        {picture ? <CameraPreview fill /> : null}
+        {picture ? (
+          <CameraPreview
+            fill
+            slots={{
+              tl: nameChip,
+              bl: <FormatChip format={format} />,
+              r: meterEl,
+            }}
+          />
+        ) : null}
       </div>
-      <span class={styles.name}>
-        <span aria-hidden="true" class={styles.live} />
-        {name || t("app.record.camDefault")}
-      </span>
+      {picture ? null : (
+        <>
+          <span class={styles.floatName}>{nameChip}</span>
+          {meterEl ? <span class={styles.meter}>{meterEl}</span> : null}
+        </>
+      )}
       <div class={styles.corner}>
         <CameraControls place="stage" enabled={camera} />
       </div>
-      {meter ? (
-        <span class={styles.meter}>
-          <StereoMeter
-            variant="vertical"
-            testId="record-vu"
-            deviceName={source.kind === "no-source" ? null : source.name}
-            off={source.kind === "no-source"}
-            pick={() => pickForSource(settings.peek(), source)}
-          />
-        </span>
-      ) : null}
       <div class={styles.start}>
         <BigButton
           size="small"

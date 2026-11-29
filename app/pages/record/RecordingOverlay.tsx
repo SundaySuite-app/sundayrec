@@ -79,6 +79,8 @@ import { locale, t, tf } from "../../i18n";
 import { lockApp } from "../../ui/app-inert";
 import { activeDialog } from "../../ui/dialog";
 import { CameraPreview } from "../../ui/CameraPreview/CameraPreview";
+import { useCameraFormat } from "../../ui/CameraPreview/camera-format";
+import { FormatChip } from "../../ui/CameraPreview/FormatChip";
 import { Icon, type IconName } from "../../ui/Icon/Icon";
 import { currentRoomMinutes } from "../../state/disk";
 import {
@@ -221,6 +223,7 @@ function Overlay() {
   const stopAt = scheduledStopMs.value;
   const device = (s.deviceName ?? "").trim();
   const withCamera = s.videoEnabled === true;
+  const format = useCameraFormat();
   const cameraName = withCamera ? (s.videoDeviceName ?? "").trim() : "";
   const clock = formatClock(elapsed);
 
@@ -247,26 +250,35 @@ function Overlay() {
         {withCamera ? (
           <div data-testid="overlay-panel" class={styles.panel}>
             <div class={styles.picture}>
-              <CameraPreview testId="overlay-camera-preview" knownCamera fill />
+              {/* Klokke, format og måler står PÅ bildet — i marginen utenfor
+                  bildekanten når den rommer dem (`CameraFrame`). */}
+              <CameraPreview
+                testId="overlay-camera-preview"
+                knownCamera
+                fill
+                slots={{
+                  tl: (
+                    <span class={styles.clockChip}>
+                      <span aria-hidden="true" class={styles.recDot} />
+                      <span
+                        data-testid="overlay-timer"
+                        class={done ? styles.timerDone : undefined}
+                      >
+                        {clock}
+                      </span>
+                    </span>
+                  ),
+                  bl: <FormatChip format={format} />,
+                  r: done ? null : (
+                    <StereoMeter
+                      variant="vertical"
+                      live="recording"
+                      testId="overlay-vu"
+                    />
+                  ),
+                }}
+              />
             </div>
-            <span class={styles.clockChip}>
-              <span aria-hidden="true" class={styles.recDot} />
-              <span
-                data-testid="overlay-timer"
-                class={done ? styles.timerDone : undefined}
-              >
-                {clock}
-              </span>
-            </span>
-            {done ? null : (
-              <span class={styles.panelMeter}>
-                <StereoMeter
-                  variant="vertical"
-                  live="recording"
-                  testId="overlay-vu"
-                />
-              </span>
-            )}
           </div>
         ) : (
           <>

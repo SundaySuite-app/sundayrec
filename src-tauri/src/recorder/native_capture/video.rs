@@ -516,6 +516,11 @@ impl TrackWriter {
                     );
                     *lock_recover(&self.counters.encoder_fallback) = Some(self.encoder);
                     self.encoder = VideoEncoder::Software;
+                    // The monitor names the codec the file really gets.
+                    crate::camera::preview::note_recording_codec(
+                        VideoEncoder::Software
+                            .ffmpeg_name(sundayrec_core::capture::RECORDING_VIDEO_CODEC),
+                    );
                     let retry = make(spec, self.encoder);
                     let bytes: &[u8] = match (&self.last, &self.black) {
                         (Some(b), _) | (None, Some(b)) => b,
@@ -853,6 +858,9 @@ pub fn open_camera(
         fps_den: fps.den,
         input: raw_format_of(format.pixel_format).unwrap_or(RawPixelFormat::Nv12),
         flip: false,
+        // The camera mode's own rate (the monitor shows it; `fps` above is the
+        // constant rate the track encodes).
+        source_fps_milli: (format.fps * 1000.0).round() as u32,
     };
     Ok((capture, spec))
 }
@@ -1015,6 +1023,7 @@ mod tests {
             fps_den: 1,
             input: RawPixelFormat::Nv12,
             flip: false,
+            source_fps_milli: 0,
         }
     }
 

@@ -452,6 +452,16 @@ pub fn run() {
                 tmp_dir,
             ));
 
+            // The camera monitor tells the page what the camera REALLY delivers
+            // (`camera://format`; `camera_current_format` answers on demand).
+            {
+                use tauri::Emitter;
+                let handle = app.handle().clone();
+                camera::preview::set_format_hook(Box::new(move |f| {
+                    let _ = handle.emit("camera://format", f);
+                }));
+            }
+
             // Launch the scheduler supervisor now that the db pool + recorder
             // engine are managed. It reads the weekly slots from settings and
             // fires start/stop/reminder/preflight on the wall clock.
@@ -640,6 +650,7 @@ pub fn run() {
             commands::audio::get_camera_capabilities,
             commands::camera_preview::camera_preview_start,
             commands::camera_preview::camera_preview_stop,
+            commands::camera_preview::camera_current_format,
             commands::audio::start_vu,
             commands::audio::stop_vu,
             commands::media::ffmpeg_health,
