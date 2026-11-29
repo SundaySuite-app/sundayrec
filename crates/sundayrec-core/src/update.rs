@@ -882,7 +882,7 @@ mod tests {
             );
             assert_eq!(
                 refused,
-                close_action(state) != CloseAction::Exit,
+                close_action(state, false) != CloseAction::Exit,
                 "{}: the download gate and the close button disagree",
                 state_name(state)
             );

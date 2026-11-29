@@ -144,7 +144,9 @@ pub fn emit_action<R: Runtime>(app: &AppHandle<R>, action: TrayAction) {
         // before. `request_quit` returning `Handled` means the app must stay
         // alive — it has already taken over.
         TrayAction::Quit => {
-            if crate::window::request_quit(app) == crate::window::QuitVerdict::Proceed {
+            if crate::window::request_quit(app) == crate::window::QuitVerdict::Proceed
+                && crate::window::confirm_quit_for_plan(app)
+            {
                 app.exit(0);
             }
         }
