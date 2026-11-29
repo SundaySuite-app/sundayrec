@@ -137,6 +137,7 @@ function drawWaveform(): void {
   const dim = col("--ink-3");
   const warn = col("--warn");
   const gain = E.waveGainLin;
+  let overBars = 0;
   for (let px = 0; px < Math.floor(W); px++) {
     const sec = E.vpStart + (px / W) * (E.vpEnd - E.vpStart);
     const index = Math.floor(sec * PEAKS_PER_SEC);
@@ -147,6 +148,7 @@ function drawWaveform(): void {
     ctx.globalAlpha = inCut ? 0.45 : sec < cur ? 0.34 : 0.85;
     ctx.fillRect(px, midY - barH, 1, barH * 2);
     if (over && !inCut) {
+      overBars++;
       const edge = Math.min(barH, 3);
       ctx.fillStyle = warn;
       ctx.fillRect(px, midY - barH, 1, edge);
@@ -154,6 +156,9 @@ function drawWaveform(): void {
     }
   }
   ctx.globalAlpha = 1;
+  // Hva tegningen sist viste, som attributter (e2e leser dem; tegningen leser dem aldri).
+  setAttr(canvas, "data-gain", E.waveGainLin.toFixed(3));
+  setAttr(canvas, "data-over", String(overBars));
 
   // Markeringen: mens man drar, og etterpå mens den venter på «Klipp» (E7).
   const sel = pendingRange();
@@ -198,6 +203,11 @@ function drawWaveform(): void {
 
   drawPlayhead(ctx, col, W, H, cur);
   ctx.restore();
+}
+
+/** Skriv et attributt bare når verdien er en annen: å røre DOM-en hvert frame er ikke gratis. */
+function setAttr(el: HTMLElement, name: string, value: string): void {
+  if (el.getAttribute(name) !== value) el.setAttribute(name, value);
 }
 
 function drawPlayhead(

@@ -33,7 +33,7 @@ import { emit, spyEvents } from "./events";
 //   1. «Eksporter» åpner arket; editoren bak er `inert`; Escape lukker.
 //   2. Eksport → kvittering → «Til opptakene» lander på lista.
 //   3. En kjøring og en kvittering overlever at arket lukkes og åpnes igjen.
-//   4. «Podkastklar lyd» står i arket, og følger det samme valget som Lyd-steget.
+//   4. «Podkastklar lyd» står i arket, og følger det samme valget som i editoren.
 
 /** Et opptak i biblioteket som IKKE er det editoren åpner. */
 const OTHER = "/Users/test/Opptak/2026-07-05 Kveldsmøte.mp3";
@@ -138,7 +138,7 @@ test.describe("eksportarket", () => {
     );
   });
 
-  test("«Podkastklar lyd» står i arket og er det samme valget som Lyd-steget", async ({
+  test("«Podkastklar lyd» står i arket og er det samme valget som i editoren", async ({
     page,
   }) => {
     await openThenExport(page);
@@ -155,9 +155,8 @@ test.describe("eksportarket", () => {
       "Uten lydbehandling",
     );
 
-    // Steget bak arket har fått med seg valget.
+    // Editoren bak arket har fått med seg valget.
     await page.getByTestId("export-close").click();
-    await page.getByTestId("editor-steps-row-sound").click();
     await expect(page.getByTestId("editor-sound")).toHaveAttribute(
       "data-podcast",
       "off",

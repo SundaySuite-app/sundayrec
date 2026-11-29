@@ -2,6 +2,7 @@ import { BOOT_FIXTURES, fn, type Fixtures } from "./harness";
 import type { EditorMediaInfo } from "../legacy/bindings/EditorMediaInfo";
 import type { EditorExportResult } from "../legacy/bindings/EditorExportResult";
 import type { OpenedRecording } from "../legacy/bindings/OpenedRecording";
+import type { LevelPlan } from "../app/lib/level-plan";
 
 // The editor's fixtured recording — ONE recipe, read by both shells.
 //
@@ -96,6 +97,13 @@ export function editorFixtures(over: Fixtures = {}): Fixtures {
       (window.__E2E_LISTEN__ ||= []).push({ cmd: "close" });
       return null;
     }`),
+    // Auto-nivå: målingen og live-gevinsten. Standardplanen løfter 9,5 dB mot −16 LUFS; en spec som
+    // vil se «bakenden kan ikke» overstyrer med `null`.
+    editor_level_plan: LEVEL_PLAN,
+    editor_playback_set_gain: fn(`(args) => {
+      (window.__E2E_GAINS__ ||= []).push(args.db);
+      return null;
+    }`),
     editor_export: EXPORT_OK,
     editor_cancel_export: fn(`() => {
       (window.__E2E_CANCELS__ ||= []).push(1);
@@ -105,6 +113,14 @@ export function editorFixtures(over: Fixtures = {}): Fixtures {
     ...over,
   };
 }
+
+/** `editor_level_plan` — typed as the hand-written `LevelPlan` (swap for the ts-rs binding). */
+export const LEVEL_PLAN: LevelPlan = {
+  integratedLufs: -25.5,
+  plannedGainDb: 9.5,
+  truePeakDb: -8,
+  limiterNeeded: false,
+};
 
 /** The token `editor_export` puts in its result for the delivered file — what
  *  the receipt's «Vis i Finder» hands back to `recordings_reveal_export` (PR-D). */

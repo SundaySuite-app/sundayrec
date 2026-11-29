@@ -65,8 +65,7 @@ export function LevelControl() {
     >
       <button
         type="button"
-        role="switch"
-        aria-checked={auto ? "true" : "false"}
+        aria-pressed={auto ? "true" : "false"}
         data-testid="editor-autolevel"
         class={`${styles.autoBtn} ${auto ? styles.autoBtnOn : ""}`}
         title={t("app.editor.autoLevelDesc")}

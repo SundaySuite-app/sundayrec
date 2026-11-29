@@ -681,7 +681,7 @@ En Fail er et funn selv om du ikke har rigget noe ennå: noter den mot punktet i
       44,1 kHz-fil (WAV eller mp3). **Forventet:** bølgeformen kommer på
       omtrent samme tid som en ren dekoding av fila tar (ca. 10 % av
       spilletida eller mindre), «Leter etter prekenen …» er ferdig noen
-      sekunder senere, og lyd-steget kommer med sin setning uten egen ventetid.
+      sekunder senere, og lyd-linja kommer med sin setning uten egen ventetid.
       Det går bare **én** `ffmpeg.exe` i Oppgavebehandling under åpningen, og
       CPU-bruken ligger på to–tre kjerner, ikke alle. Loggen har linja
       `open round: time spent per half` med sekundene nivåmåleren og
