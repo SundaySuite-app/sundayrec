@@ -156,6 +156,7 @@ pub(crate) fn plan_manual_in(
     crate::recorder::opts::build_opts_in(
         folder,
         settings,
+        None, // a manual take has no slot
         request.custom_name.as_deref(),
         request.max_minutes.unwrap_or(0),
         request.video,
@@ -780,6 +781,7 @@ mod tests {
             keep_separate_audio: false,
             separate_audio_format: "wav".into(),
             video_flip: false,
+            video_quality: Default::default(),
         }
     }
 
@@ -1590,6 +1592,7 @@ mod tests {
         crate::recorder::opts::build_opts_in(
             folder,
             settings,
+            None,
             custom_name.as_deref(),
             max_minutes.unwrap_or(0),
             video,

@@ -725,16 +725,16 @@ pub struct NativeVideoPlan {
 }
 
 impl NativeVideoPlan {
-    /// The recording constants (1080p30, H.264, hardware where the machine has
-    /// it — C0a's choice on Windows).
+    /// The session's plan: the chosen [`VideoQuality`](sundayrec_core::capture::VideoQuality)
+    /// (1080p30 by default; a slot may ask for 720p30 or 1080p60), H.264,
+    /// hardware where the machine has it — C0a's choice on Windows.
     pub fn for_session(
         camera_name: &str,
         flip: bool,
+        quality: sundayrec_core::capture::VideoQuality,
         platform: sundayrec_core::ffmpeg::Platform,
     ) -> Self {
-        let (width, height) = sundayrec_core::capture::resolution_dims(
-            sundayrec_core::capture::RECORDING_VIDEO_RESOLUTION,
-        );
+        let (width, height) = quality.dims();
         Self {
             camera_name: camera_name.to_string(),
             flip,
@@ -746,7 +746,7 @@ impl NativeVideoPlan {
             ),
             width,
             height,
-            fps: Fps::new(sundayrec_core::capture::RECORDING_FRAMERATE, 1),
+            fps: Fps::new(quality.fps(), 1),
         }
     }
 }

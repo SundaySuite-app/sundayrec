@@ -175,6 +175,7 @@ mod tests {
                 start: "11:00".to_string(),
                 stop: "12:30".to_string(),
                 max: None,
+                ..Default::default()
             }],
             ..Default::default()
         }

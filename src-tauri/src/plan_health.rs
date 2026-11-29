@@ -399,9 +399,17 @@ pub async fn refresh_devices(app: &AppHandle, settings: &Settings) {
     };
     let planned = crate::scheduler::planned_minutes(settings, next.source);
     let documents = crate::save_folder::documents_dir(app);
+    // C2: the NEXT take's own microphone and camera, not the settings'.
+    let slot = crate::scheduler::slot_options(settings, next.source);
     let outcome =
-        crate::preflight::run_preflight_detailed(&db.pool, documents.as_deref(), planned).await;
-    remember_preflight(app, settings, &outcome).await;
+        crate::preflight::run_preflight_for(&db.pool, documents.as_deref(), planned, slot.as_ref())
+            .await;
+    remember_preflight(
+        app,
+        &crate::scheduler::settings_for(settings, next.source),
+        &outcome,
+    )
+    .await;
 }
 
 /// Cache what a preflight run found. Also called by the scheduler's own T−30

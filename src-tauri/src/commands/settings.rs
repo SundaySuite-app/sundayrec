@@ -291,7 +291,8 @@ mod tests {
             .and_hms_opt(11, 0, 0)
             .unwrap();
         let opts =
-            crate::recorder::opts::build_opts_in(&folder, &after, None, 0, None, sunday).unwrap();
+            crate::recorder::opts::build_opts_in(&folder, &after, None, None, 0, None, sunday)
+                .unwrap();
         assert_eq!(
             Path::new(&opts.output_path).parent(),
             Some(legacy.as_path())

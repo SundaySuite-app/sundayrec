@@ -277,6 +277,62 @@ fn arm_cleanup(app: &AppHandle) {
     });
 }
 
+/// How long after startup the leftover sweep waits: crash recovery may still
+/// be finalising an interrupted take into its file, and a file recovery is
+/// writing must not be deleted under it.
+const LEFTOVER_SWEEP_DELAY: StdDuration = StdDuration::from_secs(120);
+
+/// The regular files directly in `dir` that belong to a test take — the marker
+/// in the NAME, the same check [`delete_take`] makes. Not recursive: a take's
+/// file and its sidecars sit beside each other in the save folder.
+fn leftover_test_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter(|e| is_test_file(&e.file_name().to_string_lossy()))
+        .map(|e| e.path())
+        .collect()
+}
+
+/// On startup: delete a test take a quit (or crash) left behind — the in-memory
+/// listener that deletes it when the engine reports it finished died with the
+/// process. Files and history rows, marker-checked, never while a recording is
+/// active, and after a delay (see [`LEFTOVER_SWEEP_DELAY`]).
+pub(super) fn spawn_leftover_sweep(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(LEFTOVER_SWEEP_DELAY).await;
+        if app.state::<RecorderEngine>().current_state().is_active() {
+            return; // a take is running: leave the folder alone, next start asks again
+        }
+        let Some(db) = app.try_state::<Db>() else {
+            return;
+        };
+        let settings = settings::load(&db.pool).await.unwrap_or_default();
+        let Ok(folder) = crate::save_folder::resolve(&app, settings.save_folder.as_deref()) else {
+            return;
+        };
+        let found = tauri::async_runtime::spawn_blocking(move || leftover_test_files(&folder))
+            .await
+            .unwrap_or_default();
+        for path in found {
+            match std::fs::remove_file(&path) {
+                Ok(()) => {
+                    tracing::info!("scheduler: deleted a leftover test take file {path:?}");
+                    let _ = crate::db::store::delete_recordings_for_paths(
+                        &db.pool,
+                        &[path.to_string_lossy().into_owned()],
+                    )
+                    .await;
+                }
+                Err(e) => tracing::warn!("scheduler: could not delete {path:?}: {e}"),
+            }
+        }
+    });
+}
+
 async fn delete_take(app: &AppHandle, f: &crate::recorder::engine::RecordingFinished) {
     let path = std::path::PathBuf::from(&f.file_path);
     if let (Some(dir), Some(stem)) = (path.parent(), path.file_stem()) {
@@ -315,6 +371,29 @@ async fn delete_take(app: &AppHandle, f: &crate::recorder::engine::RecordingFini
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_leftover_sweep_finds_only_marked_files_in_the_folder_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let mk = |rel: &str| {
+            let p = dir.path().join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, b"x").unwrap();
+            p
+        };
+        let take = mk(&format!("2026-06-07 {TEST_FILE_MARKER}.mp3"));
+        let sidecar = mk(&format!("2026-06-07 {TEST_FILE_MARKER}.audio.wav"));
+        let _real = mk("2026-06-07 Gudstjeneste.mp3");
+        let _nested = mk(&format!("sub/{TEST_FILE_MARKER}.mp3"));
+        // A directory with the marker in its name is not a file.
+        std::fs::create_dir_all(dir.path().join(format!("{TEST_FILE_MARKER}-dir"))).unwrap();
+        let mut found = leftover_test_files(dir.path());
+        found.sort();
+        let mut want = vec![take, sidecar];
+        want.sort();
+        assert_eq!(found, want);
+        assert!(leftover_test_files(&dir.path().join("nope")).is_empty());
+    }
 
     fn run(started: Option<i64>, sound: Option<SilenceVerdict>, err: Option<&str>) -> TestRun {
         TestRun {

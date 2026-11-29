@@ -8,8 +8,8 @@
 //! the video track — [`crate::video_track`]), so those builders are gone. What
 //! is left is what the native recorder, the delivery and the editor still use:
 //!
-//!   - **The recording's constants** ([`RECORDING_VIDEO_RESOLUTION`],
-//!     [`RECORDING_FRAMERATE`], [`RECORDING_VIDEO_CODEC`], [`RECORDING_HW_ACCEL`]
+//!   - **The recording's constants** ([`VideoQuality`] — resolution and frame
+//!     rate, now a choice —, [`RECORDING_VIDEO_CODEC`], [`RECORDING_HW_ACCEL`]
 //!     …) — v0.15 made them constants, not settings.
 //!   - **The audio-encode seam** ([`codec_for_extension`], [`audio_encode_args`]):
 //!     the ONE place extension → codec is decided, shared by the delivery
@@ -22,6 +22,9 @@
 //!     track and the editor export.
 //!   - **The camera-capability summary** ([`summarize_camera_capabilities`])
 //!     behind the camera picker's "delivers up to 1080p30" line.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::ffmpeg::Platform;
 use crate::settings::ChannelMode;
@@ -40,17 +43,56 @@ use crate::video_encoder::{VideoEncoder, push_encoder_args, resolve_encoder};
 // tested with both codecs and both encoder paths), and `CaptureOpts::default()`
 // carries the constants so every caller that does not override gets them.
 
-/// The resolution tag the camera-mode probe targets. 1080p: the modern default
-/// for an uploaded church service, storage is ample, and the hardware encoder
-/// keeps it light. The probe still caps it to what the camera ADVERTISES
-/// ([`resolve_camera_mode`]) — a 720p webcam records 720p, never upscaled.
-pub const RECORDING_VIDEO_RESOLUTION: &str = "1080p";
+/// How sharp and how smooth a video recording is: the three choices a church
+/// actually has (C1 — per-slot «Videokvalitet», plus the global default).
+///
+/// 1080p30 is the default — and, until the plan got per-slot options, the only
+/// value: the modern default for an uploaded church service, storage is ample,
+/// and the hardware encoder keeps it light. 720p30 is for a weak machine or a
+/// full disk; 1080p60 for motion (a choir, a stage). The camera is asked for
+/// the nearest format it advertises ([`resolution_dims`] for the size; the
+/// recorder's `choose_format` for the frame rate) — a 720p webcam records
+/// 720p, never upscaled — and the encoder holds the CONSTANT output rate the
+/// A/V-sync lesson was learned against (a VFR camera drifting against the
+/// audio clock over a whole service).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "VideoQuality.ts")]
+pub enum VideoQuality {
+    /// 1280×720 at 30 fps.
+    #[serde(rename = "720p30")]
+    P720_30,
+    /// 1920×1080 at 30 fps — the default.
+    #[default]
+    #[serde(rename = "1080p30")]
+    P1080_30,
+    /// 1920×1080 at 60 fps.
+    #[serde(rename = "1080p60")]
+    P1080_60,
+}
 
-/// The OUTPUT frame rate (`-r … -fps_mode cfr`). 30 fps is what every camera
-/// the app has met advertises at 1080p, and is the rate the A/V-sync lesson
-/// (a VFR camera drifting against the audio clock over a whole service) was
-/// learned against. The INPUT rate is probed per camera and may differ.
-pub const RECORDING_FRAMERATE: u32 = 30;
+impl VideoQuality {
+    /// The resolution tag [`resolution_dims`] understands.
+    pub fn resolution_tag(self) -> &'static str {
+        match self {
+            VideoQuality::P720_30 => "720p",
+            VideoQuality::P1080_30 | VideoQuality::P1080_60 => "1080p",
+        }
+    }
+
+    /// Target width × height.
+    pub fn dims(self) -> (u32, u32) {
+        resolution_dims(self.resolution_tag())
+    }
+
+    /// The OUTPUT frame rate (`-r … -fps_mode cfr`). The INPUT rate is probed
+    /// per camera and may differ; the conformer locks it to this.
+    pub fn fps(self) -> u32 {
+        match self {
+            VideoQuality::P720_30 | VideoQuality::P1080_30 => 30,
+            VideoQuality::P1080_60 => 60,
+        }
+    }
+}
 
 /// The recording container. mp4 (`+faststart`): universal, H.264 + AAC, and
 /// what every sharing target — YouTube included — accepts as-is. (mov was the
@@ -582,7 +624,7 @@ mod tests {
             hw_accel,
             RECORDING_VIDEO_CODEC,
             None,
-            RECORDING_FRAMERATE,
+            VideoQuality::default().fps(),
             false,
         );
         args
@@ -650,5 +692,45 @@ mod tests {
                 "30"
             ]
         );
+    }
+
+    #[test]
+    fn video_quality_is_1080p30_by_default_and_names_its_size_and_rate() {
+        assert_eq!(VideoQuality::default(), VideoQuality::P1080_30);
+        assert_eq!(VideoQuality::P720_30.dims(), (1280, 720));
+        assert_eq!(VideoQuality::P720_30.fps(), 30);
+        assert_eq!(VideoQuality::P1080_30.dims(), (1920, 1080));
+        assert_eq!(VideoQuality::P1080_30.fps(), 30);
+        assert_eq!(VideoQuality::P1080_60.dims(), (1920, 1080));
+        assert_eq!(VideoQuality::P1080_60.fps(), 60);
+    }
+
+    #[test]
+    fn video_quality_serialises_to_the_tags_the_ui_uses() {
+        for (q, tag) in [
+            (VideoQuality::P720_30, "\"720p30\""),
+            (VideoQuality::P1080_30, "\"1080p30\""),
+            (VideoQuality::P1080_60, "\"1080p60\""),
+        ] {
+            assert_eq!(serde_json::to_string(&q).unwrap(), tag);
+            assert_eq!(serde_json::from_str::<VideoQuality>(tag).unwrap(), q);
+        }
+    }
+
+    #[test]
+    fn sixty_fps_keeps_a_two_second_gop_and_the_rate_on_the_encoder_args() {
+        let mut args = Vec::new();
+        push_video_encoder_args(
+            &mut args,
+            Platform::Windows,
+            true,
+            RECORDING_VIDEO_CODEC,
+            None,
+            VideoQuality::P1080_60.fps(),
+            false,
+        );
+        assert!(has_pair(&args, "-r", "60"), "{args:?}");
+        assert!(has_pair(&args, "-g", "120"), "{args:?}");
+        assert!(has_pair(&args, "-keyint_min", "60"), "{args:?}");
     }
 }

@@ -360,10 +360,14 @@ async fn run_session(
         // video path since C3b) — a Matroska (.mkv) video track beside each WAV,
         // playable up to a crash point. Finalisation encodes the WAV (audio-only)
         // or muxes WAV + MKV into the user's chosen delivery format.
-        let video_plan = ctx
-            .camera
-            .as_deref()
-            .map(|camera| NativeVideoPlan::for_session(camera, ctx.opts.video_flip, ctx.platform));
+        let video_plan = ctx.camera.as_deref().map(|camera| {
+            NativeVideoPlan::for_session(
+                camera,
+                ctx.opts.video_flip,
+                ctx.opts.video_quality,
+                ctx.platform,
+            )
+        });
         let cap_dir = capture_dir(&ctx.opts.output_path, &session_id);
         if let Err(e) = tokio::fs::create_dir_all(&cap_dir).await {
             tracing::error!(dir = %cap_dir.display(), "recorder: failed to create capture dir: {e}");

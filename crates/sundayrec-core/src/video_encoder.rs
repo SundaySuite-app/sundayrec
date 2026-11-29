@@ -163,10 +163,14 @@ pub fn push_encoder_args(
         args.push("-tag:v".into());
         args.push("hvc1".into());
     }
-    let (w, h) = video_input
-        .map(|m| (m.width, m.height))
-        .unwrap_or((1920, 1080));
-    let bitrate = format!("{}k", crate::editor::default_video_bitrate_kbps(w, h));
+    let (w, h, fps) = video_input
+        .map(|m| (m.width, m.height, m.input_fps))
+        .unwrap_or((1920, 1080, 30));
+    // 60 fps carries twice the frames: half as much again keeps a moving
+    // picture (a choir) as clean as the 30 fps one. The software encoder has
+    // no target rate (it is quality-driven), so only the others read this.
+    let base = crate::editor::default_video_bitrate_kbps(w, h);
+    let bitrate = format!("{}k", if fps >= 50 { base * 3 / 2 } else { base });
     match encoder {
         VideoEncoder::VideoToolbox => {
             // Ingen CRF: mål en bitrate, og `-realtime 1` ber den holde følge

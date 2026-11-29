@@ -163,7 +163,24 @@ pub async fn run_preflight_detailed(
     documents_dir: Option<&std::path::Path>,
     planned_minutes: Option<u32>,
 ) -> PreflightOutcome {
-    let settings = settings::load(pool).await.unwrap_or_default();
+    run_preflight_for(pool, documents_dir, planned_minutes, None).await
+}
+
+/// [`run_preflight_detailed`] for a scheduled slot with its own choices: the
+/// microphone and camera that are looked for, and whether video is on, are the
+/// slot's (`Settings::with_slot_options`), not the settings'. `None` = the
+/// settings, as for the manual preflight.
+pub async fn run_preflight_for(
+    pool: &SqlitePool,
+    documents_dir: Option<&std::path::Path>,
+    planned_minutes: Option<u32>,
+    slot: Option<&sundayrec_core::schedule::SlotOptions>,
+) -> PreflightOutcome {
+    let loaded = settings::load(pool).await.unwrap_or_default();
+    let settings = match slot {
+        Some(o) => loaded.with_slot_options(o),
+        None => loaded,
+    };
 
     let ffmpeg_missing = !ffmpeg_health().available;
 

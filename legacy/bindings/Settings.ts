@@ -6,6 +6,7 @@ import type { FilenamePattern } from "./FilenamePattern";
 import type { SampleRate } from "./SampleRate";
 import type { ScheduleSlot } from "./ScheduleSlot";
 import type { UpdateChannel } from "./UpdateChannel";
+import type { VideoQuality } from "./VideoQuality";
 
 /**
  * The complete (Fase-1 subset) settings model.
@@ -57,6 +58,12 @@ videoDeviceName: string | null,
  * and go).
  */
 videoDeviceIndex: number | null, 
+/**
+ * Resolution and frame rate of a video recording — the global default a
+ * slot's «Videokvalitet» may override. Default 1080p30 (what every video
+ * recording was before it became a choice).
+ */
+videoQuality: VideoQuality, 
 /**
  * Mirror the camera horizontally (preview + recording). Default false.
  * Electron `videoFlip` — handy for front-facing / mirrored stage cameras.

@@ -459,6 +459,56 @@ mod tests {
         assert!(f < i);
     }
 
+    /// C2: every quality, on every encoder the two platforms can end up with
+    /// (VideoToolbox on the Mac; NVENC / QSV / AMF / Media Foundation /
+    /// software on Windows), asks the camera for ITS size and rate and holds
+    /// that constant output rate with a 2-second GOP. (The capture itself is
+    /// native since C3b — no avfoundation/dshow input args remain; the video
+    /// ffmpeg only sees raw frames at the quality's size and rate.)
+    #[test]
+    fn each_video_quality_shapes_size_rate_gop_and_bitrate_on_every_encoder() {
+        use crate::capture::VideoQuality;
+        let encoders = [
+            VideoEncoder::Software,
+            VideoEncoder::VideoToolbox,
+            VideoEncoder::Nvenc,
+            VideoEncoder::Qsv,
+            VideoEncoder::Amf,
+            VideoEncoder::MediaFoundation,
+        ];
+        let cases = [
+            (VideoQuality::P720_30, "1280x720", "30", "60", "6000k"),
+            (VideoQuality::P1080_30, "1920x1080", "30", "60", "12000k"),
+            (VideoQuality::P1080_60, "1920x1080", "60", "120", "18000k"),
+        ];
+        for (q, size, fps, gop, bitrate) in cases {
+            let (w, h) = q.dims();
+            let spec = VideoTrackSpec {
+                width: w,
+                height: h,
+                fps_num: q.fps(),
+                fps_den: 1,
+                input: RawPixelFormat::Nv12,
+                flip: false,
+            };
+            for enc in encoders {
+                let a = video_track_args(&spec, enc, "o.mkv");
+                let ctx = format!("{q:?} {enc:?}: {a:?}");
+                assert!(has_pair(&a, "-video_size", size), "{ctx}");
+                assert!(has_pair(&a, "-framerate", &format!("{fps}/1")), "{ctx}");
+                assert!(has_pair(&a, "-r", fps), "{ctx}");
+                assert!(has_pair(&a, "-fps_mode", "cfr"), "{ctx}");
+                assert!(has_pair(&a, "-g", gop), "{ctx}");
+                assert!(has_pair(&a, "-keyint_min", fps), "{ctx}");
+                if enc == VideoEncoder::Software {
+                    assert!(!a.iter().any(|x| x == "-b:v"), "x264 is quality-driven");
+                } else {
+                    assert!(has_pair(&a, "-b:v", bitrate), "{ctx}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn mjpeg_and_flip_and_the_hardware_encoder_shape_the_args() {
         let a = video_track_args(

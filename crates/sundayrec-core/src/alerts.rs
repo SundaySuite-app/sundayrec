@@ -979,6 +979,7 @@ mod tests {
             start: "11:00".into(),
             stop: "13:00".into(),
             max: None,
+            ..Default::default()
         };
         let now = NaiveDateTime::parse_from_str("2026-06-07 15:00", "%Y-%m-%d %H:%M").unwrap();
         let missed = missed_recordings(

@@ -55,6 +55,7 @@ use sundayrec_core::plan_guard::{
 use sundayrec_core::plan_report::{
     MissedReason, TakeOutcome, infer_missed_reason, outcome_for_start,
 };
+use sundayrec_core::schedule::SlotOptions;
 use sundayrec_core::schedule::{
     CoveredWindow, MISSED_WINDOW_MS, STOP_SETTLE_MS, ScheduledEvent, ScheduledEventKind,
     TriggerKind, active_within, enumeration_base, events_due, fire_after_missed_net,
@@ -180,6 +181,7 @@ impl SchedulerEngine {
             }
             *started = true;
         }
+        test_plan::spawn_leftover_sweep(app.clone());
         let notify = self.notify.clone();
         let next = self.next.clone();
         let resumed = self.resumed.clone();
@@ -808,6 +810,13 @@ fn should_adopt(
 /// arm the slot's own stop as its deadline (so the countdown, «+15 min» and
 /// «Avbryt auto-stop» work as on a scheduled start) and claim it, so the plan's
 /// Stop ends it. `false` = not adoptable, nothing touched.
+///
+/// **The slot's own choices (`SlotOptions`) are NOT applied to an adopted
+/// take.** It is already recording with the operator's settings — name, device,
+/// camera, quality, split — and changing those mid-take would mean stopping and
+/// reopening the very device the volunteer started a minute ago. Only the stop
+/// is the slot's. (A slot that wanted video, started by hand without it, stays
+/// audio-only: the take that exists beats the take the plan would have made.)
 fn adopt_running_take(engine: &RecorderEngine, settings: &Settings, source: TriggerKind) -> bool {
     if !should_adopt(
         *lock_recover(&SCHEDULED_SESSION),
@@ -848,6 +857,31 @@ fn start_plan(settings: &Settings, kind: TriggerKind, now: NaiveDateTime) -> (Op
     }
 }
 
+/// The slot's own choices for a trigger — `None` for the test take, a vanished
+/// source, or a slot that overrides nothing. `Slot(i)` indexes
+/// `active_slots()`, like everywhere else.
+pub(crate) fn slot_options(settings: &Settings, kind: TriggerKind) -> Option<SlotOptions> {
+    match kind {
+        TriggerKind::Slot(i) => settings
+            .active_slots()
+            .get(i)
+            .map(|s| s.options.clone())
+            .filter(|o| !o.is_default()),
+        TriggerKind::Test => None,
+    }
+}
+
+/// The settings a take of `kind` runs with: the global settings with the
+/// slot's own choices laid over ([`Settings::with_slot_options`]). What the
+/// preflight, the plan health and the fallback message read, so a slot's own
+/// microphone or camera is the one that is checked and named.
+pub(crate) fn settings_for(settings: &Settings, kind: TriggerKind) -> Settings {
+    match slot_options(settings, kind) {
+        Some(o) => settings.with_slot_options(&o),
+        None => settings.clone(),
+    }
+}
+
 /// Wait (briefly) until the recorder is no longer active — used between a Stop
 /// and a Start fired at the same instant.
 async fn settle_after_stop(app: &AppHandle) {
@@ -868,14 +902,47 @@ async fn start_with_handoff(
     engine: &RecorderEngine,
     pool: &SqlitePool,
     opts: crate::recorder::engine::RecordingOpts,
+    pre_roll_seconds: Option<u32>,
 ) -> AppResult<()> {
+    // A slot that asks for pre-roll gets the rolling buffer's clip prepended,
+    // as a manual start does. Planned starts took none before slots had
+    // options; a slot without the choice still takes none. The harvest also
+    // frees the mic, and is bounded: a wedged buffer must not wedge the start.
+    let clip = match pre_roll_seconds {
+        Some(secs) if secs > 0 => harvest_slot_preroll(app, secs, &opts).await,
+        _ => None,
+    };
     crate::commands::recorder::release_devices_for_start(&crate::commands::recorder::AppHandoff(
         app,
     ))
     .await;
     engine
-        .start(app.clone(), Some(pool.clone()), opts, None)
+        .start(app.clone(), Some(pool.clone()), opts, clip)
         .await
+}
+
+/// The pre-roll clip for a slot that asked for `secs` seconds — `None` when no
+/// buffer runs (the global pre-roll is off or the device was busy), the take
+/// has video (the clip is audio-only), or the harvest outlived its bound.
+async fn harvest_slot_preroll(
+    app: &AppHandle,
+    secs: u32,
+    opts: &crate::recorder::engine::RecordingOpts,
+) -> Option<crate::recorder::native_capture::preroll::PrerollClip> {
+    let preroll =
+        app.try_state::<crate::recorder::native_capture::preroll::NativePrerollEngine>()?;
+    let plan = crate::commands::recorder::plan_preroll_harvest(
+        secs.min(i32::MAX as u32) as i32,
+        preroll.is_active(),
+        opts,
+    )?;
+    tokio::time::timeout(
+        StdDuration::from_secs(20),
+        preroll.harvest_in_format(plan.seconds, plan.audio_codec, plan.container_ext),
+    )
+    .await
+    .ok()
+    .flatten()
 }
 
 /// How a scheduled start ended, after the retries.
@@ -949,9 +1016,12 @@ async fn start_scheduled(
         attempt += 1;
         HEARTBEAT.beat();
         let (custom_name, max_minutes) = start_plan(settings, kind, Local::now().naive_local());
+        // C2: the slot's own choices, from the STORED plan, laid over the settings.
+        let slot = slot_options(settings, kind);
         let (failure, info) = match crate::recorder::opts::build_opts(
             app,
             settings,
+            slot.as_ref(),
             custom_name.as_deref(),
             max_minutes,
             None,
@@ -965,7 +1035,13 @@ async fn start_scheduled(
                 // the supervisor (which would then miss EVERY later recording).
                 match tokio::time::timeout(
                     StdDuration::from_secs(30),
-                    start_with_handoff(app, engine, pool, opts),
+                    start_with_handoff(
+                        app,
+                        engine,
+                        pool,
+                        opts,
+                        slot.as_ref().and_then(|o| o.pre_roll_seconds),
+                    ),
                 )
                 .await
                 {
@@ -1023,8 +1099,9 @@ async fn start_scheduled(
 
 /// «tar opp fra standardmikrofon fordi X manglet» — the last attempt used the
 /// system default input. A problem report, so it ignores the toggles.
-fn notify_fallback_mic(app: &AppHandle, settings: &Settings) {
-    let name = settings.device_name.clone().unwrap_or_default();
+fn notify_fallback_mic(app: &AppHandle, settings: &Settings, kind: TriggerKind) {
+    // The microphone that was MISSING is the slot's own when it picked one.
+    let name = settings_for(settings, kind).device_name.unwrap_or_default();
     notify_user(
         app,
         APP_TITLE,
@@ -1165,7 +1242,7 @@ async fn fire(app: &AppHandle, pool: &SqlitePool, settings: &Settings, ev: &Sche
                     claim_session(&engine, ev.source);
                     tracing::info!("scheduler: started scheduled recording");
                     if fallback {
-                        notify_fallback_mic(app, settings);
+                        notify_fallback_mic(app, settings, ev.source);
                     }
                     // R3-H: «Varsel på PC når opptak starter» — the
                     // unattended case is exactly when this is useful (a
@@ -1419,10 +1496,16 @@ async fn run_scheduled_preflight(
     use sundayrec_core::preflight::PreflightSeverity;
     let documents = crate::save_folder::documents_dir(app);
     let planned = planned_minutes_for(settings, kind);
-    let outcome =
-        crate::preflight::run_preflight_detailed(pool, documents.as_deref(), planned).await;
+    // C2: the slot's own microphone and camera are the ones checked.
+    let outcome = crate::preflight::run_preflight_for(
+        pool,
+        documents.as_deref(),
+        planned,
+        slot_options(settings, kind).as_ref(),
+    )
+    .await;
     // B2: keep the plan-health reading current right when it matters.
-    crate::plan_health::remember_preflight(app, settings, &outcome).await;
+    crate::plan_health::remember_preflight(app, &settings_for(settings, kind), &outcome).await;
     let findings = outcome.findings;
     let errors: Vec<_> = findings
         .iter()
@@ -1567,7 +1650,7 @@ pub async fn check_missed(
                     sundayrec_core::telemetry::CounterName::RecordingStartedScheduled,
                 );
                 if fallback {
-                    notify_fallback_mic(app, &settings);
+                    notify_fallback_mic(app, &settings, t.kind);
                 }
                 let take_id = log_take(
                     app,
@@ -2260,6 +2343,7 @@ mod tests {
             start: "11:00".into(),
             stop: "12:00".into(),
             max: None,
+            ..Default::default()
         }
     }
 
@@ -2558,6 +2642,7 @@ mod tests {
                 .format("%H:%M")
                 .to_string(),
             max: None,
+            ..Default::default()
         };
 
         // Nothing in history: the crash means the row is still being concatenated.
@@ -2870,6 +2955,7 @@ mod tests {
                 .format("%H:%M")
                 .to_string(),
             max: None,
+            ..Default::default()
         };
 
         // `check_missed`'s own conversion from the core's verdict to the shape
@@ -3414,6 +3500,7 @@ mod tests {
                     start: "11:00".into(),
                     stop: "11:45".into(),
                     max: None,
+                    ..Default::default()
                 },
             ],
             ..Settings::default()
@@ -3444,12 +3531,14 @@ mod tests {
                     start: "10:00".into(),
                     stop: "11:00".into(),
                     max: None,
+                    ..Default::default()
                 },
                 ScheduleSlot {
                     days: vec![6],
                     start: "11:00".into(),
                     stop: "12:00".into(),
                     max: None,
+                    ..Default::default()
                 },
             ],
             ..Settings::default()
@@ -3555,6 +3644,7 @@ mod tests {
         crate::recorder::opts::build_opts_in(
             folder,
             settings,
+            slot_options(settings, kind).as_ref(),
             name.as_deref(),
             max,
             None,
@@ -3684,5 +3774,207 @@ mod tests {
             Some("Kamera som er koblet fra")
         );
         assert!(o.output_path.ends_with(".mp4"));
+    }
+
+    // ── C2: the slot's own choices reach the recording ───────────────────────
+
+    use sundayrec_core::capture::VideoQuality;
+    use sundayrec_core::schedule::{AudioQuality, SlotAudioDevice, SlotCamera};
+
+    fn with_options(save: &std::path::Path, settings: Settings, o: SlotOptions) -> Settings {
+        let mut slot = sunday_slot();
+        slot.options = o;
+        Settings {
+            slots: vec![slot],
+            save_folder: Some(save.to_string_lossy().into_owned()),
+            ..settings
+        }
+    }
+
+    /// A slot that overrides nothing composes BYTE-IDENTICAL opts to a slot
+    /// from before options existed.
+    #[tokio::test]
+    async fn a_slot_without_options_composes_the_same_opts_as_before() {
+        let save = tempfile::tempdir().unwrap();
+        let plain = video_settings(save.path());
+        let explicit = with_options(save.path(), plain.clone(), SlotOptions::default());
+        let a = scheduled_opts(save.path(), &plain, TriggerKind::Slot(0));
+        let b = scheduled_opts(save.path(), &explicit, TriggerKind::Slot(0));
+        assert_eq!(format!("{a:?}"), format!("{b:?}"));
+        assert_eq!(a.video_quality, VideoQuality::P1080_30);
+    }
+
+    /// Precedence: the slot over the settings, for every field it names; what
+    /// it leaves alone stays the settings'. Name → the file name.
+    #[tokio::test]
+    async fn the_slots_choices_win_over_the_settings_and_the_name_names_the_file() {
+        let save = tempfile::tempdir().unwrap();
+        let o = SlotOptions {
+            name: Some("Kveldsmøte".into()),
+            video: Some(true),
+            camera: Some(SlotCamera {
+                name: "Kor-kamera".into(),
+                index: Some(3),
+            }),
+            video_quality: Some(VideoQuality::P1080_60),
+            audio_quality: Some(AudioQuality::Flac),
+            audio_device: Some(SlotAudioDevice {
+                id: None,
+                name: "Allen & Heath Qu-24".into(),
+            }),
+            stop_on_silence: Some(true),
+            split_minutes: Some(45),
+            pre_roll_seconds: Some(30),
+        };
+        // The settings say: audio-only, the X32, mp3, no split.
+        let settings = with_options(save.path(), base_settings(save.path()), o);
+        let opts = scheduled_opts(save.path(), &settings, TriggerKind::Slot(0));
+        assert_eq!(opts.audio_device_name, "Allen & Heath Qu-24");
+        assert_eq!(opts.video_device_name.as_deref(), Some("Kor-kamera"));
+        assert_eq!(opts.video_quality, VideoQuality::P1080_60);
+        assert!(opts.output_path.ends_with(".mp4"), "{}", opts.output_path);
+        assert!(
+            opts.output_path.contains("Kveldsmøte"),
+            "{}",
+            opts.output_path
+        );
+        assert!(opts.stop_on_silence);
+        assert_eq!(opts.split_minutes, 45);
+        assert_eq!(opts.separate_audio_format, "flac");
+        // …and the same slot with video «Av» is audio-only whatever the camera.
+        let mut off = settings.clone();
+        off.slots[0].options.video = Some(false);
+        let opts = scheduled_opts(save.path(), &off, TriggerKind::Slot(0));
+        assert_eq!(opts.video_device_name, None);
+        assert!(opts.output_path.ends_with(".flac"), "{}", opts.output_path);
+    }
+
+    /// «Video På» without any camera anywhere is audio-only (nothing to open).
+    #[tokio::test]
+    async fn video_on_in_a_slot_without_a_camera_anywhere_stays_audio_only() {
+        let save = tempfile::tempdir().unwrap();
+        let o = SlotOptions {
+            video: Some(true),
+            ..SlotOptions::default()
+        };
+        let settings = with_options(save.path(), base_settings(save.path()), o);
+        let opts = scheduled_opts(save.path(), &settings, TriggerKind::Slot(0));
+        assert_eq!(opts.video_device_name, None);
+        assert!(!opts.output_path.ends_with(".mp4"));
+    }
+
+    /// The global quality is the default; a settings-level 720p reaches the
+    /// engine for a slot that names none.
+    #[tokio::test]
+    async fn the_global_video_quality_applies_to_a_slot_that_names_none() {
+        let save = tempfile::tempdir().unwrap();
+        let settings = Settings {
+            video_quality: VideoQuality::P720_30,
+            ..video_settings(save.path())
+        };
+        let opts = scheduled_opts(save.path(), &settings, TriggerKind::Slot(0));
+        assert_eq!(opts.video_quality, VideoQuality::P720_30);
+    }
+
+    /// What the preflight, the plan health and the fallback message read: the
+    /// slot's microphone and camera, not the settings'. The test take and a
+    /// vanished source follow the settings.
+    #[test]
+    fn settings_for_a_slot_carry_its_own_microphone_and_camera() {
+        let save = tempfile::tempdir().unwrap();
+        let o = SlotOptions {
+            video: Some(true),
+            camera: Some(SlotCamera {
+                name: "Kor-kamera".into(),
+                index: None,
+            }),
+            audio_device: Some(SlotAudioDevice {
+                id: None,
+                name: "Scene-mikser".into(),
+            }),
+            ..SlotOptions::default()
+        };
+        let settings = with_options(save.path(), base_settings(save.path()), o);
+        let eff = settings_for(&settings, TriggerKind::Slot(0));
+        assert_eq!(eff.device_name.as_deref(), Some("Scene-mikser"));
+        assert_eq!(eff.video_device_name.as_deref(), Some("Kor-kamera"));
+        assert!(eff.video_enabled);
+        assert_eq!(
+            settings_for(&settings, TriggerKind::Test).device_name,
+            settings.device_name
+        );
+        assert_eq!(
+            settings_for(&settings, TriggerKind::Slot(9)).device_name,
+            settings.device_name
+        );
+        // A slot with nothing set is the settings themselves.
+        let plain = base_settings(save.path());
+        assert_eq!(settings_for(&plain, TriggerKind::Slot(0)), plain);
+        assert!(slot_options(&plain, TriggerKind::Slot(0)).is_none());
+    }
+
+    /// A7: the fallback replaces the SLOT's microphone by the system default
+    /// (the same empty name), and only after the retries named the device
+    /// missing — the slot's device changes nothing about when.
+    #[test]
+    fn the_fallback_decision_does_not_depend_on_which_device_the_slot_uses() {
+        use sundayrec_core::plan_guard::{
+            AttemptDevice, RetryDecision, StartFailure, retry_decision,
+        };
+        assert_eq!(
+            retry_decision(2, StartFailure::DeviceMissing, true),
+            RetryDecision::Retry {
+                device: AttemptDevice::SystemDefault
+            }
+        );
+        // The overlay is what names the missing device in the notice.
+        let save = tempfile::tempdir().unwrap();
+        let o = SlotOptions {
+            audio_device: Some(SlotAudioDevice {
+                id: None,
+                name: "Scene-mikser".into(),
+            }),
+            ..SlotOptions::default()
+        };
+        let settings = with_options(save.path(), base_settings(save.path()), o);
+        assert_eq!(
+            settings_for(&settings, TriggerKind::Slot(0))
+                .device_name
+                .as_deref(),
+            Some("Scene-mikser")
+        );
+    }
+
+    /// The upcoming enumeration the supervisor runs honours the slot's one-off
+    /// date and skipped dates (`upcoming_events` is the SAME function).
+    #[test]
+    fn the_supervisors_enumeration_skips_skipped_dates_and_runs_one_offs_once() {
+        let mut weekly = sunday_slot();
+        weekly.skip_dates = vec![chrono::NaiveDate::from_ymd_opt(2026, 6, 7).unwrap()];
+        let mut once = sunday_slot();
+        once.start = "19:00".into();
+        once.stop = "20:00".into();
+        once.date = chrono::NaiveDate::from_ymd_opt(2026, 6, 9);
+        let settings = Settings {
+            slots: vec![weekly, once],
+            ..Settings::default()
+        };
+        let ev = upcoming_events(settings.active_slots(), dt("2026-06-06 09:00"), 15, 10);
+        let starts: Vec<_> = ev
+            .iter()
+            .filter(|e| e.kind == ScheduledEventKind::Start)
+            .map(|e| (e.source, e.at))
+            .collect();
+        assert_eq!(
+            starts,
+            vec![
+                (TriggerKind::Slot(1), dt("2026-06-09 19:00")),
+                (TriggerKind::Slot(0), dt("2026-06-14 11:00")),
+            ]
+        );
+        assert_eq!(
+            planned_minutes_for(&settings, TriggerKind::Slot(1)),
+            Some(60)
+        );
     }
 }
