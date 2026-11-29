@@ -475,7 +475,7 @@
         "inherit": "Som vanlig",
         "video": "Video",
         "camera": "Kamera",
-        "cameraNone": "Fant ingen kamera",
+        "cameraNone": "Fant ikke noe kamera",
         "videoQuality": "Videokvalitet",
         "vq": {
           "720p30": "720p",
