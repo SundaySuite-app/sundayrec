@@ -540,9 +540,10 @@ async fn supervisor(
         // Non-admin (no prompt) from the supervisor — the WakeEngine dedups so an
         // unchanged schedule is a cheap no-op. A user-initiated reschedule (which
         // may prompt for admin) goes through the `wake_reschedule` command.
-        if settings.wake_from_sleep
-            && let Some(wake) = app.try_state::<crate::wake::WakeEngine>()
-        {
+        // With «Vekk maskinen» OFF the engine still runs, to take down what an
+        // earlier run armed (a Task Scheduler task, a pmset repeat) — and says
+        // nothing about it.
+        if let Some(wake) = app.try_state::<crate::wake::WakeEngine>() {
             // A3: the first pass of the process loads what the last run armed
             // (so a restart with an unchanged plan neither re-fails nor
             // re-notifies) and reads the OS back once — if what we persisted is
@@ -556,7 +557,8 @@ async fn supervisor(
                     now,
                     sundayrec_core::wake::WAKE_LEAD_MINUTES,
                 );
-                if !expected.is_empty()
+                if settings.wake_from_sleep
+                    && !expected.is_empty()
                     && crate::wake::verify_scheduled_wakes(&expected)
                         .await
                         .has_mismatch
@@ -567,46 +569,66 @@ async fn supervisor(
                     wake.invalidate();
                 }
             }
-            let res = wake.reschedule(&upcoming, now, true, false).await;
-            // Best-effort from the supervisor (non-admin, no prompt) — but
-            // "best-effort" used to mean `permission`/`disabled`/`cancelled`
-            // were filtered to SILENCE, and `permission` is the failure that
-            // matters most: this pass may not prompt, the interactive
-            // `wake_reschedule` is the only path that can, and if nobody
-            // presses it the machine sleeps through the service. Filtered to
-            // nothing, the first evidence was a missing recording.
-            //
-            // The supervisor re-runs on every settings change and every
-            // timer, so the expected failures are reported ONCE per launch
-            // and silently counted after that
-            // (`background_wake_log_action`). A real failure still logs
-            // every time, and never spends that one report.
-            let quiet_so_far = QUIET_WAKE_REPORTS.load(Ordering::Relaxed);
-            let action = background_wake_log_action(res.ok, res.reason.as_deref(), quiet_so_far);
-            if action.logs() {
-                tracing::warn!(
-                    reason = ?res.reason,
-                    message = ?res.message,
-                    "scheduler: background wake reschedule failed — the machine may not \
-                     wake for the next recording. An admin-capable retry is the «Registrer \
-                     vekkinger» button (`wake_reschedule`); further notices of this kind \
-                     are counted, not logged, until the next launch"
-                );
-            }
-            if action.counts() {
-                QUIET_WAKE_REPORTS.fetch_add(1, Ordering::Relaxed);
-            }
-            // …and the operator, once per launch per kind. The log answers
-            // "was the wake ever armed?" for whoever debugs; this is the
-            // volunteer's only chance to hear it before the service.
-            if let Some(key) = wake_failure_notice_key(res.ok, res.reason.as_deref())
-                && first_wake_notice(key)
-            {
-                notify_user(
-                    &app,
-                    APP_TITLE,
-                    &AlertText::WakeNotArmed.text(lang_of(&settings)),
-                );
+            let res = wake
+                .reschedule(&upcoming, now, settings.wake_from_sleep, false)
+                .await;
+            if !settings.wake_from_sleep {
+                // Taking an old wake down is housekeeping, never a notice.
+                if !res.ok && res.reason.as_deref() != Some("disabled") {
+                    tracing::debug!(reason = ?res.reason, "scheduler: could not take down the old wake");
+                }
+            } else {
+                // Best-effort from the supervisor (non-admin, no prompt) — but
+                // "best-effort" used to mean `permission`/`disabled`/`cancelled`
+                // were filtered to SILENCE, and `permission` is the failure that
+                // matters most: this pass may not prompt, the interactive
+                // `wake_reschedule` is the only path that can, and if nobody
+                // presses it the machine sleeps through the service. Filtered to
+                // nothing, the first evidence was a missing recording.
+                //
+                // The supervisor re-runs on every settings change and every
+                // timer, so the expected failures are reported ONCE per launch
+                // and silently counted after that
+                // (`background_wake_log_action`). A real failure still logs
+                // every time, and never spends that one report.
+                let quiet_so_far = QUIET_WAKE_REPORTS.load(Ordering::Relaxed);
+                let action =
+                    background_wake_log_action(res.ok, res.reason.as_deref(), quiet_so_far);
+                if action.logs() {
+                    tracing::warn!(
+                        reason = ?res.reason,
+                        message = ?res.message,
+                        "scheduler: background wake reschedule failed — the machine may not \
+                         wake for the next recording. An admin-capable retry is the «Registrer \
+                         vekkinger» button (`wake_reschedule`); further notices of this kind \
+                         are counted, not logged, until the next launch"
+                    );
+                }
+                if action.counts() {
+                    QUIET_WAKE_REPORTS.fetch_add(1, Ordering::Relaxed);
+                }
+                // …and the operator, once per launch per kind. The log answers
+                // "was the wake ever armed?" for whoever debugs; this is the
+                // volunteer's only chance to hear it before the service.
+                // Never about a plan that has no wake points: there is nothing to
+                // be «not armed» for, and an old wake that cannot be cancelled
+                // without a password is told calmly in the plan health instead.
+                let has_points = !sundayrec_core::wake::wake_points(
+                    &upcoming,
+                    now,
+                    sundayrec_core::wake::WAKE_LEAD_MINUTES,
+                )
+                .is_empty();
+                if has_points
+                    && let Some(key) = wake_failure_notice_key(res.ok, res.reason.as_deref())
+                    && first_wake_notice(key)
+                {
+                    notify_user(
+                        &app,
+                        APP_TITLE,
+                        &AlertText::WakeNotArmed.text(lang_of(&settings)),
+                    );
+                }
             }
         }
 

@@ -209,6 +209,9 @@ pub enum HealthCode {
     WakeTimersOff,
     /// The last scheduled take went wrong.
     LastTakeBad,
+    /// An old wake of ours is still in the OS and could not be taken down
+    /// without an admin password. Reported even when there is no plan.
+    WakeLeftover,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -293,6 +296,8 @@ pub struct HealthFacts {
     /// Windows «Allow wake timers»; `None` = unknown / not Windows.
     pub wake_timers_allowed: Option<bool>,
     pub last_take: Option<TakeOutcome>,
+    /// An old wake of ours waits for an admin-capable reschedule to come down.
+    pub wake_leftover: bool,
 }
 
 /// Facts → problems, most urgent first. Pure.
@@ -304,8 +309,19 @@ pub fn derive_health(f: &HealthFacts) -> Vec<HealthItem> {
     use HealthFix as X;
     use HealthSeverity::{Error, Warn};
 
+    // A leftover wake has nothing to do with whether a plan exists — it is what
+    // is LEFT when the plan went away — so it is told without one too.
+    let leftover = HealthItem {
+        code: C::WakeLeftover,
+        severity: Warn,
+        fix: Some(X::RegisterWake),
+    };
     if !f.has_plan {
-        return Vec::new();
+        return if f.wake_leftover {
+            vec![leftover]
+        } else {
+            Vec::new()
+        };
     }
     let mut out = Vec::new();
     let mut push = |code, severity, fix| {
@@ -343,6 +359,9 @@ pub fn derive_health(f: &HealthFacts) -> Vec<HealthItem> {
     }
     if f.last_take.is_some_and(TakeOutcome::is_bad) {
         push(C::LastTakeBad, Warn, None);
+    }
+    if f.wake_leftover {
+        out.push(leftover);
     }
     out
 }
@@ -507,11 +526,28 @@ mod tests {
             camera_present: None,
             wake_timers_allowed: None,
             last_take: Some(TakeOutcome::Started),
+            wake_leftover: false,
         }
     }
 
     fn codes(f: &HealthFacts) -> Vec<HealthCode> {
         derive_health(f).into_iter().map(|i| i.code).collect()
+    }
+
+    #[test]
+    fn a_leftover_wake_is_a_calm_item_with_or_without_a_plan() {
+        for has_plan in [true, false] {
+            let f = HealthFacts {
+                has_plan,
+                wake_leftover: true,
+                ..healthy()
+            };
+            let items = derive_health(&f);
+            assert_eq!(items.len(), 1, "has_plan={has_plan}");
+            assert_eq!(items[0].code, HealthCode::WakeLeftover);
+            assert_eq!(items[0].severity, HealthSeverity::Warn);
+            assert_eq!(items[0].fix, Some(HealthFix::RegisterWake));
+        }
     }
 
     #[test]

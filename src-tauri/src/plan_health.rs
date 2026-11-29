@@ -348,6 +348,9 @@ pub async fn build_report(app: &AppHandle, refresh: bool) -> PlanHealthReport {
         camera_present: devices.and_then(|d| d.camera_present),
         wake_timers_allowed,
         last_take: last_take.as_ref().map(|t| t.outcome),
+        wake_leftover: app
+            .try_state::<crate::wake::WakeEngine>()
+            .is_some_and(|w| w.cancel_pending()),
     };
     PlanHealthReport {
         items: derive_health(&facts),

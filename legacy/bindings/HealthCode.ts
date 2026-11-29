@@ -3,4 +3,4 @@
 /**
  * What is wrong. One code per kind of problem; the renderer owns the words.
  */
-export type HealthCode = "notifications_off" | "wake_not_armed" | "wake_expiring" | "autostart_missing" | "disk_low" | "device_missing" | "camera_missing" | "wake_timers_off" | "last_take_bad";
+export type HealthCode = "notifications_off" | "wake_not_armed" | "wake_expiring" | "autostart_missing" | "disk_low" | "device_missing" | "camera_missing" | "wake_timers_off" | "last_take_bad" | "wake_leftover";

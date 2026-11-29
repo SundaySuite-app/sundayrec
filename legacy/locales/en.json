@@ -567,6 +567,7 @@
           "device_missing": "The sound source for the next recording is not connected.",
           "camera_missing": "The camera for the next recording is not connected.",
           "wake_timers_off": "Windows does not allow wake timers.",
+          "wake_leftover": "An old wake is still registered.",
           "last_take_bad": "The last scheduled recording went wrong."
         },
         "fix": {

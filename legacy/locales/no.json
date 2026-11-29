@@ -567,6 +567,7 @@
           "device_missing": "Lydkilden til neste opptak er ikke koblet til.",
           "camera_missing": "Kameraet til neste opptak er ikke koblet til.",
           "wake_timers_off": "Windows tillater ikke vekketimere.",
+          "wake_leftover": "Gammel vekking ligger igjen.",
           "last_take_bad": "Det siste planlagte opptaket gikk galt."
         },
         "fix": {
