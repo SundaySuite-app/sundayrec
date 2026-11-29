@@ -107,11 +107,36 @@ pub struct Shared {
     /// Which layer the ear gets: `f32::to_bits` of 0.0 («Før», the programme as it is) … 1.0
     /// («Etter», through the chain). Only read when the ring has two layers.
     pub wet_target: AtomicU32,
+    /// A live level offset in dB on the «Etter» layer (the whole signal for a one-layer ring):
+    /// `f32::to_bits` of the dB value, 0.0 (= bits 0, the `Default`) = unity. The callback
+    /// glides to it ([`GAIN_SMOOTH_SEC`]), so a slider can move it with no re-render and no
+    /// zipper noise. Read it with [`gain_db`](Self::gain_db), write it with
+    /// [`set_gain_db`](Self::set_gain_db).
+    pub gain_db_bits: AtomicU32,
     /// How long the last new chain took to warm up in its helper thread, milliseconds.
     pub warm_ms: AtomicU64,
 }
 
+/// Largest live offset either way, dB.
+pub const GAIN_DB_LIMIT: f32 = 24.0;
+/// Time constant of the callback's glide to a new live gain, seconds.
+pub const GAIN_SMOOTH_SEC: f64 = 0.010;
+
 impl Shared {
+    /// Set the live level offset, dB (clamped to ±[`GAIN_DB_LIMIT`]; non-finite = 0).
+    pub fn set_gain_db(&self, db: f32) {
+        let db = if db.is_finite() { db } else { 0.0 };
+        self.gain_db_bits.store(
+            db.clamp(-GAIN_DB_LIMIT, GAIN_DB_LIMIT).to_bits(),
+            Ordering::Release,
+        );
+    }
+
+    /// The live level offset now asked for, dB.
+    pub fn gain_db(&self) -> f32 {
+        f32::from_bits(self.gain_db_bits.load(Ordering::Acquire))
+    }
+
     pub fn position_secs(&self) -> f64 {
         f64::from_bits(self.position_bits.load(Ordering::Acquire))
     }
@@ -152,6 +177,10 @@ pub struct RtRenderer {
     /// Where the Før/Etter mix stands, 0.0 (all dry) … 1.0 (all wet).
     mix: f32,
     mix_step: f32,
+    /// The live gain the callback is at (linear), gliding to [`Shared::gain_db_bits`].
+    gain: f32,
+    /// One-pole coefficient per frame of that glide.
+    gain_coef: f32,
     /// Two-layer frames popped from the ring, before they are mixed. Allocated once.
     scratch: Vec<f32>,
 }
@@ -214,6 +243,9 @@ impl RtRenderer {
             layers,
             mix: f32::from_bits(shared_target),
             mix_step: (1.0 / (MIX_FADE_SEC * f64::from(device_rate.max(1)))) as f32,
+            gain: 1.0,
+            gain_coef: (1.0 - (-1.0 / (GAIN_SMOOTH_SEC * f64::from(device_rate.max(1)))).exp())
+                as f32,
             scratch: if layers == 2 {
                 vec![0.0; MAX_MIX_FRAMES * channels.max(1) * 2]
             } else {
@@ -250,8 +282,14 @@ impl RtRenderer {
         let paused = self.shared.paused.load(Ordering::Acquire);
         let target = f32::from_bits(self.shared.wet_target.load(Ordering::Relaxed)).clamp(0.0, 1.0);
         // Nobody hears a glide while the output is silent: start from the target.
+        let gain_target = 10f32.powf(
+            f32::from_bits(self.shared.gain_db_bits.load(Ordering::Relaxed))
+                .clamp(-GAIN_DB_LIMIT, GAIN_DB_LIMIT)
+                / 20.0,
+        );
         if self.state != State::Playing || self.ramp == 0 {
             self.mix = target;
+            self.gain = gain_target;
         }
         let mut i = 0;
         let mut underran = false;
@@ -314,6 +352,8 @@ impl RtRenderer {
                         debug_assert_eq!(got, n * ch * 2);
                         let step = self.mix_step;
                         let mut mix = self.mix;
+                        let mut gain = self.gain;
+                        let coef = self.gain_coef;
                         for (frame, pair) in dst
                             .chunks_exact_mut(ch)
                             .zip(self.scratch.chunks_exact(ch * 2))
@@ -326,14 +366,40 @@ impl RtRenderer {
                             }
                             let wet = mix * mix * (3.0 - 2.0 * mix);
                             let dry = 1.0 - wet;
+                            // The live level glides to its target (one pole, snapped when
+                            // close), and acts on the processed layer only: «Før» stays as it was
+                            // recorded.
+                            gain += (gain_target - gain) * coef;
+                            if (gain_target - gain).abs() < 1e-5 {
+                                gain = gain_target;
+                            }
+                            let wg = wet * gain;
                             for (c, s) in frame.iter_mut().enumerate() {
-                                *s = pair[c] * dry + pair[ch + c] * wet;
+                                let v = pair[c] * dry + pair[ch + c] * wg;
+                                // A boost past full scale is clipped here, not wrapped by the
+                                // device (the export's limiter has already taken the real peaks).
+                                *s = if gain > 1.0 { v.clamp(-1.0, 1.0) } else { v };
                             }
                         }
                         self.mix = mix;
+                        self.gain = gain;
                     } else {
                         let got = self.data.pop_slice(dst);
                         debug_assert_eq!(got, dst.len());
+                        // One layer = the finished signal: the live level acts on all of it.
+                        if self.gain != 1.0 || gain_target != 1.0 {
+                            let (mut gain, coef) = (self.gain, self.gain_coef);
+                            for frame in dst.chunks_exact_mut(ch) {
+                                gain += (gain_target - gain) * coef;
+                                if (gain_target - gain).abs() < 1e-5 {
+                                    gain = gain_target;
+                                }
+                                for s in frame {
+                                    *s = (*s * gain).clamp(-1.0, 1.0);
+                                }
+                            }
+                            self.gain = gain;
+                        }
                     }
                     for frame in dst.chunks_exact_mut(ch) {
                         if up {
@@ -886,5 +952,88 @@ pub(crate) mod tests {
         let out = rig.run(48_000);
         assert!(t.elapsed() < std::time::Duration::from_secs(1));
         assert!(out.iter().skip(400).all(|x| *x == 0.0));
+    }
+    // ---- the live gain (the editor's trim slider) ----
+
+    /// Unity by default, and the gain acts on «Etter» only: «Før» stays as recorded.
+    #[test]
+    fn the_live_gain_acts_on_etter_only() {
+        let mut rig = Rig::with_layers(1, 2);
+        assert_eq!(rig.shared.gain_db(), 0.0, "the default is unity");
+        rig.set_wet(false);
+        rig.start(1, 0);
+        rig.push2(|_| 0.1, |_| 0.2, 30_000);
+        let _ = rig.run(4_000);
+        rig.shared.set_gain_db(6.0);
+        let dry = rig.run(4_000);
+        assert!(dry.iter().all(|v| (v - 0.1).abs() < 1e-6), "Før untouched");
+        rig.set_wet(true);
+        let _ = rig.run(4_000);
+        let wet = rig.run(2_000);
+        let want = 0.2 * 10f32.powf(6.0 / 20.0);
+        assert!((wet[1_999] - want).abs() < 1e-4, "{} vs {want}", wet[1_999]);
+    }
+
+    /// A slider move is a glide, not a step: no zipper noise, and it lands exactly.
+    #[test]
+    fn a_gain_change_is_a_smoothed_ramp() {
+        let mut rig = Rig::with_layers(1, 2);
+        rig.set_wet(true);
+        rig.start(1, 0);
+        rig.push2(|_| 0.0, |_| 0.1, 40_000);
+        let a = rig.run(4_000);
+        rig.shared.set_gain_db(12.0);
+        let b = rig.run(6_000);
+        let joined: Vec<f32> = a.iter().chain(&b).copied().collect();
+        let full_jump = 0.1 * (10f32.powf(12.0 / 20.0) - 1.0);
+        assert!(
+            worst_step(&joined) < full_jump / 20.0,
+            "step {} vs a {full_jump} jump",
+            worst_step(&joined)
+        );
+        let end = 0.1 * 10f32.powf(12.0 / 20.0);
+        assert!(
+            (b[5_999] - end).abs() < 1e-5,
+            "lands on {end}: {}",
+            b[5_999]
+        );
+        // …and back down the same way.
+        rig.shared.set_gain_db(0.0);
+        let c = rig.run(6_000);
+        assert!(worst_step(&c) < full_jump / 20.0);
+        assert!((c[5_999] - 0.1).abs() < 1e-5);
+        assert_eq!(rig.shared.underruns.load(Ordering::Relaxed), 0);
+    }
+
+    /// The offset is clamped to ±24 dB, a boost past full scale is clipped, not wrapped, and
+    /// a non-finite value is unity.
+    #[test]
+    fn the_live_gain_is_clamped_and_clipped() {
+        let mut rig = Rig::with_layers(1, 2);
+        rig.shared.set_gain_db(100.0);
+        assert_eq!(rig.shared.gain_db(), GAIN_DB_LIMIT);
+        rig.shared.set_gain_db(-100.0);
+        assert_eq!(rig.shared.gain_db(), -GAIN_DB_LIMIT);
+        rig.shared.set_gain_db(f32::NAN);
+        assert_eq!(rig.shared.gain_db(), 0.0);
+        rig.set_wet(true);
+        rig.start(1, 0);
+        rig.push2(|_| 0.0, |_| 0.5, 20_000);
+        rig.shared.set_gain_db(12.0);
+        let out = rig.run(10_000);
+        assert!(out.iter().all(|v| v.abs() <= 1.0));
+        assert_eq!(out[9_999], 1.0, "0.5 × 4 clips at full scale");
+    }
+
+    /// A one-layer ring (the finished signal) takes the gain on all of it.
+    #[test]
+    fn the_live_gain_acts_on_a_one_layer_ring() {
+        let mut rig = Rig::new(1);
+        rig.start(1, 0);
+        rig.push(|_| 0.1, 20_000);
+        rig.shared.set_gain_db(-6.0);
+        let _ = rig.run(8_000);
+        let out = rig.run(2_000);
+        assert!((out[1_999] - 0.1 * 10f32.powf(-6.0 / 20.0)).abs() < 1e-5);
     }
 }

@@ -307,6 +307,18 @@ impl Player {
         self.shared.wet_target.store(v.to_bits(), Ordering::Release);
     }
 
+    /// Set the live level offset in dB on the «Etter» layer (the editor's trim slider, or the
+    /// raw gain): heard within ~10 ms through a smoothed ramp, with no re-render of the chain
+    /// and no zipper noise. Clamped to ±[`rt::GAIN_DB_LIMIT`]; «Før» is never touched.
+    pub fn set_gain_db(&self, db: f64) {
+        self.shared.set_gain_db(db as f32);
+    }
+
+    /// The live level offset now asked for, dB.
+    pub fn gain_db(&self) -> f64 {
+        f64::from(self.shared.gain_db())
+    }
+
     /// Whether «Etter» is chosen.
     pub fn wet(&self) -> bool {
         f32::from_bits(self.shared.wet_target.load(Ordering::Acquire)) > 0.5

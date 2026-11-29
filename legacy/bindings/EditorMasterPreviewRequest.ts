@@ -16,7 +16,12 @@ sourceToken: string,
  * «Podkastklar lyd», exactly as the export request carries it. `false` previews the file
  * as it is.
  */
-podcastAudio: boolean, startSec: number, durationSec: number, 
+podcastAudio: boolean, 
+/**
+ * The level stage, exactly as the export request carries it (see
+ * [`EditorExportRequest::auto_level`]): the listening is levelled by the same function.
+ */
+autoLevel: boolean, trimDb: number, gainDb: number, startSec: number, durationSec: number, 
 /**
  * The cuts and the length of the whole recording, as the export request carries them: the
  * level the window is given is the level of the PROGRAMME that is left after the cuts

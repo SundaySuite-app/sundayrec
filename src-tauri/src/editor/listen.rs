@@ -71,6 +71,13 @@ pub enum EditorListenEvent {
     Xrun { total: u32 },
     /// The device or the file failed; the listening has stopped.
     Error { message: String },
+    /// The processed copy is being prepared (the programme is measured through the chain):
+    /// `pct` 0–100. Playing goes on «dry» meanwhile; the engine crossfades to the processed
+    /// sound when `ChainReady` follows.
+    ChainProgress { pct: f32 },
+    /// The chain went into the engine: the ear crossfades from the dry programme to the
+    /// processed one (when «Etter» is chosen, which is the default).
+    ChainReady,
     /// The backend ended the session because a recording started (M4R #8): the recording is
     /// the one that cannot be redone, and it needs the sound card. The window shows the
     /// listening as stopped; the next «spill» opens a new session.
@@ -193,6 +200,22 @@ impl ListenEngine {
         self.lock().is_some()
     }
 
+    /// The live level offset (dB, on «Etter» only): the trim slider or the raw gain, heard at
+    /// once through the engine's smoothed ramp. No session is not an error.
+    pub fn set_gain(&self, db: f64) {
+        if !db.is_finite() {
+            return;
+        }
+        if let Some(s) = self.lock().as_ref() {
+            s.player.set_gain_db(db);
+        }
+    }
+
+    /// The live level offset the open session is at, if one is open (for tests).
+    pub fn gain_db(&self) -> Option<f64> {
+        self.lock().as_ref().map(|s| s.player.gain_db())
+    }
+
     /// Take the session out, so no more asks reach it. [`Detached::close`] then stops it, which
     /// blocks (the engine fades out and joins its threads): do that off the async runtime.
     pub fn detach(&self) -> Option<Detached> {
@@ -290,6 +313,7 @@ pub async fn open(
 pub async fn set_chain(
     _engine: &ListenEngine,
     _export: &super::ExportEngine,
+    _emit: impl Fn(EditorListenEvent) + Send + Sync + 'static,
     _req: &super::EditorMasterPreviewRequest,
     _source: &str,
 ) -> AppResult<bool> {
@@ -306,7 +330,7 @@ mod real {
     use sundayrec_core::chain::Chain;
 
     /// Open the session for `source` with the cuts of `req`: paused, at `req.start_sec` (source
-    /// seconds), «Før» chosen, no chain yet. Replaces a session that is open.
+    /// seconds), «Etter» chosen (dry until a chain is installed), no chain yet. Replaces a session that is open.
     pub async fn open(
         engine: &ListenEngine,
         emit: impl Fn(EditorListenEvent) + Send + Sync + 'static,
@@ -354,8 +378,10 @@ mod real {
                 programme,
                 Box::new(move |e| emit(EditorListenEvent::from(e))),
             )?;
-            // «Før» until a chain has been installed: with no chain «Etter» would be «Før».
-            player.set_wet(false);
+            // «Etter» is the default: with no chain yet it is the dry programme (the layers are
+            // the same signal), and the engine crossfades to the processed one the moment the
+            // chain is installed — the cut view plays the finished sound without being asked.
+            player.set_wet(true);
             if start > 0.0 {
                 player.seek_source(start);
             }
@@ -380,6 +406,7 @@ mod real {
     pub async fn set_chain(
         engine: &ListenEngine,
         export: &ExportEngine,
+        emit: impl Fn(EditorListenEvent) + Send + Sync + 'static,
         req: &EditorMasterPreviewRequest,
         source: &str,
     ) -> AppResult<bool> {
@@ -393,7 +420,12 @@ mod real {
                 engine.epoch.load(Ordering::Acquire),
             )
         };
-        let ListenPlan { chain, plan, .. } = listen_plan(export, req, source).await?;
+        // The level is baked at its neutral point; the slider moves the live gain afterwards.
+        let neutral = req.for_listening();
+        let ListenPlan { chain, plan, .. } = listen_plan(export, &neutral, source, &|pct, _| {
+            emit(EditorListenEvent::ChainProgress { pct })
+        })
+        .await?;
         // The export's order: the chain, then the loudness plan's gain and limiter.
         let chain = chain.with_gain_plan(&plan);
         let mut g = engine.lock();
@@ -405,6 +437,8 @@ mod real {
         }
         s.installed = ticket;
         s.player.set_chain(chain);
+        drop(g);
+        emit(EditorListenEvent::ChainReady);
         Ok(true)
     }
 }

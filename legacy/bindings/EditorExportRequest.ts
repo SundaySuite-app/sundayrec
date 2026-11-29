@@ -67,10 +67,21 @@ useIntro: boolean,
  */
 useOutro: boolean, 
 /**
- * Optional peak-normalization gain (dB) applied as a `volume` filter — what
- * the editor's "Normalize" button computes. `None`/`0` is a no-op.
+ * «Auto-nivå»: the ONE level stage. `true` (the default for a request that does not say) =
+ * one measured gain that lands the programme on −16 LUFS (plus `trim_db`), with a true-peak
+ * limiter at −1 dBTP where the peaks need it. `false` = `gain_db` as it is, with the limiter
+ * only where the peaks would pass −1 dBTP. Independent of `podcast_audio`, which only
+ * chooses the clean-up and the speech chain (EQ, compressor).
  */
-gainDb: number | null, 
+autoLevel: boolean, 
+/**
+ * The trim slider, dB (±6): moves the −16 LUFS target. Used when `auto_level`.
+ */
+trimDb: number, 
+/**
+ * The raw gain, dB (−12..+24). Used when `!auto_level`.
+ */
+gainDb: number, 
 /**
  * Optional file title (FFMETADATA `title`).
  */

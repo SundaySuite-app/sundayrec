@@ -918,16 +918,76 @@ pub async fn editor_listen_open(
 
 /// Put the chain of this choice (profile or mixer, channel repair, cuts) into the open session.
 /// The same request as the preview's; the programme is measured first if it has not been (and
-/// shared with the preparation and the export). Returns whether the chain went in.
+/// shared with the preparation and the export), with `editor://listen` `chainProgress` events
+/// while it runs and `chainReady` when the chain is in (the engine plays dry until then and
+/// crossfades). The level is baked at its neutral point (auto-level at trim 0, or no gain):
+/// the trim / gain goes through [`editor_playback_set_gain`]. Returns whether the chain went in.
 #[tauri::command]
 pub async fn editor_listen_chain(
+    app: tauri::AppHandle,
     export: State<'_, ExportEngine>,
     chosen: State<'_, ChosenPaths>,
     listen: State<'_, editor::listen::ListenEngine>,
     request: EditorMasterPreviewRequest,
 ) -> AppResult<bool> {
     let source = resolve_source(&chosen, &request.source_token).await?;
-    editor::listen::set_chain(&listen, &export, &request, &source).await
+    editor::listen::set_chain(
+        &listen,
+        &export,
+        move |e| {
+            let _ = app.emit(LISTEN_EVENT, e);
+        },
+        &request,
+        &source,
+    )
+    .await
+}
+
+/// What the one level stage would do to this recording: its integrated loudness after the
+/// clean-up chain (`podcast_audio`), the gain «Auto-nivå» would apply (to −16 LUFS, trim 0), the
+/// true peak, and whether the −1 dBTP limiter would be needed. One streamed pass over the
+/// programme, shared with the listening and the export's plan (cached per recording + chain
+/// choice + cuts), so asking again is free. `cut_regions` / `full_length_sec` are optional:
+/// without them the whole recording is measured.
+#[tauri::command]
+pub async fn editor_level_plan(
+    export: State<'_, ExportEngine>,
+    recorder: State<'_, crate::recorder::engine::RecorderEngine>,
+    chosen: State<'_, ChosenPaths>,
+    source_token: String,
+    podcast_audio: bool,
+    cut_regions: Option<Vec<editor::EditorCutRegion>>,
+    full_length_sec: Option<f64>,
+) -> AppResult<editor::LevelPlan> {
+    if export_blocked_by_recording(recorder.current_state()) || export.is_exporting() {
+        return Err(AppError::Validation("level_plan_busy".into()));
+    }
+    let source = resolve_source(&chosen, &source_token).await?;
+    let request = editor::EditorMasterPreviewRequest {
+        source_token,
+        podcast_audio,
+        auto_level: true,
+        trim_db: 0.0,
+        gain_db: 0.0,
+        start_sec: 0.0,
+        duration_sec: 0.0,
+        cut_regions: cut_regions.unwrap_or_default(),
+        full_length_sec,
+    };
+    editor::level_plan(&request, &source, &|_, _| {}).await
+}
+
+/// The live level, dB, on «Etter» (the processed sound) of the open listening session: the trim
+/// slider with «Auto-nivå» on, the raw gain with it off. Heard within ~10 ms through a smoothed
+/// ramp; nothing is re-rendered, «Før» is untouched, and a boost past full scale is clipped
+/// rather than wrapped. Clamped to ±24 dB. Nothing open is not an error.
+#[tauri::command]
+pub async fn editor_playback_set_gain(
+    listen: State<'_, editor::listen::ListenEngine>,
+    db: f64,
+) -> AppResult<()> {
+    listen.set_gain(db);
+    Ok(())
 }
 
 /// Play, pause, jump, or choose Før/Etter in the open session. Nothing open is not an error.
