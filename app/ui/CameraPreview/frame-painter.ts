@@ -151,6 +151,12 @@ export function createFramePainter<B extends PaintBitmap>(
 let lastShown: HTMLCanvasElement | null = null;
 /** Var det delte bildet speilvendt da det ble tegnet? */
 let lastFlip = false;
+/**
+ * Lerretet som tegnet sist (en peker, ikke en kopi: ingenting kopieres per
+ * bilde). Et lerret som monteres mens det forrige ennå lever (overlegget over
+ * Opptak-rammen) maler fra det; `lastShown` tar over når det er slept.
+ */
+let lastDrawn: WeakRef<HTMLCanvasElement> | null = null;
 
 /** Lagres bare når et lerret slippes (`save`), ikke for hvert bilde. */
 function remember(from: HTMLCanvasElement): void {
@@ -193,18 +199,27 @@ export function canvasSurface(canvas: HTMLCanvasElement): CanvasSurface {
       ctx.drawImage(bitmap, 0, 0);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       mark(flip);
+      lastDrawn = new WeakRef(canvas);
     },
     save() {
       if (canvas.dataset.painted === "true") remember(canvas);
+      if (lastDrawn?.deref() === canvas) lastDrawn = null;
     },
     restore() {
-      if (!lastShown || lastShown.width === 0) return false;
-      canvas.width = lastShown.width;
-      canvas.height = lastShown.height;
-      canvas.getContext("2d")?.drawImage(lastShown, 0, 0);
+      const live = lastDrawn?.deref();
+      const from =
+        live && live !== canvas && live.dataset.painted === "true"
+          ? live
+          : lastShown;
+      if (!from || from.width === 0) return false;
       // Allerede vendt som da det ble vist: merk med DEN vendingen, ikke
       // lerretets egen (et nytt lerret har ingen). Neste bilde bruker gjeldende.
-      mark(lastFlip);
+      const flipped =
+        from === lastShown ? lastFlip : from.dataset.flip === "true";
+      canvas.width = from.width;
+      canvas.height = from.height;
+      canvas.getContext("2d")?.drawImage(from, 0, 0);
+      mark(flipped);
       return true;
     },
   };
