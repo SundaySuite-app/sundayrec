@@ -459,7 +459,7 @@ impl ScheduledEventKind {
     /// first so a recording that ends exactly when the next one begins (a
     /// 11:00–12:30 slot and a 12:30–13:30 special) is closed before the
     /// follow-up Start looks for a free recorder; the lead-in notices come last.
-    fn fire_rank(self) -> u8 {
+    pub fn fire_rank(self) -> u8 {
         match self {
             ScheduledEventKind::Stop => 0,
             ScheduledEventKind::Start => 1,
@@ -637,10 +637,12 @@ pub struct ActiveTrigger {
     pub key: String,
 }
 
-/// What an [`ActiveTrigger`] came from: a weekly slot.
+/// What an [`ActiveTrigger`] came from: a weekly slot, or the transient
+/// «Test planen» take (never produced by the enumeration — the shell injects it).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TriggerKind {
     Slot(usize),
+    Test,
 }
 
 /// Dedup key for a slot occurrence — `slot:<weekday>:<start>-<stop>`. Internal

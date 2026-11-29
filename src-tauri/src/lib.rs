@@ -455,6 +455,11 @@ pub fn run() {
             // Launch the scheduler supervisor now that the db pool + recorder
             // engine are managed. It reads the weekly slots from settings and
             // fires start/stop/reminder/preflight on the wall clock.
+            // B2: read the previous run's last «still running» pulse BEFORE the
+            // supervisor's first missed-take check asks what kept a take away.
+            if let Some(db) = app.try_state::<db::Db>() {
+                tauri::async_runtime::block_on(plan_health::note_boot(app.handle(), &db.pool));
+            }
             app.state::<scheduler::SchedulerEngine>()
                 .start(app.handle().clone());
 
@@ -718,6 +723,9 @@ pub fn run() {
             commands::notification::notification_open_settings,
             commands::scheduler::scheduler_reschedule,
             commands::scheduler::scheduler_status,
+            commands::scheduler::plan_take_log,
+            commands::scheduler::plan_test_start,
+            commands::scheduler::plan_test_cancel,
             commands::wake::wake_capabilities,
             commands::wake::wake_verify,
             commands::wake::wake_reschedule,

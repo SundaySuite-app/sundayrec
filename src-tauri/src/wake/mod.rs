@@ -342,6 +342,28 @@ impl WakeEngine {
         }
     }
 
+    /// B1: does the OS hold the layout the CURRENT plan needs (`Some(true)`), and
+    /// until when do its absolute events last? `(None, None)` = no wake points
+    /// at all, so nothing to be armed for. Reads the engine's (persisted)
+    /// record, not the OS — `wake_verify` is the read-back, and it spawns
+    /// `pmset`; this is cheap enough for a once-a-minute status.
+    pub fn armed_for(
+        &self,
+        upcoming: &[NaiveDateTime],
+        now: NaiveDateTime,
+    ) -> (Option<bool>, Option<NaiveDateTime>) {
+        let points = wake_points(upcoming, now, WAKE_LEAD_MINUTES);
+        if points.is_empty() {
+            return (None, None);
+        }
+        let key = layout_key(&layout_for(self.platform, &points));
+        let armed = lock_recover(&self.armed).clone();
+        (
+            Some(armed.key.as_deref() == Some(key.as_str())),
+            armed.valid_until,
+        )
+    }
+
     /// Forget what was armed — the next [`Self::reschedule`] re-applies. Used when
     /// a read-back shows the OS no longer holds what we persisted (someone ran
     /// `pmset repeat cancel`, a Windows task was deleted).

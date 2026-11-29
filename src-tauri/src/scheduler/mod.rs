@@ -52,6 +52,9 @@ use sundayrec_core::plan_guard::{
     next_sleep_cap_ms, post_sleep, resume_needs_keep_awake, retry_decision, silence_alert,
     wake_jump_detected, watchdog_verdict,
 };
+use sundayrec_core::plan_report::{
+    MissedReason, TakeOutcome, infer_missed_reason, outcome_for_start,
+};
 use sundayrec_core::schedule::{
     CoveredWindow, MISSED_WINDOW_MS, STOP_SETTLE_MS, ScheduledEvent, ScheduledEventKind,
     TriggerKind, active_within, enumeration_base, events_due, fire_after_missed_net,
@@ -68,6 +71,8 @@ use crate::power::KeepAwake;
 use crate::recorder::engine::RecorderEngine;
 use crate::settings;
 use crate::util::lock_recover;
+
+mod test_plan;
 
 /// How far ahead the supervisor enumerates events before sleeping. A weekly slot
 /// recurs at most every 7 days, so 8 always captures the next occurrence of
@@ -318,6 +323,11 @@ async fn watchdog(app: AppHandle, cancel: Arc<Notify>) {
     let mut last_action: Option<std::time::Instant> = None;
     loop {
         tokio::time::sleep(WATCHDOG_TICK).await;
+        // B2: the «app was running» pulse the next launch reads to tell a closed
+        // app from a sleeping machine. Same tick, so it adds no task of its own.
+        if let Some(db) = app.try_state::<Db>() {
+            crate::plan_health::pulse(&db.pool).await;
+        }
         let now = Local::now().naive_local();
         let Some(age) = HEARTBEAT.age_ms(crate::util::now_ms() as u64) else {
             continue;
@@ -575,12 +585,15 @@ async fn supervisor(
             }
         }
 
-        let events = upcoming_events(
+        let mut events = upcoming_events(
             settings.active_slots(),
             enumeration_base(now, fired_through),
             settings.reminder_minutes,
             HORIZON_DAYS,
         );
+        // B3: a pending «Test planen» take joins the queue as two more events.
+        events.extend(test_plan::pending_events());
+        events.sort_by_key(|e| (e.at, e.kind.fire_rank()));
 
         // A6: what the watchdog measures «overdue» against — the next START.
         let next_start = events
@@ -826,6 +839,12 @@ fn start_plan(settings: &Settings, kind: TriggerKind, now: NaiveDateTime) -> (Op
             ),
             None => (None, scheduled_max_minutes(0)),
         },
+        // B3: the test take is named so its file can be told apart (and
+        // deleted), and lasts exactly its minute.
+        TriggerKind::Test => (
+            Some(sundayrec_core::plan_report::TEST_FILE_MARKER.to_string()),
+            (sundayrec_core::plan_report::TEST_LEN_SECS / 60) as u32,
+        ),
     }
 }
 
@@ -863,8 +882,9 @@ async fn start_with_handoff(
 #[derive(Debug)]
 enum StartOutcome {
     /// Recording. `fallback`: it only worked from the system default
-    /// microphone because the configured device was missing.
-    Started { fallback: bool },
+    /// microphone because the configured device was missing. `attempts`: how
+    /// many tries it took (B4's «retried»).
+    Started { fallback: bool, attempts: u32 },
     /// The start outlived its 30 s bound but the recording runs: kept.
     KeptSlow,
     /// A recording began while the retries were waiting: not ours to override.
@@ -952,6 +972,7 @@ async fn start_scheduled(
                     Ok(Ok(())) => {
                         return StartOutcome::Started {
                             fallback: device == AttemptDevice::SystemDefault,
+                            attempts: attempt,
                         };
                     }
                     Ok(Err(e)) => {
@@ -1016,7 +1037,18 @@ fn notify_fallback_mic(app: &AppHandle, settings: &Settings) {
 /// minute, then asks [`SoundProbe`]. A silent or stuck recording is told
 /// natively and NEVER stopped — a quiet service is still a service, and the
 /// operator is the one who can tell.
-fn spawn_sound_check(app: &AppHandle, lang: Lang) {
+///
+/// B3/B4: the SAME probe also serves the «Test planen» take (a shorter window —
+/// the whole test is one minute — and the verdict goes into the receipt instead
+/// of a notification) and writes a silent verdict into the take log.
+enum SoundCheck {
+    /// A planned take; `take_id` is its line in the take log, if one was written.
+    Real { take_id: Option<String> },
+    /// The test take.
+    Test,
+}
+
+fn spawn_sound_check(app: &AppHandle, lang: Lang, mode: SoundCheck) {
     use crate::recorder::engine::{
         LEVELS_EVENT, PROGRESS_EVENT, RecordingLevels, RecordingProgress,
     };
@@ -1041,7 +1073,11 @@ fn spawn_sound_check(app: &AppHandle, lang: Lang) {
     });
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(StdDuration::from_millis(SILENCE_CHECK_AFTER_MS)).await;
+        let after = match mode {
+            SoundCheck::Real { .. } => SILENCE_CHECK_AFTER_MS,
+            SoundCheck::Test => sundayrec_core::plan_report::TEST_SOUND_CHECK_AFTER_MS,
+        };
+        tokio::time::sleep(StdDuration::from_millis(after)).await;
         app.unlisten(progress_id);
         app.unlisten(levels_id);
         let engine = app.state::<RecorderEngine>();
@@ -1050,9 +1086,30 @@ fn spawn_sound_check(app: &AppHandle, lang: Lang) {
         let still = engine.session_generation() == generation
             && engine.current_state() == sundayrec_core::recorder::RecorderState::Recording;
         let verdict = lock_recover(&probe).verdict(still);
+        let take_id = match mode {
+            SoundCheck::Test => {
+                test_plan::note_sound(verdict);
+                return;
+            }
+            SoundCheck::Real { take_id } => take_id,
+        };
         if let Some(alert) = silence_alert(verdict) {
             tracing::warn!(?verdict, "scheduler: the 60 s sound check failed");
             dispatch_scheduler_failure(&app, "scheduled_recording_silent", alert.text(lang));
+            if let (Some(id), Some(db)) = (take_id, app.try_state::<Db>()) {
+                let detail = format!("{verdict:?}");
+                if let Err(e) = crate::db::store::update_scheduled_take(
+                    &db.pool,
+                    &id,
+                    TakeOutcome::Silent,
+                    Some(&detail),
+                )
+                .await
+                {
+                    tracing::warn!("scheduler: could not log the silent take: {e}");
+                }
+                notify_health_changed(&app);
+            }
         } else {
             tracing::info!(?verdict, "scheduler: the 60 s sound check passed");
         }
@@ -1064,6 +1121,13 @@ async fn fire(app: &AppHandle, pool: &SqlitePool, settings: &Settings, ev: &Sche
     match ev.kind {
         ScheduledEventKind::Start => {
             let engine = app.state::<RecorderEngine>();
+            // B3: the test take goes through the same start (retries, sound
+            // check, stop) but never adopts or interrupts anything and says its
+            // result as a receipt, not as notifications.
+            if ev.source == TriggerKind::Test {
+                test_plan::fire_start(app, pool, settings, &engine).await;
+                return;
+            }
             // SAFEGUARD: never clobber a recording already in progress (a manual
             // take, or an earlier scheduled one still finalising). Skip + tell the
             // user, leaving the running recording untouched.
@@ -1088,8 +1152,9 @@ async fn fire(app: &AppHandle, pool: &SqlitePool, settings: &Settings, ev: &Sche
             // default microphone when the configured device was missing. Only
             // when ALL have failed is the failure said (below) — and a denied
             // microphone is said at once, because retrying cannot change it.
+            let scheduled_at = fmt_dt(ev.at);
             match start_scheduled(app, &engine, pool, settings, ev.source).await {
-                StartOutcome::Started { fallback } => {
+                StartOutcome::Started { fallback, attempts } => {
                     // SCHEDULED, as opposed to the manual `start_recording`
                     // command: whether churches actually rely on the
                     // scheduler is the single most useful thing this
@@ -1114,7 +1179,14 @@ async fn fire(app: &AppHandle, pool: &SqlitePool, settings: &Settings, ev: &Sche
                             &AlertText::ScheduledStarted.text(lang_of(settings)),
                         );
                     }
-                    spawn_sound_check(app, lang_of(settings));
+                    let take_id = log_take(
+                        app,
+                        &scheduled_at,
+                        outcome_for_start(attempts, fallback),
+                        None,
+                    )
+                    .await;
+                    spawn_sound_check(app, lang_of(settings), SoundCheck::Real { take_id });
                 }
                 StartOutcome::KeptSlow => {
                     // The start was slow, not broken: the sound IS being
@@ -1126,7 +1198,8 @@ async fn fire(app: &AppHandle, pool: &SqlitePool, settings: &Settings, ev: &Sche
                         sundayrec_core::telemetry::CounterName::RecordingStartedScheduled,
                     );
                     claim_session(&engine, ev.source);
-                    spawn_sound_check(app, lang_of(settings));
+                    let take_id = log_take(app, &scheduled_at, TakeOutcome::Retried, None).await;
+                    spawn_sound_check(app, lang_of(settings), SoundCheck::Real { take_id });
                 }
                 StartOutcome::Preempted => {
                     // Somebody began a recording while we waited to retry: the
@@ -1149,6 +1222,13 @@ async fn fire(app: &AppHandle, pool: &SqlitePool, settings: &Settings, ev: &Sche
                 // which no setting can silence.
                 StartOutcome::Failed(info) => {
                     tracing::error!("scheduler: scheduled start FAILED after retries: {info:?}");
+                    log_take(
+                        app,
+                        &scheduled_at,
+                        TakeOutcome::Failed,
+                        Some(&info.detail()),
+                    )
+                    .await;
                     let lang = lang_of(settings);
                     match info {
                         FailInfo::Start(detail) => dispatch_scheduler_failure(
@@ -1172,6 +1252,7 @@ async fn fire(app: &AppHandle, pool: &SqlitePool, settings: &Settings, ev: &Sche
         }
         ScheduledEventKind::Stop => {
             let engine = app.state::<RecorderEngine>();
+            let is_test = ev.source == TriggerKind::Test;
             // Read BEFORE the stop: a scheduled stop with nothing recording
             // (the start failed, or someone already pressed Stop) used to say
             // «Planlagt opptak avsluttet» about a recording that never ran.
@@ -1195,6 +1276,10 @@ async fn fire(app: &AppHandle, pool: &SqlitePool, settings: &Settings, ev: &Sche
                     "scheduler: stop fired, but the auto-stop was moved or cancelled — \
                      the recording ends on the operator's deadline"
                 ),
+                StopVerdict::Stop if is_test => {
+                    engine.stop();
+                    tracing::info!("scheduler: the test take was stopped");
+                }
                 StopVerdict::Stop => {
                     engine.stop();
                     tracing::info!("scheduler: stop fired");
@@ -1211,6 +1296,9 @@ async fn fire(app: &AppHandle, pool: &SqlitePool, settings: &Settings, ev: &Sche
                         );
                     }
                 }
+            }
+            if is_test {
+                test_plan::complete(app).await;
             }
         }
         ScheduledEventKind::Reminder => {
@@ -1250,6 +1338,66 @@ fn notify_skipped_busy(app: &AppHandle, settings: &Settings) {
 //   Preflight + missed-check
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// B4: add a line to the scheduled-take log and tell the renderer the health
+/// picture may have changed. Best-effort: a log that cannot be written must
+/// never get in the way of the recording itself. Returns the row id.
+async fn log_take(
+    app: &AppHandle,
+    scheduled_at: &str,
+    outcome: TakeOutcome,
+    detail: Option<&str>,
+) -> Option<String> {
+    let db = app.try_state::<Db>()?;
+    let id = match crate::db::store::insert_scheduled_take(
+        &db.pool,
+        crate::util::now_ms(),
+        scheduled_at,
+        outcome,
+        detail,
+    )
+    .await
+    {
+        Ok(id) => Some(id),
+        Err(e) => {
+            tracing::warn!("scheduler: could not write the take log: {e}");
+            None
+        }
+    };
+    notify_health_changed(app);
+    id
+}
+
+/// The renderer re-reads the plan health when it hears this.
+pub const HEALTH_EVENT: &str = "plan://health";
+
+fn notify_health_changed(app: &AppHandle) {
+    let _ = app.emit(HEALTH_EVENT, ());
+}
+
+/// [`planned_minutes_for`] for the plan-health report.
+pub(crate) fn planned_minutes(settings: &Settings, kind: TriggerKind) -> Option<u32> {
+    planned_minutes_for(settings, kind)
+}
+
+/// When the pending test take starts, if one is planned.
+pub(crate) fn test_plan_start_at() -> Option<NaiveDateTime> {
+    test_plan::start_at()
+}
+
+/// B3: plan the test take. See [`test_plan::start`].
+pub(crate) fn test_plan_start(
+    app: &AppHandle,
+    engine: &SchedulerEngine,
+    settings: &Settings,
+) -> Result<NaiveDateTime, sundayrec_core::plan_report::TestRefusal> {
+    test_plan::start(app, engine, settings)
+}
+
+/// B3: drop a pending test take (before it started).
+pub(crate) fn test_plan_cancel(engine: &SchedulerEngine) -> bool {
+    test_plan::cancel(engine)
+}
+
 /// How long the slot `kind` is planned to record — what the preflight
 /// sizes the free disk against. `None` when the source is gone or degenerate.
 fn planned_minutes_for(settings: &Settings, kind: TriggerKind) -> Option<u32> {
@@ -1258,6 +1406,7 @@ fn planned_minutes_for(settings: &Settings, kind: TriggerKind) -> Option<u32> {
             let slot = settings.active_slots().get(i)?;
             planned_duration_minutes(&slot.start, &slot.stop, slot.max.unwrap_or(0).max(0) as u32)
         }
+        TriggerKind::Test => Some((sundayrec_core::plan_report::TEST_LEN_SECS / 60) as u32),
     }
 }
 
@@ -1272,6 +1421,8 @@ async fn run_scheduled_preflight(
     let planned = planned_minutes_for(settings, kind);
     let outcome =
         crate::preflight::run_preflight_detailed(pool, documents.as_deref(), planned).await;
+    // B2: keep the plan-health reading current right when it matters.
+    crate::plan_health::remember_preflight(app, settings, &outcome).await;
     let findings = outcome.findings;
     let errors: Vec<_> = findings
         .iter()
@@ -1309,6 +1460,20 @@ async fn run_scheduled_preflight(
             )
             .msg(format!("The audio device \"{name}\" is not connected."))
             .param("device", name),
+        );
+    }
+
+    // B2: say it when the machine is not set to wake for this recording. No
+    // toggle governs it: a recording the machine sleeps through is the failure
+    // this whole phase exists to catch.
+    if matches!(
+        crate::plan_health::wake_state_for_next(app, settings),
+        sundayrec_core::plan_report::WakeFact::NotArmed
+    ) {
+        notify_user(
+            app,
+            APP_TITLE,
+            &AlertText::PreflightWakeNotArmed.text(lang_of(settings)),
         );
     }
 
@@ -1394,8 +1559,9 @@ pub async fn check_missed(
         // late-start awaited `start_with_handoff` with no timeout at all, so a
         // wedged device-open here froze the whole supervisor.
         let engine = app.state::<RecorderEngine>();
+        let scheduled_at = fmt_dt(now);
         match start_scheduled(app, &engine, pool, &settings, t.kind).await {
-            StartOutcome::Started { fallback } => {
+            StartOutcome::Started { fallback, attempts } => {
                 claim_session(&engine, t.kind);
                 crate::telemetry::counters::count(
                     sundayrec_core::telemetry::CounterName::RecordingStartedScheduled,
@@ -1403,20 +1569,36 @@ pub async fn check_missed(
                 if fallback {
                     notify_fallback_mic(app, &settings);
                 }
-                spawn_sound_check(app, lang_of(&settings));
+                let take_id = log_take(
+                    app,
+                    &scheduled_at,
+                    outcome_for_start(attempts, fallback),
+                    Some("late_start"),
+                )
+                .await;
+                spawn_sound_check(app, lang_of(&settings), SoundCheck::Real { take_id });
             }
             StartOutcome::KeptSlow => {
                 claim_session(&engine, t.kind);
                 crate::telemetry::counters::count(
                     sundayrec_core::telemetry::CounterName::RecordingStartedScheduled,
                 );
-                spawn_sound_check(app, lang_of(&settings));
+                let take_id =
+                    log_take(app, &scheduled_at, TakeOutcome::Retried, Some("late_start")).await;
+                spawn_sound_check(app, lang_of(&settings), SoundCheck::Real { take_id });
             }
             StartOutcome::Preempted => {
                 tracing::info!("scheduler: a recording began during the late-start retries");
             }
             StartOutcome::Failed(info) => {
                 tracing::error!("scheduler: late-start of missed recording failed: {info:?}");
+                log_take(
+                    app,
+                    &scheduled_at,
+                    TakeOutcome::Failed,
+                    Some(&info.detail()),
+                )
+                .await;
                 // The recovery attempt for an already-missed recording
                 // just failed too — the operator hears it natively. This trigger
                 // is in `triggered_keys`, so the missed report below will NOT claim
@@ -1541,7 +1723,14 @@ async fn report_missed(
         return;
     }
 
-    let message = missed_summary(&fresh, lang);
+    let reasons: Vec<MissedReason> = fresh.iter().map(|m| missed_reason_for(app, m)).collect();
+    let mut message = missed_summary(&fresh, lang);
+    // B2: say WHY when it is knowable — and the same for every occurrence in the
+    // notice (a mixed bag gets no reason rather than a wrong one).
+    if let Some(why) = shared_reason(&reasons) {
+        message.push(' ');
+        message.push_str(&why.text(lang));
+    }
     tracing::warn!(
         count = fresh.len(),
         "scheduler: reporting missed scheduled recording(s)"
@@ -1562,6 +1751,11 @@ async fn report_missed(
     // dvale» off, nothing was going to wake it, and the entry («Gikk glipp av en
     // planlagt vekking») would blame the wrong thing. `fresh` is already the
     // once-per-occurrence set, so the log gets one line per missed Sunday.
+    // B4: the take log gets one line per missed occurrence, with the reason.
+    for (slot, reason) in fresh.iter().zip(&reasons) {
+        log_take(app, &slot.at, TakeOutcome::Missed, reason.code()).await;
+    }
+
     if settings.wake_from_sleep {
         for slot in &fresh {
             if let Err(e) =
@@ -1581,6 +1775,36 @@ async fn report_missed(
             // refusing to send it in the first place.
             tracing::warn!("scheduler: could not stamp the missed ledger: {e}");
         }
+    }
+}
+
+/// B2: why was this occurrence missed — from when this process started and the
+/// last pulse the previous one wrote (see [`infer_missed_reason`]).
+fn missed_reason_for(app: &AppHandle, slot: &crate::notify::MissedSlot) -> MissedReason {
+    let Some(health) = app.try_state::<crate::plan_health::PlanHealth>() else {
+        return MissedReason::Unknown;
+    };
+    let Some(due_ms) = NaiveDateTime::parse_from_str(&slot.at, "%Y-%m-%dT%H:%M:%S")
+        .ok()
+        .and_then(|dt| Local.from_local_datetime(&dt).single())
+        .map(|dt| dt.timestamp_millis())
+    else {
+        return MissedReason::Unknown;
+    };
+    infer_missed_reason(due_ms, health.boot_ms(), health.prev_alive_ms())
+}
+
+/// The one reason every occurrence shares, as the sentence to append; `None`
+/// when it is unknown or the occurrences disagree.
+fn shared_reason(reasons: &[MissedReason]) -> Option<AlertText> {
+    let first = *reasons.first()?;
+    if reasons.iter().any(|r| *r != first) {
+        return None;
+    }
+    match first {
+        MissedReason::AppClosed => Some(AlertText::MissedWhyAppClosed),
+        MissedReason::Asleep => Some(AlertText::MissedWhyAsleep),
+        MissedReason::Unknown => None,
     }
 }
 
@@ -1704,6 +1928,10 @@ async fn recording_history_local(pool: &SqlitePool) -> Option<Vec<NaiveDateTime>
 pub struct ScheduleStatus {
     pub next: Option<String>,
     pub upcoming: Vec<String>,
+    /// B1: can the plan be trusted? Filled in by the commands (it needs the app
+    /// handle); `None` from the bare [`status`].
+    #[serde(default)]
+    pub health: Option<crate::plan_health::PlanHealthReport>,
 }
 
 /// Compute the current [`ScheduleStatus`] from persisted settings.
@@ -1715,7 +1943,11 @@ pub async fn status(pool: &SqlitePool) -> AppResult<ScheduleStatus> {
         .into_iter()
         .map(fmt_dt)
         .collect();
-    Ok(ScheduleStatus { next, upcoming })
+    Ok(ScheduleStatus {
+        next,
+        upcoming,
+        health: None,
+    })
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1834,6 +2066,38 @@ fn lang_of(settings: &Settings) -> Lang {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missed_notice_names_a_reason_only_when_every_occurrence_agrees() {
+        use MissedReason::*;
+        assert_eq!(shared_reason(&[]), None);
+        assert_eq!(shared_reason(&[Unknown]), None);
+        assert_eq!(
+            shared_reason(&[AppClosed]),
+            Some(AlertText::MissedWhyAppClosed)
+        );
+        assert_eq!(
+            shared_reason(&[Asleep, Asleep]),
+            Some(AlertText::MissedWhyAsleep)
+        );
+        assert_eq!(
+            shared_reason(&[Asleep, AppClosed]),
+            None,
+            "a mixed bag gets no reason"
+        );
+    }
+
+    #[test]
+    fn the_test_take_is_named_and_one_minute_long() {
+        let settings = Settings::default();
+        let (name, minutes) = start_plan(&settings, TriggerKind::Test, dt("2026-06-07 11:00"));
+        assert_eq!(
+            name.as_deref(),
+            Some(sundayrec_core::plan_report::TEST_FILE_MARKER)
+        );
+        assert_eq!(minutes, 1);
+        assert_eq!(planned_minutes_for(&settings, TriggerKind::Test), Some(1));
+    }
 
     // ── R3-H: the notify_start/notify_stop gate ──────────────────────────────
 

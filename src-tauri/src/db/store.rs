@@ -49,6 +49,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous};
 use sqlx::{Row, SqlitePool};
+use sundayrec_core::plan_report::{TAKE_LOG_MAX, TakeLogEntry, TakeOutcome};
 use ts_rs::TS;
 use uuid::Uuid;
 
@@ -541,6 +542,80 @@ pub async fn insert_wake_failure(pool: &SqlitePool, entry: &WakeFailureEntry) ->
     Ok(())
 }
 
+/// B4: append a line to the scheduled-take log and trim it to the newest
+/// [`TAKE_LOG_MAX`]. Returns the row id (the sound check may update it later).
+pub async fn insert_scheduled_take(
+    pool: &SqlitePool,
+    ts_ms: i64,
+    scheduled_at: &str,
+    outcome: TakeOutcome,
+    detail: Option<&str>,
+) -> AppResult<String> {
+    let id = new_id();
+    sqlx::query(
+        "INSERT INTO scheduled_take (id, ts, scheduled_at, outcome, detail)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+    )
+    .bind(&id)
+    .bind(ts_ms as f64)
+    .bind(scheduled_at)
+    .bind(outcome.as_str())
+    .bind(detail)
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "DELETE FROM scheduled_take WHERE id NOT IN (
+            SELECT id FROM scheduled_take ORDER BY ts DESC LIMIT ?1
+         )",
+    )
+    .bind(TAKE_LOG_MAX as i64)
+    .execute(pool)
+    .await?;
+    Ok(id)
+}
+
+/// B4: change how a logged take ended (the 60 s sound check turning a `started`
+/// line into `silent`). A row trimmed away in the meantime is simply not found.
+pub async fn update_scheduled_take(
+    pool: &SqlitePool,
+    id: &str,
+    outcome: TakeOutcome,
+    detail: Option<&str>,
+) -> AppResult<()> {
+    sqlx::query("UPDATE scheduled_take SET outcome = ?2, detail = ?3 WHERE id = ?1")
+        .bind(id)
+        .bind(outcome.as_str())
+        .bind(detail)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// B4: the scheduled-take log, newest first, at most [`TAKE_LOG_MAX`]. A row
+/// whose outcome tag this build does not know (written by a newer one) is
+/// skipped, not guessed at.
+pub async fn list_scheduled_takes(pool: &SqlitePool) -> AppResult<Vec<TakeLogEntry>> {
+    let rows = sqlx::query(
+        "SELECT id, ts, scheduled_at, outcome, detail
+         FROM scheduled_take ORDER BY ts DESC LIMIT ?1",
+    )
+    .bind(TAKE_LOG_MAX as i64)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|r| {
+            Some(TakeLogEntry {
+                id: r.get("id"),
+                ts: r.get::<f64, _>("ts") as i64,
+                scheduled_at: r.get("scheduled_at"),
+                outcome: TakeOutcome::parse(&r.get::<String, _>("outcome"))?,
+                detail: r.get("detail"),
+            })
+        })
+        .collect())
+}
+
 /// Clear the entire wake-failure history.
 pub async fn clear_wake_failures(pool: &SqlitePool) -> AppResult<()> {
     sqlx::query("DELETE FROM wake_failure")
@@ -656,6 +731,49 @@ mod tests {
             reason: Some("too_late".into()),
             delta_sec: Some(42),
         }
+    }
+
+    #[tokio::test]
+    async fn the_take_log_keeps_the_newest_twenty_newest_first() {
+        let (pool, _d) = temp_pool().await;
+        assert!(list_scheduled_takes(&pool).await.unwrap().is_empty());
+        for i in 0..25i64 {
+            insert_scheduled_take(
+                &pool,
+                1_000 + i,
+                "2026-11-29T11:00:00",
+                TakeOutcome::Started,
+                None,
+            )
+            .await
+            .unwrap();
+        }
+        let list = list_scheduled_takes(&pool).await.unwrap();
+        assert_eq!(list.len(), TAKE_LOG_MAX);
+        assert_eq!(list.first().unwrap().ts, 1_024);
+        assert_eq!(list.last().unwrap().ts, 1_005);
+    }
+
+    #[tokio::test]
+    async fn a_logged_take_can_be_turned_into_silent_and_unknown_tags_are_skipped() {
+        let (pool, _d) = temp_pool().await;
+        let id =
+            insert_scheduled_take(&pool, 10, "2026-11-29T11:00:00", TakeOutcome::Started, None)
+                .await
+                .unwrap();
+        update_scheduled_take(&pool, &id, TakeOutcome::Silent, Some("no_sound"))
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO scheduled_take (id, ts, scheduled_at, outcome) VALUES ('x', 99, 'a', 'from_the_future')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let list = list_scheduled_takes(&pool).await.unwrap();
+        assert_eq!(list.len(), 1, "the unknown tag is skipped");
+        assert_eq!(list[0].outcome, TakeOutcome::Silent);
+        assert_eq!(list[0].detail.as_deref(), Some("no_sound"));
     }
 
     #[tokio::test]
@@ -885,7 +1003,13 @@ mod tests {
         // full migration set applied — not just the first one. `notify_seen`
         // (0006) outlived the e-mail relay it was built for: the missed-recording
         // notice still keys on it.
-        for table in ["app_setting", "recording", "wake_failure", "notify_seen"] {
+        for table in [
+            "app_setting",
+            "recording",
+            "wake_failure",
+            "notify_seen",
+            "scheduled_take",
+        ] {
             // AssertSqlSafe: sqlx 0.9 requires dynamic SQL to be explicitly
             // vouched for — `table` comes from the hardcoded list above.
             let q = sqlx::AssertSqlSafe(format!("SELECT COUNT(*) AS n FROM {table}"));
