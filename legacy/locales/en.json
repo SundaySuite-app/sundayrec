@@ -440,7 +440,10 @@
       "missedDesc": "The computer was off. Automatic recording needs it on or asleep.",
       "missedWhy": "What can I do?",
       "missedHelp": "Leave the computer on, or let it sleep — SundayRec wakes it ten minutes before the recording. If it is switched off completely, nothing can start it. Also check that “Start automatically with the computer” is on in the “Record automatically” card on the Record page, so the app is running again after a restart.",
-      "globalErrorTitle": "Something went wrong"
+      "globalErrorTitle": "Something went wrong",
+      "notifyOffTitle": "System notifications are off",
+      "notifyOffDesc": "If a recording fails you will not be told. Turn on notifications for SundayRec.",
+      "notifyOffAction": "Turn on notifications"
     },
     "plan": {
       "gridLabel": "Weekly plan of fixed recordings, Monday to Sunday",
@@ -514,7 +517,66 @@
       },
       "autoNoTimes": "No times",
       "autoNoTimesTitle": "Auto is on, but the week is empty. Drag in the week to add a recording.",
-      "notifyMore": "Notifications: status and test"
+      "notifyMore": "Notifications: status and test",
+      "health": {
+        "title": "Plan health",
+        "dotOk": "The plan looks good",
+        "dotProblem": "Something needs fixing before the next recording",
+        "ok": "Everything is ready for the next recording.",
+        "problem": {
+          "notifications_off": "System notifications are off — you won't be told if something goes wrong.",
+          "wake_not_armed": "The machine is not set to wake for the next recording.",
+          "wake_expiring": "The wake registration runs out before the next recording.",
+          "autostart_missing": "SundayRec does not start with the machine.",
+          "disk_low": "Not enough disk space for the next recording.",
+          "device_missing": "The sound source for the next recording is not connected.",
+          "camera_missing": "The camera for the next recording is not connected.",
+          "wake_timers_off": "Windows does not allow wake timers.",
+          "last_take_bad": "The last scheduled recording went wrong."
+        },
+        "fix": {
+          "open_notification_settings": "Turn on notifications",
+          "register_wake": "Register wake",
+          "enable_autostart": "Start with the machine",
+          "fix_wake_timers": "Turn on wake timers",
+          "open_source": "Pick a sound source",
+          "open_folder": "Free up space"
+        },
+        "fixFailed": "That did not work — try the system settings.",
+        "test": {
+          "button": "Test the plan",
+          "hint": "Records one minute, two minutes from now, through the real path. The file is deleted afterwards.",
+          "planned": "Test starts {time}",
+          "cancel": "Cancel test",
+          "receiptOk": "Started {time}, {s} s, sound OK",
+          "receiptSilent": "Started {time}, {s} s, but no sound",
+          "receiptNotGrowing": "Started {time}, but the file is not growing",
+          "receiptUnconfirmed": "Started {time}, but the sound was not confirmed",
+          "receiptNoStart": "The recording did not start. {detail}",
+          "refusedRecording": "You cannot test while recording.",
+          "refusedNear": "A real recording is too close — test later.",
+          "refusedPlanned": "A test is already planned.",
+          "refusedError": "Could not plan the test."
+        },
+        "log": {
+          "title": "Last scheduled recordings",
+          "empty": "No scheduled recordings yet.",
+          "outcome": {
+            "started": "Started",
+            "retried": "Started after a retry",
+            "fallback_mic": "Default microphone",
+            "silent": "Silent",
+            "failed": "Did not start",
+            "missed": "Missed",
+            "test_ok": "Test OK",
+            "test_fail": "Test failed"
+          },
+          "why": {
+            "app_closed": "the app was not open",
+            "asleep": "the machine was asleep"
+          }
+        }
+      }
     },
     "rec": {
       "hold": "Hold",

@@ -81,6 +81,15 @@ pub async fn wake_reschedule(
     Ok(res)
 }
 
+/// B1: turn Windows' «Allow wake timers» on (the plan-health fix button). May
+/// answer `admin_required`; the health picture is re-read either way.
+#[tauri::command]
+pub async fn wake_fix_timers(app: tauri::AppHandle) -> AppResult<crate::wake::WakeFixResult> {
+    let result = crate::wake::fix_win_wake_timers().await;
+    crate::plan_health::check_wake_timers(&app).await;
+    Ok(result)
+}
+
 /// Schedule a manual test-wake `seconds_ahead` from now (default 60 s). Returns
 /// a job id the UI can cancel. HARDWARE-UNVERIFIED — the wake itself needs the
 /// machine to sleep then wake; only the scheduling spawn is wired here.

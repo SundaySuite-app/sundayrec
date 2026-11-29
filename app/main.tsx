@@ -67,6 +67,7 @@ import { initBackendWarnings } from "./state/backend-warning";
 import { initDisk } from "./state/disk";
 import { installErrorHandlers } from "./state/global-error";
 import { initNextRecording } from "./state/next-recording";
+import { initPlanHealth } from "./state/plan-health";
 import { initPreroll } from "./state/preroll";
 import { hydrateRecordingState, initRecording } from "./state/recording";
 import { loadRecordingCount } from "./state/recordings";
@@ -206,6 +207,7 @@ async function boot(): Promise<void> {
   // her er bare de få millisekundene til overlegget kommer opp.
   void hydrateRecordingState();
   initNextRecording();
+  initPlanHealth();
   initPreroll();
   initDisk();
   // ETTER de tre over, og det er ikke tilfeldig: `backend://warning` sin

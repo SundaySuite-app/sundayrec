@@ -54,6 +54,7 @@ import {
 import { autoRecordOn, WEEKDAYS, type Weekday } from "../plan/schedule-core";
 import { WeekView } from "../plan/WeekView";
 import { hintSpot } from "./first-run-hint";
+import { PlanHealthDot } from "./PlanHealth";
 import { StripTiles } from "./StripTiles";
 import styles from "./WeekStrip.module.css";
 
@@ -247,6 +248,8 @@ export function WeekStrip() {
             </span>
           </span>
         </button>
+
+        <PlanHealthDot planOn={planOn} />
 
         <div id="strip-body" class={styles.body} hidden={!expanded && !mounted}>
           {mounted ? (

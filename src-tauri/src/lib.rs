@@ -729,6 +729,7 @@ pub fn run() {
             commands::wake::wake_capabilities,
             commands::wake::wake_verify,
             commands::wake::wake_reschedule,
+            commands::wake::wake_fix_timers,
             commands::wake::wake_test,
             commands::wake::wake_cancel_test,
             commands::wake::wake_failure_history,
