@@ -921,7 +921,9 @@ test.describe("flere valg", () => {
       .poll(async () => (await fullSlotsOf(page))[0]?.date ?? null)
       .toMatch(/^\d{4}-\d{2}-\d{2}$/);
     const [slot] = await fullSlotsOf(page);
-    expect(slot.days).toEqual([6]);
+    // En engangs-slot lagres uten ukedager: en eldre versjon leser `days` og
+    // skal aldri se en ukentlig slot. Ukedagen er datoens.
+    expect(slot.days).toEqual([]);
     // Er datoen i en senere uke, står den i «kommende engangstider» og ikke i uka.
     const inThisWeek = (await blocks(page).count()) === 1;
     if (!inThisWeek) {
