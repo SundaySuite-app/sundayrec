@@ -76,8 +76,9 @@ use sundayrec_core::wake::{
     parse_win_wake_timers, parse_wmic_battery_status, wake_points,
 };
 use sundayrec_core::wake_layout::{
-    SCHEDULED_ARG, WAKE_HORIZON_DAYS, WakeLayout, coverage_end, expand_weekly, layout_key,
-    needs_renewal, parse_pmset_repeating, plan_wake_layout, utf16le_with_bom, win_wake_task_xml,
+    SCHEDULED_ARG, WAKE_HORIZON_DAYS, WIN_TASK_NAME_LEGACY, WakeLayout, coverage_end,
+    expand_weekly, layout_key, needs_renewal, parse_pmset_repeating, plan_wake_layout,
+    utf16le_with_bom, win_wake_task_xml,
 };
 
 use crate::util::lock_recover;
@@ -205,6 +206,8 @@ pub struct TaskEnv {
     pub exe: String,
     /// The staged task definition.
     pub xml_path: std::path::PathBuf,
+    /// This user's task name (`SundayRec\Wake-<user>`).
+    pub task_name: String,
 }
 
 impl TaskEnv {
@@ -214,6 +217,11 @@ impl TaskEnv {
                 .map(|p| p.to_string_lossy().into_owned())
                 .unwrap_or_default(),
             xml_path: std::env::temp_dir().join("sundayrec-wake-task.xml"),
+            task_name: sundayrec_core::wake_layout::win_task_name(
+                &std::env::var("USERNAME")
+                    .or_else(|_| std::env::var("USER"))
+                    .unwrap_or_default(),
+            ),
         }
     }
 }
@@ -320,6 +328,7 @@ impl WakeEngine {
                 exe: r"C:\Program Files\SundayRec\SundayRec.exe".to_string(),
                 xml_path: std::env::temp_dir()
                     .join(format!("sundayrec-wake-test-{}.xml", std::process::id())),
+                task_name: "SundayRec\\Wake-tester".to_string(),
             },
         }
     }
@@ -843,7 +852,8 @@ async fn schedule_windows_task(
     if points.is_empty() {
         // Nothing to wake for: remove the task (and any in-process timer). A
         // missing task is not an error.
-        let _ = run_text(shell, &plan_win_task_delete()).await;
+        let _ = run_text(shell, &plan_win_task_delete(&env.task_name)).await;
+        let _ = run_text(shell, &plan_win_task_delete(WIN_TASK_NAME_LEGACY)).await;
         timers.clear(TimerSlot::Schedule);
         return WakeResult::ok(0, None);
     }
@@ -855,7 +865,7 @@ async fn schedule_windows_task(
         Ok(()) => {
             run_text(
                 shell,
-                &plan_win_task_create(&env.xml_path.to_string_lossy()),
+                &plan_win_task_create(&env.task_name, &env.xml_path.to_string_lossy()),
             )
             .await
         }
@@ -867,6 +877,8 @@ async fn schedule_windows_task(
             // The task owns the wake now; an in-process timer from an older
             // build or an earlier fallback would only double it.
             timers.clear(TimerSlot::Schedule);
+            // The first build's machine-wide name: this user's task replaces it.
+            let _ = run_text(shell, &plan_win_task_delete(WIN_TASK_NAME_LEGACY)).await;
             WakeResult::ok(points.len() as u32, points.first().map(fmt_local))
         }
         Err(msg) => {
@@ -1297,6 +1309,7 @@ mod tests {
         TaskEnv {
             exe: r"C:\Program Files\SundayRec\SundayRec.exe".to_string(),
             xml_path: std::env::temp_dir().join("sundayrec-wake-test-env.xml"),
+            task_name: "SundayRec\\Wake-tester".to_string(),
         }
     }
 
@@ -1659,11 +1672,12 @@ mod tests {
                 .await
                 .ok
         );
-        assert_eq!(shell.count("schtasks /Delete"), 0);
+        let own = "schtasks /Delete /TN SundayRec\\Wake-tester";
+        assert_eq!(shell.count(own), 0);
 
         let res = engine.reschedule(&eight_sundays(), now, false, false).await;
         assert_eq!(res.reason.as_deref(), Some("disabled"));
-        assert_eq!(shell.count("schtasks /Delete"), 1, "{:?}", shell.log());
+        assert_eq!(shell.count(own), 1, "{:?}", shell.log());
         // Off and cleared: further passes touch nothing.
         let n = shell.log().len();
         let _ = engine.reschedule(&eight_sundays(), now, false, false).await;
@@ -1836,17 +1850,26 @@ mod tests {
         );
         assert_eq!(shell.count("schtasks /Create"), 1);
         assert!(timers.armed_in(TimerSlot::Schedule).is_empty());
+        let task_calls = shell.count("schtasks");
+        let own_deletes = shell.count("schtasks /Delete /TN SundayRec\\Wake-tester");
 
         assert!(engine.schedule_test(120, saturday()).await.ok);
         assert_eq!(
             timers.armed_in(TimerSlot::Test),
             vec!["2026-05-30T12:02:00"]
         );
-        assert_eq!(shell.count("schtasks"), 1, "the test-wake touched the task");
+        assert_eq!(
+            shell.count("schtasks"),
+            task_calls,
+            "the test-wake touched the task"
+        );
 
         assert!(engine.cancel_test().await);
         assert!(timers.armed_in(TimerSlot::Test).is_empty());
-        assert_eq!(shell.count("schtasks /Delete"), 0);
+        assert_eq!(
+            shell.count("schtasks /Delete /TN SundayRec\\Wake-tester"),
+            own_deletes
+        );
         // The schedule's slot was cleared only by its own reschedule.
         assert_eq!(timers.clears(TimerSlot::Schedule), 1);
     }
@@ -2249,7 +2272,10 @@ mod tests {
             .await;
         assert!(res.ok);
         assert_eq!(res.count, Some(8));
-        assert_eq!(shell.count("schtasks /Create /TN SundayRec\\Wake /XML"), 1);
+        assert_eq!(
+            shell.count("schtasks /Create /TN SundayRec\\Wake-tester /XML"),
+            1
+        );
         assert!(
             !shell
                 .log()
@@ -2264,7 +2290,10 @@ mod tests {
                 .await
                 .ok
         );
-        assert_eq!(shell.count("schtasks /Delete"), 1);
+        assert_eq!(
+            shell.count("schtasks /Delete /TN SundayRec\\Wake-tester"),
+            1
+        );
     }
 
     #[tokio::test]

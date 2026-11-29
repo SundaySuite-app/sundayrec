@@ -16,7 +16,7 @@
 use chrono::NaiveDateTime;
 
 use sundayrec_core::wake::format_pmset_date;
-use sundayrec_core::wake_layout::{WIN_TASK_NAME, WeeklyWake, pmset_repeat_args};
+use sundayrec_core::wake_layout::{WeeklyWake, pmset_repeat_args};
 
 /// The label `pmset` files our scheduled wakes under. `cancelall` matches on it,
 /// so the schedule and the cancel MUST use the same string.
@@ -266,17 +266,17 @@ fn plan_mac_admin_shell(shell_line: &str, timeout_ms: u64) -> PlannedCommand {
 /// replaces the task of the same name, so a changed plan is delete-and-recreate
 /// in one call. No `/RU`, no `/RL HIGHEST`: the task is the current user's and
 /// needs no admin.
-pub fn plan_win_task_create(xml_path: &str) -> PlannedCommand {
+pub fn plan_win_task_create(task_name: &str, xml_path: &str) -> PlannedCommand {
     PlannedCommand::new(
         "schtasks",
-        &["/Create", "/TN", WIN_TASK_NAME, "/XML", xml_path, "/F"],
+        &["/Create", "/TN", task_name, "/XML", xml_path, "/F"],
         15_000,
     )
 }
 
 /// `schtasks /Delete` the wake task (the plan has no wake points any more).
-pub fn plan_win_task_delete() -> PlannedCommand {
-    PlannedCommand::new("schtasks", &["/Delete", "/TN", WIN_TASK_NAME, "/F"], 10_000)
+pub fn plan_win_task_delete(task_name: &str) -> PlannedCommand {
+    PlannedCommand::new("schtasks", &["/Delete", "/TN", task_name, "/F"], 10_000)
 }
 
 /// `pmset -g` — the full power configuration (standby, autopoweroff, hibernate).
@@ -389,13 +389,18 @@ mod tests {
             elevated.args[1],
             "do shell script \"/usr/bin/pmset repeat wakeorpoweron 'U' '10:50:00' && /usr/bin/pmset schedule wake '12/10/26 09:00:00' 'SundayRec'\" with administrator privileges"
         );
-        let create = plan_win_task_create(r"C:\t\wake.xml");
+        let create = plan_win_task_create("SundayRec\\Wake-anna", r"C:\t\wake.xml");
+        assert!(create.rendered().contains("/TN SundayRec\\Wake-anna"));
         assert_eq!(create.program, "schtasks");
         assert!(create.rendered().contains("/XML C:\\t\\wake.xml"));
         assert!(create.rendered().contains("/F"));
         // No elevation anywhere in the task plans.
         assert!(!create.rendered().contains("/RU") && !create.rendered().contains("HIGHEST"));
-        assert!(plan_win_task_delete().rendered().contains("/Delete"));
+        assert!(
+            plan_win_task_delete("SundayRec\\Wake-anna")
+                .rendered()
+                .contains("/Delete /TN SundayRec\\Wake-anna")
+        );
     }
 
     #[test]

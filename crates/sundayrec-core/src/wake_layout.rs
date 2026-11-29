@@ -321,8 +321,36 @@ pub fn expand_weekly(
 //   Windows — Task Scheduler
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// The folder-and-name the Windows wake task lives under.
-pub const WIN_TASK_NAME: &str = "SundayRec\\Wake";
+/// The folder-and-name the first build of the wake task lived under. One name
+/// for the whole machine — a second Windows user's SundayRec replaced the
+/// first one's task — so it is only ever DELETED now, as a migration.
+pub const WIN_TASK_NAME_LEGACY: &str = "SundayRec\\Wake";
+
+/// The Windows wake task of `user`: `SundayRec\Wake-<user>`. Task names are
+/// machine-wide, and the task runs as its creator, so each user gets their own.
+///
+/// Only characters Task Scheduler rejects in a name (and control characters)
+/// are replaced; a real Windows user name cannot contain any of them, so the
+/// installer's uninstall hook, which has only `%USERNAME%` to go by, builds the
+/// very same name.
+pub fn win_task_name(user: &str) -> String {
+    let clean: String = user
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    if clean.is_empty() {
+        "SundayRec\\Wake-user".to_string()
+    } else {
+        format!("SundayRec\\Wake-{clean}")
+    }
+}
 
 /// The argument the task launches the app with. A second instance (the app was
 /// already running) is turned into «nothing to show» by the single-instance
@@ -422,7 +450,7 @@ pub fn win_wake_task_xml(
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <AllowHardTerminate>true</AllowHardTerminate>
-    <StartWhenAvailable>false</StartWhenAvailable>
+    <StartWhenAvailable>true</StartWhenAvailable>
     <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
     <IdleSettings>
       <StopOnIdleEnd>false</StopOnIdleEnd>
@@ -462,6 +490,23 @@ pub fn utf16le_with_bom(s: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_wake_task_is_named_per_user_and_the_task_misses_nothing() {
+        assert_eq!(win_task_name("anna"), "SundayRec\\Wake-anna");
+        assert_eq!(win_task_name("Rikard Ås"), "SundayRec\\Wake-Rikard Ås");
+        // Characters Task Scheduler rejects never reach the name.
+        assert_eq!(win_task_name("a\\b/c:d"), "SundayRec\\Wake-a_b_c_d");
+        assert_eq!(win_task_name("  "), "SundayRec\\Wake-user");
+        assert_ne!(win_task_name("anna"), WIN_TASK_NAME_LEGACY);
+        let xml = win_wake_task_xml(
+            &WakeLayout::default(),
+            "C:\\x.exe",
+            SCHEDULED_ARG,
+            dt("2026-11-29 10:00"),
+        );
+        assert!(xml.contains("<StartWhenAvailable>true</StartWhenAvailable>"));
+    }
 
     fn dt(s: &str) -> NaiveDateTime {
         NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap()
