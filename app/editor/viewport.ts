@@ -98,8 +98,11 @@ export function centerOn(sec: number): void {
 export function followPlayhead(sec: number): void {
   const span = E.vpEnd - E.vpStart;
   // Brukeren har panorert bort: la den være i fred til spillehodet er innenfor igjen.
+  // «Innenfor» er utenom følgesonen ytterst til høyre — ellers ville en panorering som
+  // la spillehodet der, hoppet utsnittet tilbake i neste frame, rett mot brukeren.
   if (followSuspended) {
-    if (sec >= E.vpStart && sec <= E.vpEnd) followSuspended = false;
+    if (sec >= E.vpStart && sec <= E.vpEnd - span * 0.1)
+      followSuspended = false;
     return;
   }
   if (sec >= E.vpStart && sec <= E.vpEnd - span * 0.1) return;

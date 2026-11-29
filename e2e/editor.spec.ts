@@ -157,7 +157,9 @@ test.describe("editor", () => {
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 
     // ctrl + hjul zoomer (negativ delta = inn).
-    expect((await view()).end - (await view()).start).toBeCloseTo(DURATION, 0);
+    await expect
+      .poll(async () => (await view()).end - (await view()).start)
+      .toBeCloseTo(DURATION, 0);
     await page.keyboard.down("Control");
     await page.mouse.wheel(0, -100);
     await page.keyboard.up("Control");

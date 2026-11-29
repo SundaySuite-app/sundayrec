@@ -62,6 +62,13 @@ describe("viewport", () => {
     expect(isFollowSuspended()).toBe(false);
   });
 
+  it("en panorering som legger spillehodet i følgesonen hopper ikke tilbake", () => {
+    panBy(100); // utsnitt 100–160
+    followPlayhead(157); // ytterst til høyre: fortsatt brukerens utsnitt
+    expect([E.vpStart, E.vpEnd]).toEqual([100, 160]);
+    expect(isFollowSuspended()).toBe(true);
+  });
+
   it("resumeFollow (spill/søk) gjenopptar følgingen", () => {
     panBy(100);
     resumeFollow();

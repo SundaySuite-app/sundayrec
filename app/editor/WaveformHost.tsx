@@ -125,7 +125,11 @@ export function WaveformHost({ compact = false }: { compact?: boolean }) {
     const dispose = effect(() => {
       void cuts.value;
       void playheadSec.value;
-      void viewport.value;
+      const view = viewport.value;
+      // Utsnittet som attributter (e2e leser dem). Skrevet her, ikke i JSX: da ville
+      // hele verten rendret på nytt for hver frame av et sveip.
+      wave.dataset.vpStart = view.start.toFixed(3);
+      wave.dataset.vpEnd = view.end.toFixed(3);
       void duration.value;
       void selection.value;
       scheduleDraw();
@@ -152,8 +156,6 @@ export function WaveformHost({ compact = false }: { compact?: boolean }) {
         ref={waveRef}
         class={`${styles.wave} ${compact ? styles.waveCompact : styles.waveTall}`}
         data-testid="editor-wave"
-        data-vp-start={viewport.value.start.toFixed(3)}
-        data-vp-end={viewport.value.end.toFixed(3)}
       >
         <canvas
           ref={canvasRef}
