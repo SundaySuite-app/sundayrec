@@ -57,10 +57,11 @@ use sundayrec_core::plan_report::{
 };
 use sundayrec_core::schedule::SlotOptions;
 use sundayrec_core::schedule::{
-    CoveredWindow, MISSED_WINDOW_MS, STOP_SETTLE_MS, ScheduledEvent, ScheduledEventKind,
-    TriggerKind, active_within, enumeration_base, events_due, fire_after_missed_net,
-    late_start_choice, minutes_until_stop, missed_recordings, next_recording,
-    planned_duration_minutes, scheduled_max_minutes, upcoming_dates, upcoming_events,
+    ActiveTrigger, CoveredWindow, MISSED_WINDOW_MS, STOP_SETTLE_MS, ScheduledEvent,
+    ScheduledEventKind, TriggerKind, active_within, enumeration_base, events_due,
+    fire_after_missed_net, late_start_already_covered, late_start_choice, minutes_until_stop,
+    missed_recordings, next_recording, planned_duration_minutes, scheduled_max_minutes,
+    upcoming_dates, upcoming_events,
 };
 use sundayrec_core::settings::Settings;
 use sundayrec_core::wake::{background_wake_log_action, should_block, wake_failure_notice_key};
@@ -780,6 +781,9 @@ async fn supervisor(
 struct ScheduledSession {
     generation: u64,
     source: TriggerKind,
+    /// When it was claimed (local wall clock) — a claim at or after an
+    /// occurrence's start is THAT occurrence's, a week-old one is not.
+    at: NaiveDateTime,
 }
 
 static SCHEDULED_SESSION: Mutex<Option<ScheduledSession>> = Mutex::new(None);
@@ -789,6 +793,7 @@ fn claim_session(engine: &RecorderEngine, source: TriggerKind) {
     *lock_recover(&SCHEDULED_SESSION) = Some(ScheduledSession {
         generation: engine.session_generation(),
         source,
+        at: Local::now().naive_local(),
     });
 }
 
@@ -1699,7 +1704,44 @@ pub async fn check_missed(
     // post-oversleep pass, which is exactly when an evening service that passed
     // while the lid was shut needs it.
     let busy = app.state::<RecorderEngine>().current_state().is_active();
-    if let Some(t) = late_start_choice(&triggers, busy) {
+    // An occurrence something already accounts for — the operator's own take
+    // (stopped at 11:25), a take-log line of one that ran, a session this slot
+    // claimed — is NOT late-started again while the 60-minute window is open.
+    // An unreadable history or take log is no evidence: then the start goes
+    // ahead, because a duplicate is a smaller failure than a missing service.
+    let startable: Vec<ActiveTrigger> = if triggers.is_empty() || busy {
+        triggers.clone()
+    } else {
+        let history = recording_history_local(pool).await.unwrap_or_default();
+        let covered = covered_windows_local(crate::recorder::recovery::pending_windows(app));
+        let started_takes = crate::db::store::list_scheduled_takes(pool)
+            .await
+            .map(|t| sundayrec_core::plan_report::started_take_times(&t))
+            .unwrap_or_default();
+        let claimed = *lock_recover(&SCHEDULED_SESSION);
+        triggers
+            .iter()
+            .filter(|t| {
+                let claimed_at = claimed.filter(|c| c.source == t.kind).map(|c| c.at);
+                let done = late_start_already_covered(
+                    t.when,
+                    &history,
+                    &covered,
+                    &started_takes,
+                    claimed_at,
+                );
+                if done {
+                    tracing::info!(
+                        when = %t.when,
+                        "scheduler: this occurrence already ran — not late-starting it again"
+                    );
+                }
+                !done
+            })
+            .cloned()
+            .collect()
+    };
+    if let Some(t) = late_start_choice(&startable, busy) {
         // A6/A7: the SAME bounded, retrying start as the planned one — the old
         // late-start awaited `start_with_handoff` with no timeout at all, so a
         // wedged device-open here froze the whole supervisor.
@@ -3132,7 +3174,11 @@ mod tests {
     use sundayrec_core::recorder::RecorderState;
 
     fn owned(generation: u64, source: TriggerKind) -> Option<ScheduledSession> {
-        Some(ScheduledSession { generation, source })
+        Some(ScheduledSession {
+            generation,
+            source,
+            at: Local::now().naive_local(),
+        })
     }
 
     const T0: u64 = 1_700_000_000_000;
@@ -3354,6 +3400,7 @@ mod tests {
             self.owner = Some(ScheduledSession {
                 generation: self.generation,
                 source: ev.source,
+                at: ev.at,
             });
             self.started.push((ev.at, ev.source));
         }

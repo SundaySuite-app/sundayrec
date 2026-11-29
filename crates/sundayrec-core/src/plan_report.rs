@@ -108,6 +108,26 @@ pub struct TakeLogEntry {
     pub detail: Option<String>,
 }
 
+/// The planned start times (zone-less local ISO → date-time) of the take-log
+/// lines of takes that RAN: started, retried, fallback mic, or silent. A failed
+/// or missed line is not a take, so it covers nothing — a late start is exactly
+/// its remedy. Unreadable times are skipped.
+pub fn started_take_times(entries: &[TakeLogEntry]) -> Vec<NaiveDateTime> {
+    entries
+        .iter()
+        .filter(|e| {
+            matches!(
+                e.outcome,
+                TakeOutcome::Started
+                    | TakeOutcome::Retried
+                    | TakeOutcome::FallbackMic
+                    | TakeOutcome::Silent
+            )
+        })
+        .filter_map(|e| NaiveDateTime::parse_from_str(&e.scheduled_at, "%Y-%m-%dT%H:%M:%S").ok())
+        .collect()
+}
+
 /// The outcome of a start that DID happen.
 pub fn outcome_for_start(attempts: u32, fallback: bool) -> TakeOutcome {
     if fallback {
@@ -532,6 +552,27 @@ mod tests {
 
     fn codes(f: &HealthFacts) -> Vec<HealthCode> {
         derive_health(f).into_iter().map(|i| i.code).collect()
+    }
+
+    #[test]
+    fn only_takes_that_ran_count_as_started() {
+        let line = |outcome, at: &str| TakeLogEntry {
+            id: "x".into(),
+            ts: 0,
+            scheduled_at: at.into(),
+            outcome,
+            detail: None,
+        };
+        let times = started_take_times(&[
+            line(TakeOutcome::Started, "2026-11-29T11:00:00"),
+            line(TakeOutcome::Retried, "2026-11-22T11:00:00"),
+            line(TakeOutcome::Silent, "2026-11-15T11:00:00"),
+            line(TakeOutcome::Failed, "2026-11-08T11:00:00"),
+            line(TakeOutcome::Missed, "2026-11-01T11:00:00"),
+            line(TakeOutcome::TestOk, "2026-10-25T11:00:00"),
+            line(TakeOutcome::Started, "garbage"),
+        ]);
+        assert_eq!(times.len(), 3, "{times:?}");
     }
 
     #[test]

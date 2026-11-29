@@ -519,19 +519,30 @@ pub fn slot_active_now(
     now: NaiveDateTime,
     window_ms: i64,
 ) -> bool {
-    active_on_start_dates(
+    active_start_on_dates(
         start,
         stop,
         |d| days.contains(&d.weekday().num_days_from_monday()),
         now,
         window_ms,
     )
+    .is_some()
 }
 
 /// [`slot_active_now`] for a whole slot: honours a one-off `date` and the
 /// `skip_dates` (a skipped holiday does not late-start).
 pub fn slot_is_active_now(slot: &ScheduleSlot, now: NaiveDateTime, window_ms: i64) -> bool {
-    active_on_start_dates(
+    slot_active_start(slot, now, window_ms).is_some()
+}
+
+/// The START of the occurrence [`slot_is_active_now`] found active — the
+/// instant the plan said the recording begins (not `now`). `None` = not active.
+pub fn slot_active_start(
+    slot: &ScheduleSlot,
+    now: NaiveDateTime,
+    window_ms: i64,
+) -> Option<NaiveDateTime> {
+    active_start_on_dates(
         &slot.start,
         &slot.stop,
         |d| slot.starts_on(d),
@@ -545,13 +556,13 @@ pub fn slot_is_active_now(slot: &ScheduleSlot, now: NaiveDateTime, window_ms: i6
 /// — yesterday (the 23:00–01:00 slot is still active at 00:10). The Electron
 /// port checked only `today == d` with a same-day stop, so a crossing slot could
 /// never late-start: `now < stop_t` went false the instant `now >= start`.
-fn active_on_start_dates(
+fn active_start_on_dates(
     start: &str,
     stop: &str,
     starts_on: impl Fn(NaiveDate) -> bool,
     now: NaiveDateTime,
     window_ms: i64,
-) -> bool {
+) -> Option<NaiveDateTime> {
     let (sh, sm) = parse_hm(start, (11, 0));
     let (eh, em) = parse_hm(stop, (12, 0));
     let crosses = crosses_midnight(start, stop);
@@ -572,10 +583,10 @@ fn active_on_start_dates(
         let Some(stop_t) = stop_t else { continue };
         let late = (now - start_t).num_milliseconds();
         if late >= 0 && late <= window_ms && now < stop_t {
-            return true;
+            return Some(start_t);
         }
     }
-    false
+    None
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -991,6 +1002,9 @@ pub fn enumeration_base(now: NaiveDateTime, fired_through: Option<NaiveDateTime>
 /// key the [`missed_recordings`] pass uses to avoid double-counting it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActiveTrigger {
+    /// The occurrence's planned START (not `now`): what history, the take log
+    /// and a claimed session are held against to see whether it already ran.
+    pub when: NaiveDateTime,
     /// Index into the originating slots slice.
     pub kind: TriggerKind,
     /// Stable dedup key shared with [`missed_recordings`].
@@ -1032,8 +1046,9 @@ pub fn active_within(
 ) -> Vec<ActiveTrigger> {
     let mut out = Vec::new();
     for (i, slot) in slots.iter().enumerate() {
-        if slot_is_active_now(slot, now, window_ms) {
+        if let Some(when) = slot_active_start(slot, now, window_ms) {
             out.push(ActiveTrigger {
+                when,
                 kind: TriggerKind::Slot(i),
                 key: slot_key(slot, now),
             });
@@ -1087,6 +1102,34 @@ pub fn late_start_choice(
         return None;
     }
     active.first()
+}
+
+/// Does something already account for the occurrence starting at `when`, so a
+/// late start would be a SECOND recording of the same service?
+///
+/// The operator who started the service by hand (or whose on-time take ran) and
+/// stopped it at 11:25 must not get a fresh recording at 11:26 because the
+/// late-start window (60 min) is still open. «Accounts for» is any of: a
+/// history row starting within [`HISTORY_COVER_MS`] of `when` (the take exists),
+/// a recording known to be running or crash-recovering ([`CoveredWindow`]), a
+/// take-log line of a take that RAN (`started_takes`: start times of lines whose
+/// outcome was a start — a failed attempt does NOT cover, a late start is
+/// exactly its remedy), or a session this slot already claimed
+/// (`claimed_at`: when it did, `None` = none).
+pub fn late_start_already_covered(
+    when: NaiveDateTime,
+    history: &[NaiveDateTime],
+    covered: &[CoveredWindow],
+    started_takes: &[NaiveDateTime],
+    claimed_at: Option<NaiveDateTime>,
+) -> bool {
+    history_covers(history, when)
+        || windows_cover(covered, when)
+        || history_covers(started_takes, when)
+        // A claim at or after the occurrence's start (a little before it for a
+        // clock that is a minute fast) is THIS occurrence's; last week's is
+        // days older.
+        || claimed_at.is_some_and(|c| (c - when).num_milliseconds() >= -HISTORY_COVER_MS)
 }
 
 /// A stretch of wall-clock time during which a recording is KNOWN to have been
@@ -1679,6 +1722,64 @@ mod tests {
             None,
             "a busy recorder starts nothing — `start()` stops what is running first"
         );
+    }
+
+    #[test]
+    fn a_late_start_is_skipped_when_the_occurrence_already_ran() {
+        let when = dt("2026-06-07 11:00");
+        let none: &[NaiveDateTime] = &[];
+        // Nothing accounts for it: late-start.
+        assert!(!late_start_already_covered(when, none, &[], none, None));
+        // The operator's own take (history row at 11:02), stopped early at 11:25.
+        assert!(late_start_already_covered(
+            when,
+            &[dt("2026-06-07 11:02")],
+            &[],
+            none,
+            None
+        ));
+        // A take-log line of a take that ran, history not written yet.
+        assert!(late_start_already_covered(
+            when,
+            none,
+            &[],
+            &[dt("2026-06-07 11:00")],
+            None
+        ));
+        // A session this slot claimed (adopted manual take) at/after the start.
+        assert!(late_start_already_covered(
+            when,
+            none,
+            &[],
+            none,
+            Some(dt("2026-06-07 11:00"))
+        ));
+        // …but not last Sunday's claim, nor last week's history.
+        assert!(!late_start_already_covered(
+            when,
+            &[dt("2026-05-31 11:00")],
+            &[],
+            &[dt("2026-05-31 11:00")],
+            Some(dt("2026-05-31 11:00"))
+        ));
+        // A recording being recovered covers it too.
+        assert!(late_start_already_covered(
+            when,
+            none,
+            &[CoveredWindow {
+                start: dt("2026-06-07 11:05"),
+                last_seen: dt("2026-06-07 11:40"),
+            }],
+            none,
+            None
+        ));
+    }
+
+    #[test]
+    fn the_active_trigger_carries_the_planned_start() {
+        let slots = vec![sunday_slot()];
+        let t = active_within(&slots, dt("2026-06-07 11:23"), DEFAULT_WINDOW_MS);
+        assert_eq!(t[0].when, dt("2026-06-07 11:00"));
     }
 
     #[test]
