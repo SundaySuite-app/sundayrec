@@ -7,31 +7,18 @@
  * Tauri-hendelsen `camera://format` og kommandoen `camera_current_format`
  * (→ `CameraFormat | null`) bærer samme form.
  *
- * ⚠️ Typen er håndskrevet HER inntil bakenden eksporterer `CameraFormat` med
- * ts-rs til `legacy/bindings/CameraFormat.ts` (`npm run bindings`). Da byttes
- * `interface CameraFormat` under mot `import type { CameraFormat } from
- * "@legacy/bindings/CameraFormat"` — feltene er avtalt like.
+ * Typen er generert av ts-rs (`legacy/bindings/CameraFormat.ts`).
  *
  * ## Hvorfor chipen bare vises når formatet er kjent
  *
- * Preview-JPEG-en er ≤ 640 px og kan være nedskalert; dens størrelse er IKKE
+ * Preview-JPEG-en er ≤ 1280 px og kan være nedskalert; dens størrelse er IKKE
  * opptakets. En chip som leste bredden av bildet ville påstått noe vi ikke vet.
  * Uten `CameraFormat` står bildet uten chip.
  */
 
-export interface CameraFormat {
-  width: number;
-  height: number;
-  fpsActual: number;
-  fpsTarget: number;
-  pixelFormat: string;
-  codec: string | null;
-  flip: boolean;
-  requestedQuality: string | null;
-  mismatch: boolean;
-  previewFps: number;
-  previewReduced: boolean;
-}
+import type { CameraFormat } from "@legacy/bindings/CameraFormat";
+
+export type { CameraFormat };
 
 /** Ren, tåler søppel fra bakenden: ugyldig form ⇒ `null` (ingen chip). */
 export function parseCameraFormat(raw: unknown): CameraFormat | null {

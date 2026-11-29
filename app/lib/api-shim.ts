@@ -1235,10 +1235,6 @@ const api: Record<string, unknown> = {
   // Returns null on failure → caller offers everything.
   getCameraCapabilities: async (token: string) =>
     call("get_camera_capabilities", { deviceToken: token }, null),
-  // What the open camera session REALLY delivers/encodes (same value as the
-  // event `camera://format`, camelCase), or null when no camera session is open.
-  cameraCurrentFormat: async (): Promise<CameraFormat | null> =>
-    call("camera_current_format", {}, null),
   // The live camera picture, made in Rust from the camera session the recording
   // records from (C4a/C4b) — before AND during a recording, one session. Each
   // message on `onFrame` is one JPEG, at most 1280 px wide, up to 30 per second
@@ -1279,9 +1275,11 @@ const api: Record<string, unknown> = {
   // Quiet on purpose — NOT `call()`: a backend without the command (or no
   // session yet) is "format unknown", which the picture handles by showing no
   // chip; a toast about it would be noise.
-  cameraCurrentFormat: async (): Promise<unknown> => {
+  cameraCurrentFormat: async (): Promise<CameraFormat | null> => {
     try {
-      return (await invoke<unknown>("camera_current_format")) ?? null;
+      return (
+        (await invoke<CameraFormat | null>("camera_current_format")) ?? null
+      );
     } catch {
       return null;
     }
