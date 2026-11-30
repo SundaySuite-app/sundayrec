@@ -1206,6 +1206,19 @@ pub async fn probe_streams(_input_path: &str) -> AppResult<EditorStreamInfo> {
     disabled("probeStreams")
 }
 
+/// No level plan without the editor.
+#[cfg(not(feature = "editor"))]
+pub async fn level_plan<P>(
+    _req: &EditorMasterPreviewRequest,
+    _input_path: &str,
+    _on_progress: &P,
+) -> AppResult<LevelPlan>
+where
+    P: Fn(f32, &str),
+{
+    disabled("levelPlan")
+}
+
 /// Nothing to prepare without the editor: not ready, and not an error.
 #[cfg(not(feature = "editor"))]
 pub async fn prepare_listen(
