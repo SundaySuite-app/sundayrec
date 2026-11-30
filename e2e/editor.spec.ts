@@ -125,9 +125,14 @@ test.describe("editor", () => {
     await expect(page.getByTestId("editor-empty")).toBeHidden();
     await expect(page.getByTestId("editor-total")).not.toHaveText("0:00:00");
     await expect(page.getByTestId("editor-canvas")).toBeVisible();
-    // Stegstripa står med det ene steget som finnes.
-    await expect(page.getByTestId("editor-steps-row-cut")).toHaveAttribute(
-      "aria-selected",
+    // ÉN flate: ingen stegstripe og ingen «Neste», men både kutt og lyd er der.
+    await expect(page.getByTestId("editor-steps")).toHaveCount(0);
+    await expect(page.getByTestId("editor-next")).toHaveCount(0);
+    await expect(page.getByTestId("editor-tools")).toBeVisible();
+    await expect(page.getByTestId("editor-level")).toBeVisible();
+    await expect(page.getByTestId("editor-podcast-toggle")).toBeVisible();
+    await expect(page.getByTestId("editor-listen-after")).toHaveAttribute(
+      "aria-checked",
       "true",
     );
   });
@@ -552,9 +557,11 @@ test.describe("editor", () => {
 
     // Spill: økta åpnes der spillehodet står, og motoren får «spill». Ingen mp3, ingen proxy.
     await page.getByTestId("editor-play").click();
+    // «Etter» er standard, men «spill» venter aldri på kjeden: motoren får det først (spiller
+    // tørt), og kjeden settes inn og velges etterpå.
     await expect
       .poll(() => listenCalls(page).then((c) => c.map((x) => x.cmd)))
-      .toEqual(["open", "transport"]);
+      .toEqual(["open", "transport", "chain", "transport"]);
     let calls = await listenCalls(page);
     expect(calls[0].request).toMatchObject({
       sourceToken: OPENED.token,
@@ -562,7 +569,14 @@ test.describe("editor", () => {
       cutRegions: [],
       fullLengthSec: DURATION,
     });
+    expect(calls[2].request).toMatchObject({
+      podcastAudio: true,
+      autoLevel: true,
+      trimDb: 0,
+      gainDb: 0,
+    });
     expect(calls[1].action).toEqual({ kind: "play" });
+    expect(calls[3].action).toEqual({ kind: "side", after: true });
     await expect(page.getByTestId("editor-play")).toHaveAttribute(
       "aria-label",
       "Pause",
@@ -597,12 +611,13 @@ test.describe("editor", () => {
       atSecs: 125,
     });
 
-    // Pause lar økta stå åpen; å gå til Lyd-steget lukker den.
+    // Pause lar økta stå åpen; å lukke fila lukker den.
     await page.getByTestId("editor-play").click();
     await expect
       .poll(() => listenCalls(page).then((c) => c.at(-1)?.action))
       .toEqual({ kind: "pause" });
-    await page.getByTestId("editor-steps-row-sound").click();
+    await page.getByTestId("editor-close").click();
+    await page.locator('[data-dialog-button="ok"]').click();
     await expect
       .poll(() =>
         listenCalls(page).then((c) => c.some((x) => x.cmd === "close")),
@@ -619,26 +634,30 @@ test.describe("editor", () => {
     await openEditor(page);
     await waitForEditor(page);
 
+    // Siste transport-handling som er spill eller pause («side» kommer fra kjeden).
+    const lastPlayPause = () =>
+      listenCalls(page).then(
+        (c) =>
+          c
+            .filter(
+              (x) => x.action?.kind === "play" || x.action?.kind === "pause",
+            )
+            .at(-1)?.action,
+      );
     await page.keyboard.press(" ");
-    await expect
-      .poll(() => listenCalls(page).then((c) => c.at(-1)?.action))
-      .toEqual({ kind: "play" });
+    await expect.poll(lastPlayPause).toEqual({ kind: "play" });
     await expect(page.getByTestId("editor-play")).toHaveAttribute(
       "aria-label",
       "Pause",
     );
     await page.keyboard.press(" ");
-    await expect
-      .poll(() => listenCalls(page).then((c) => c.at(-1)?.action))
-      .toEqual({ kind: "pause" });
+    await expect.poll(lastPlayPause).toEqual({ kind: "pause" });
 
     // Fokus på «Fjern alle»: mellomrom spiller, og knappen trykkes IKKE.
     await page.getByTestId("editor-clear-cuts").focus();
     await expect(page.getByTestId("editor-tools")).toBeVisible();
     await page.keyboard.press(" ");
-    await expect
-      .poll(() => listenCalls(page).then((c) => c.at(-1)?.action))
-      .toEqual({ kind: "play" });
+    await expect.poll(lastPlayPause).toEqual({ kind: "play" });
     await expect(page.getByTestId("editor-tools")).toBeVisible();
   });
 
@@ -689,45 +708,33 @@ test.describe("editor", () => {
 
   // ── P4b: stegene «Lyd» og «Eksporter» ──────────────────────────────────────
 
-  test("stegene og eksportsiden bytter uten å gjøre arbeidet på nytt", async ({
+  test("eksportarket åpnes og lukkes uten å gjøre arbeidet på nytt", async ({
     page,
   }) => {
-    // Legacys «the three tabs switch, and switching does not redo the work»
-    // under sitt sanne navn: etter D3 er det to steg og en DESTINASJON. Det
-    // tittelen beskyttet er viktigere nå enn før — dekodingen og analysen er
-    // de dyre tingene her, og siden eksporten er en egen side blir editoren
-    // AVMONTERT på veien. Kom arbeidet tilbake som en ny dekoding, ville et
-    // blikk på eksportvalgene kostet en 90-minutters FLAC om igjen.
+    // Legacys «the tabs switch, and switching does not redo the work» under sitt sanne navn:
+    // dekodingen og analysen er de dyre tingene her, og arket åpnes OVER editoren. Kom arbeidet
+    // tilbake som en ny dekoding, ville et blikk på eksportvalgene kostet en 90-minutters FLAC
+    // om igjen.
     await openEditor(page);
     await waitForEditor(page);
 
-    const before = await page.evaluate(
-      () =>
-        (window as unknown as { __E2E_CALLS__: Record<string, number> })
-          .__E2E_CALLS__,
-    );
+    const calls = () =>
+      page.evaluate(
+        () =>
+          (window as unknown as { __E2E_CALLS__: Record<string, number> })
+            .__E2E_CALLS__,
+      );
+    const before = await calls();
     expect(before.editor_peaks).toBeGreaterThan(0);
-
-    await page.getByTestId("editor-steps-row-sound").click();
-    await expect(page.getByTestId("editor-sound")).toBeVisible();
-    await expect(page.getByTestId("editor-canvas")).toHaveCount(0);
 
     await goToExport(page);
     await expect(page.getByTestId("editor-export")).toBeVisible();
 
-    // Lukk arket: fila står fortsatt åpen (lista vises ikke), og steg 1 tegner
-    // bølgeformen fra toppene som allerede lå i modellen.
+    // Lukk arket: fila står fortsatt åpen (lista vises ikke), og bølgeformen står der.
     await closeExportSheet(page);
     await expect(page.getByTestId("library-row")).toHaveCount(0);
-    await page.getByTestId("editor-steps-row-cut").click();
     await expect(page.getByTestId("editor-canvas")).toBeVisible();
-    expect(
-      await page.evaluate(
-        () =>
-          (window as unknown as { __E2E_CALLS__: Record<string, number> })
-            .__E2E_CALLS__,
-      ),
-    ).toEqual(before);
+    expect(await calls()).toEqual(before);
   });
 
   test("«Podkastklar lyd» er standarden, og den sender oppskriften med eksporten", async ({
@@ -736,7 +743,6 @@ test.describe("editor", () => {
     // MUTASJONSPRØVEN for `sound-recipe.ts`: la `soundExportFields(true)` returnere `{}` og
     // denne går rød på `podcastAudio`.
     await openEditor(page);
-    await page.getByTestId("editor-steps-row-sound").click();
 
     await expect(page.getByTestId("editor-podcast-toggle")).toHaveAttribute(
       "aria-checked",
@@ -770,15 +776,14 @@ test.describe("editor", () => {
 
   test("bryteren AV sender ingen behandling", async ({ page }) => {
     await openEditor(page);
-    await page.getByTestId("editor-steps-row-sound").click();
 
     await page.getByTestId("editor-podcast-toggle").click();
     await expect(page.getByTestId("editor-sound")).toHaveAttribute(
       "data-podcast",
       "off",
     );
-    // Uten oppskrift er det ingenting å høre «Etter» på.
-    await expect(page.getByTestId("editor-listen")).toHaveCount(0);
+    // Uten oppskrift finnes Auto-nivå og Før/Etter likevel: nivået er et eget valg.
+    await expect(page.getByTestId("editor-listen")).toBeVisible();
 
     await goToExport(page);
     await page.getByTestId("editor-export-go").click();
@@ -797,9 +802,6 @@ test.describe("editor", () => {
       "Venstre side er stille — sjekk kabelen",
     );
     // Ingen bryter og ingen mikser å slå på: bare varselet.
-    await page.getByTestId("editor-steps-row-sound").click();
-    await expect(page.getByTestId("editor-dead-channel")).toBeVisible();
-    await page.getByTestId("editor-steps-row-cut").click();
     await goToExport(page);
     await page.getByTestId("editor-export-go").click();
     await expect(page.getByTestId("editor-exported")).toBeVisible();
@@ -813,19 +815,15 @@ test.describe("editor", () => {
     await expect(page.getByTestId("editor-dead-channel")).toHaveCount(0);
   });
 
-  test("lyd-steget sier i tre ord hva «Tale» gjorde — og «rent» når ingenting", async ({
+  test("verktøyraden sier i tre ord hva «Tale» gjorde — og «rent» når ingenting", async ({
     page,
   }) => {
     // B3b: bakenden sender koder, skjermen eier ordene.
     await openEditor(page, {
       editor_tale_said: { analysed: true, said: ["hum", "reverb"] },
     });
-    await page.getByTestId("editor-steps-row-sound").click();
-    await expect(page.getByTestId("editor-tale-said")).toContainText(
-      "Vi fjernet brum fra strømnettet",
-    );
-    await expect(page.getByTestId("editor-tale-said")).toContainText(
-      "Vi dempet ekkoet i rommet",
+    await expect(page.getByTestId("editor-tale-said")).toHaveText(
+      "Fjernet: brum, ekko",
     );
     await expect(page.getByTestId("editor-tale-said-noise")).toHaveCount(0);
 
@@ -839,7 +837,6 @@ test.describe("editor", () => {
     await openEditor(page, {
       editor_tale_said: { analysed: true, said: [] },
     });
-    await page.getByTestId("editor-steps-row-sound").click();
     await expect(page.getByTestId("editor-tale-said")).toHaveText(
       "Opptaket var rent.",
     );
@@ -852,13 +849,13 @@ test.describe("editor", () => {
     await spyEvents(page);
     await openEditor(page);
     await waitForEditor(page);
-    await page.getByTestId("editor-steps-row-sound").click();
 
-    // Uten kutt er vinduet hele opptaket, 0–600 → midten er 300, og lyttingen
-    // begynner 10 sekunder før den: 290 = 0:04:50.
-    await expect(page.getByTestId("editor-listen-at")).toContainText("0:04:50");
-
-    await page.getByTestId("editor-listen-play").click();
+    // Etter er valgt fra starten, og den ene spilleknappen spiller ferdig lyd.
+    await expect(page.getByTestId("editor-listen-after")).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await page.getByTestId("editor-play").click();
     await expect
       .poll(() => listenCalls(page).then((c) => c.map((x) => x.cmd)))
       .toEqual(expect.arrayContaining(["open", "chain", "transport"]));
@@ -866,15 +863,16 @@ test.describe("editor", () => {
     expect(calls.find((c) => c.cmd === "open")?.request).toMatchObject({
       // A2: opptaket er lappen Rust ga det, ikke en sti.
       sourceToken: OPENED.token,
-      startSec: 290,
+      startSec: 0,
     });
     expect(calls.find((c) => c.cmd === "chain")?.request).toMatchObject({
       sourceToken: OPENED.token,
-      // Den SAMME oppskriften eksporten kommer til å bruke — ellers er «Etter»
-      // en lyd fila aldri får.
+      // Den SAMME oppskriften og det SAMME nivåvalget eksporten kommer til å bruke — ellers er
+      // «Etter» en lyd fila aldri får.
       podcastAudio: true,
+      autoLevel: true,
     });
-    await expect(page.getByTestId("editor-listen-play")).toHaveAttribute(
+    await expect(page.getByTestId("editor-play")).toHaveAttribute(
       "aria-label",
       "Pause",
     );
@@ -886,11 +884,10 @@ test.describe("editor", () => {
       programSecs: 120,
       sourceSecs: 400,
     });
-    await expect(page.getByTestId("editor-listen-at")).toContainText("0:06:40");
+    await expect(page.getByTestId("editor-time")).toHaveText("0:06:40");
 
     // Før/Etter er en melding til motoren — ikke en gjengivelse, ikke en ny
-    // kjede, ikke en pause. (I en ren nettleser er `asset://` død, og det
-    // spiller ingen rolle lenger: Rust leser fila selv.)
+    // kjede, ikke en pause.
     const before = (await listenCalls(page)).length;
     await page.getByTestId("editor-listen-before").click();
     await page.getByTestId("editor-listen-after").click();
@@ -902,8 +899,8 @@ test.describe("editor", () => {
       { cmd: "transport", action: { kind: "side", after: true } },
     ]);
 
-    // Å forlate steget lukker økta: lydkortet har én eier.
-    await page.getByTestId("editor-steps-row-cut").click();
+    // Å lukke fila lukker økta: lydkortet har én eier.
+    await page.getByTestId("editor-close").click();
     await expect
       .poll(() => listenCalls(page).then((c) => c.at(-1)?.cmd))
       .toBe("close");
@@ -1278,13 +1275,10 @@ test.describe("editor", () => {
     await expect(page.locator("[data-dialog-button]")).toHaveCount(0);
   });
 
-  test("stegene har en vei videre som ikke er stripa", async ({ page }) => {
+  test("eksport-knappen åpner arket over editoren, uten å navigere", async ({
+    page,
+  }) => {
     await openEditor(page);
-    await page.getByTestId("editor-next").click();
-    await expect(page.getByTestId("editor-sound")).toBeVisible();
-    // «Neste» finnes bare på Klipp-steget; «Eksporter» står på begge og åpner
-    // arket over editoren — ingen navigering.
-    await expect(page.getByTestId("editor-next")).toHaveCount(0);
     await page.getByTestId("editor-export-open").click();
     await expect(page.getByTestId("main")).toHaveAttribute(
       "data-page",

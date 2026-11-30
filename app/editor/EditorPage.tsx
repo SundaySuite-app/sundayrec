@@ -18,23 +18,17 @@
  * modulnivå (`export.ts`, `model.ts`), så en eksport som går overlever at
  * arket lukkes. Editoren bak settes `inert` mens arket er åpent.
  *
- * ## Stegstripa har to
+ * ## Én flate
  *
- * Klipp og Lyd. Navigasjonen mellom dem er FRI: begge er klikkbare hele tiden.
+ * Klipp og Lyd er ÉN arbeidsflate, ikke to steg: bildet (hvis det er video), bølgeformen,
+ * transporten med «Før | Etter», og under den verktøyraden — kuttverktøyene til venstre, lyden
+ * (Auto-nivå, «Podkastklar lyd») til høyre. Det som spilles er alltid ferdig lyd, så ingenting
+ * må «besøkes» før eksport, og det finnes ingen «Neste».
  *
- ## Haken betyr «du har svart», ikke «det er en verdi her»
+ * ## Bredden
  *
- *   **Klipp** ✓ når det finnes kutt.
- *   **Lyd** ✓ når brukeren har VÆRT der. «Tale» er standarden, og en hake fra
- *   første sekund ville påstått at noen bestemte seg — det er nettopp forskjellen
- *   mellom en standardverdi og et valg.
- *
- * ## Bare steg 1 har bølgeform og transport
- *
- * Canvasens 4.2 og 4.3 har ingen av delene, og det er riktig: de svarer på
- * andre spørsmål. Å forlate steget river derfor lerretet ned — `WaveformHost`
- * rydder etter seg (`cancelDraw`, `ResizeObserver`), toppene blir liggende i
- * `E`, og en retur tegner dem opp igjen uten å laste noe på nytt.
+ * Mens et opptak er åpent får `<main>` `data-editor` (`PageShell`): ingen lesebredde, og
+ * bølgeformen tar vinduets bredde. Bildet er dimensjonert etter høyden som er til rådighet.
  *
  * ## Slippsonen er alltid montert
  *
@@ -55,10 +49,9 @@ import { locale, t, tDyn, tf } from "../i18n";
 import { spanOfSeconds } from "../pages/record/record-core";
 import { spanText } from "../pages/record/span-text";
 import { Banner } from "../ui/Banner/Banner";
-import { ActionBar } from "../ui/ActionBar/ActionBar";
 import { Button } from "../ui/Button/Button";
 import { Icon } from "../ui/Icon/Icon";
-import { Tabs } from "../ui/Tabs/Tabs";
+import { Toggle } from "../ui/Toggle/Toggle";
 import {
   canRedo,
   canUndo,
@@ -75,7 +68,6 @@ import { ExportSheet, exportSheetOpen, openExportSheet } from "./ExportSheet";
 import { Loading, LoadFailed } from "./LoadStates";
 import { closeFile } from "./loader";
 import {
-  activeStep,
   cuts,
   dirty,
   duration,
@@ -84,7 +76,6 @@ import {
   loadState,
   playbackSource,
   startedAtMs,
-  type Step,
 } from "./model";
 import { byTestId, focusAfterRender } from "./focus";
 import { teardownPlayback } from "./playback";
@@ -100,10 +91,16 @@ import {
   suggestionsEmpty,
   suggestSilences,
 } from "./silence-suggest";
-import { soundVisited } from "./sound";
-import { SoundStep } from "./SoundStep";
+import { LevelControl } from "./LevelControl";
+import {
+  ensureSoundAnalysis,
+  podcastAudio,
+  setPodcastAudio,
+  taleSaid,
+  watchListenPrepare,
+} from "./sound";
+import { taleSaidKeys } from "./sound-recipe";
 import { spanLabel } from "./span";
-import { resultLine } from "./summary";
 import { Transport, VideoStage, hasVideo } from "./Transport";
 import { WaveformHost } from "./WaveformHost";
 import { longDateTitle } from "@lib/ui/date-title";
@@ -163,15 +160,29 @@ export function EditorPage() {
 // ── Arbeidsflaten ───────────────────────────────────────────────────────────
 
 function Workspace() {
-  const step = activeStep.value;
-  const cutAnswered = cuts.value.length > 0;
-
   const sheet = exportSheetOpen.value;
+  const video = hasVideo();
 
   // Arket lever bare så lenge fila er åpen: lukkes fila, rives hele
   // arbeidsflaten (og arket med den), og signalet må ikke stå sant til neste
   // fil.
   useEffect(() => () => void (exportSheetOpen.value = false), []);
+
+  useEffect(() => {
+    // «Tale»-analysen er memoisert per fil. Den startes HER og ikke ved filåpning: der
+    // konkurrerer topputtrekket og segmentanalysen allerede om den samme fila.
+    void ensureSoundAnalysis();
+    // Gjør «Etter» klar i bakgrunnen: programmet og nivået måles nå, og på nytt når valget
+    // eller kuttene endres, så første trykk på spill som regel finner målingen ferdig.
+    const unwatch = watchListenPrepare();
+    // Å rive arbeidsflaten (fila lukkes, en ny åpnes) stopper avspillingen, av samme grunn som
+    // å gå til en annen SIDE gjør det: lyd som går videre på en skjerm ingen ser er den ene
+    // formen for feil som ikke ser ut som en feil.
+    return () => {
+      unwatch();
+      teardownPlayback();
+    };
+  }, []);
 
   return (
     <>
@@ -182,29 +193,15 @@ function Workspace() {
         inert={sheet}
       >
         <Head />
-        <Tabs
-          label={t("editor.tabsAria")}
-          testId="editor-steps"
-          value={step}
-          onChange={(id) => (activeStep.value = id as Step)}
-          items={[
-            {
-              id: "cut",
-              label: t("app.editor.stepCut"),
-              step: "1",
-              done: cutAnswered,
-            },
-            {
-              id: "sound",
-              label: t("app.editor.stepSound"),
-              step: "2",
-              done: soundVisited.value,
-            },
-          ]}
-        />
         <DeadChannelNotice />
-        {step === "cut" ? <CutStep /> : <SoundStep />}
-        <NextStep step={step} />
+        <PlaybackNotice />
+        {video ? <VideoStage /> : null}
+        <WaveformHost compact={video} />
+        <Transport />
+        <div class={styles.toolRow} data-testid="editor-toolrow">
+          <CutTools />
+          <SoundTools />
+        </div>
       </div>
       <ExportSheet open={sheet} />
     </>
@@ -212,52 +209,63 @@ function Workspace() {
 }
 
 /**
- * Steg 1 (E7): bildet først når opptaket har video, så bølgeformen.
- *
- * Med video står et stort 16:9-bilde midt på med transporten i en mørk stripe
- * nederst i bildet, og bølgeformen er lavere under. Uten video er det som før:
- * bølgeformen er stor og transporten står under den.
+ * Lyden, til høyre i verktøyraden: Auto-nivå med glider, «Podkastklar lyd», og en linje om
+ * hva som ble fjernet. Verdiene er de samme som eksportarket og avspillingen leser.
  */
-function CutStep() {
-  // Å gå til et annet STEG stopper avspillingen, av nøyaktig samme grunn som å
-  // gå til en annen SIDE gjør det: lyd som går videre på en skjerm ingen ser
-  // er den ene formen for feil som ikke ser ut som en feil.
-  useEffect(() => teardownPlayback, []);
-  const video = hasVideo();
-
+function SoundTools() {
+  const on = podcastAudio.value;
   return (
-    <>
-      <PlaybackNotice />
-      {video ? <VideoStage /> : null}
-      <WaveformHost compact={video} />
-      {video ? null : <Transport />}
-      <CutTools />
-    </>
+    <div
+      class={styles.soundTools}
+      data-testid="editor-sound"
+      data-podcast={on ? "on" : "off"}
+    >
+      <LevelControl />
+      <div class={styles.podcastRow}>
+        <b id="editor-podcast-label" class={styles.podcastLabel}>
+          {t("app.editor.podcastAudio")}
+        </b>
+        <Toggle
+          testId="editor-podcast-toggle"
+          checked={on}
+          labelId="editor-podcast-label"
+          onChange={setPodcastAudio}
+        />
+      </div>
+      <TaleSaid />
+    </div>
   );
 }
 
 /**
- * Handlingslinja: «Neste: Lyd» på Klipp-steget, og «Eksporter» alltid.
+ * «Fjernet: brum, støy» — hva «Podkastklar lyd» gjorde med akkurat dette opptaket (B3b).
  *
- * «Eksporter» åpner `ExportSheet` over editoren — fila blir stående åpen, og
- * signalene bak arket bor på modulnivå. «Neste: Lyd» er veien VIDERE for den
- * som følger stegene; stripa øverst er navigasjon for den som vet hvor hun
- * skal.
+ * Én kort linje, uten fagord: «brum», «ekko», «klikk», ikke «dehum» eller «RT60». Ble
+ * ingenting gjort, står den rolige «Opptaket var rent.» — og ikke noe som helst før analysen
+ * har svart, for den som ikke fikk lese fila (`taleSaidKeys`).
  */
-function NextStep({ step }: { step: Step }) {
-  // «Eksporter» bor øverst til høyre i hodet (E8-fiks); her står bare veien
-  // videre til Lyd-steget.
-  if (step !== "cut") return null;
+function TaleSaid() {
+  const keys = taleSaidKeys(podcastAudio.value, taleSaid.value);
+  if (keys.length === 0) return null;
+  if (keys[0] === "clean") {
+    return (
+      <p data-testid="editor-tale-said" class={styles.said}>
+        <span data-testid="editor-tale-said-clean">
+          {t("app.editor.saidClean")}
+        </span>
+      </p>
+    );
+  }
   return (
-    <ActionBar testId="editor-actions">
-      <Button
-        variant="secondary"
-        testId="editor-next"
-        onClick={() => (activeStep.value = "sound")}
-      >
-        {t("app.editor.nextSound")}
-      </Button>
-    </ActionBar>
+    <p data-testid="editor-tale-said" class={styles.said}>
+      {t("app.editor.saidPrefix")}{" "}
+      {keys.map((k, i) => (
+        <span key={k} data-testid={`editor-tale-said-${k}`}>
+          {tDyn("app.editor.saidWord", k)}
+          {i < keys.length - 1 ? ", " : ""}
+        </span>
+      ))}
+    </p>
   );
 }
 
@@ -299,7 +307,6 @@ function Head() {
       </Button>
       <p data-testid="editor-sub" class={styles.sub}>
         <span>{sub}</span>
-        <Summary />
         {dirty.value ? (
           <span
             data-testid="editor-dirty"
@@ -326,25 +333,6 @@ function Head() {
         </span>
       </button>
     </div>
-  );
-}
-
-/**
- * Resultatet, på det steget som ikke har en resultatlinje av seg selv.
- *
- * Steg 1 har den i transportlinja, ved siden av bølgeformen den beskriver.
- * Steg 2 har ingen bølgeform, og «hva er det egentlig jeg sitter igjen med» er
- * det eneste tallet som betyr noe der. Setningen bygges i `summary.ts`, som
- * eksportarket også leser — to steder som regnet ut den samme
- * varigheten er to steder som kan bli uenige om den.
- */
-function Summary() {
-  if (activeStep.value === "cut") return null;
-  return (
-    <span data-testid="editor-summary">
-      {DOT}
-      {resultLine()}
-    </span>
   );
 }
 

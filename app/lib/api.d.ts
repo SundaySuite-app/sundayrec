@@ -35,6 +35,8 @@ import type { Settings } from "../../legacy/types";
 import type { MasterPreviewParams } from "./pages/editor/export-params";
 import type { TrashEntry } from "../../legacy/bindings/TrashEntry";
 import type { EditorListenAction } from "../../legacy/bindings/EditorListenAction";
+import type { EditorCutRegion } from "../../legacy/bindings/EditorCutRegion";
+import type { LevelPlan } from "../../legacy/bindings/LevelPlan";
 import type { TestWakeResult } from "../../legacy/bindings/TestWakeResult";
 import type { WakeFailureEntry } from "../../legacy/bindings/WakeFailureEntry";
 import type { WakeResult } from "../../legacy/bindings/WakeResult";
@@ -375,6 +377,17 @@ declare global {
       editorListenTransport: (action: EditorListenAction) => Promise<void>;
       /** Stop the listening and release the sound card. Never rejects. */
       editorListenClose: () => Promise<void>;
+      /** The one level stage's plan for this recording (see `editor_level_plan`):
+       *  loudness after the clean-up chain, the gain to −16 LUFS, true peak, limiter
+       *  needed. `"busy"` during a recording/export, `null` when it cannot be measured. */
+      editorLevelPlan: (
+        sourceToken: string,
+        podcastAudio: boolean,
+        cuts?: { cutRegions: EditorCutRegion[]; fullLengthSec: number },
+      ) => Promise<LevelPlan | "busy" | null>;
+      /** Live level OFFSET in dB on «Etter», relative to the chain's baked neutral point (trim with
+       *  Auto-nivå, raw gain without). Never rejects. */
+      editorPlaybackSetGain: (db: number) => Promise<void>;
       /** Reveal the rotating log folder in Finder/Explorer (falls back to the
        *  folder itself before the first line is written). No path in, none out —
        *  resolves to whether the OS actually opened something. */

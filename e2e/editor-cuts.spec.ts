@@ -76,9 +76,9 @@ test.describe("klipp i bølgeformen", () => {
 
     await expect(page.getByTestId("editor-selection")).toHaveCount(0);
     await expect(page.getByTestId("editor-cut-row")).toHaveCount(1);
-    // Piksler runder: «0:03:00 – 0:03:59» og «– 0:04:00» er begge det samme draget.
+    // Piksler runder: «0:02:59» og «0:03:00», «0:03:59» og «0:04:00» er det samme draget.
     await expect(page.getByTestId("editor-cut-range")).toHaveText(
-      /^0:03:0\d – 0:0(3:5\d|4:0\d)$/,
+      /^0:0(2:5\d|3:0\d) – 0:0(3:5\d|4:0\d)$/,
     );
     // Skravert område med en rund «angre»-knapp.
     await expect(page.getByTestId("editor-cut-region")).toHaveCount(1);
@@ -213,7 +213,7 @@ test.describe("bildet", () => {
     await expect(page.getByTestId("editor-play")).toBeVisible();
   });
 
-  test("et videoopptak viser en stum <video> med transporten i stripa", async ({
+  test("et videoopptak viser en stum <video>, og transporten står under bølgeformen som uten video", async ({
     page,
   }) => {
     await openEditor(page, VIDEO);
@@ -222,12 +222,14 @@ test.describe("bildet", () => {
     expect(await video.evaluate((v: HTMLVideoElement) => v.muted)).toBe(true);
     // Fra asset-protokollen, for den åpnede fila.
     await expect(video).toHaveAttribute("src", /Gudstjeneste/);
-    // Spill/tid/Inn/Ut ligger inni bildet.
+    // ÉN transport, under bølgeformen — ikke en egen stripe i bildet.
     const box = page.getByTestId("editor-video-box");
-    await expect(box.getByTestId("editor-play")).toBeVisible();
-    await expect(box.getByTestId("editor-time")).toBeVisible();
-    await expect(box.getByTestId("editor-in")).toBeVisible();
-    await expect(box.getByTestId("editor-out")).toBeVisible();
+    await expect(box.getByTestId("editor-play")).toHaveCount(0);
+    const transport = page.getByTestId("editor-transport");
+    await expect(transport.getByTestId("editor-play")).toBeVisible();
+    await expect(transport.getByTestId("editor-time")).toBeVisible();
+    await expect(transport.getByTestId("editor-in")).toBeVisible();
+    await expect(transport.getByTestId("editor-out")).toBeVisible();
     // 16:9.
     const b = await box.boundingBox();
     expect(b).not.toBeNull();

@@ -193,9 +193,19 @@ pub struct EditorExportRequest {
     /// The same for the stored outro clip (`settings.editorOutroPath`).
     #[serde(default)]
     pub use_outro: bool,
-    /// Optional peak-normalization gain (dB) applied as a `volume` filter — what
-    /// the editor's "Normalize" button computes. `None`/`0` is a no-op.
-    pub gain_db: Option<f64>,
+    /// «Auto-nivå»: the ONE level stage. `true` (the default for a request that does not say) =
+    /// one measured gain that lands the programme on −16 LUFS (plus `trim_db`), with a true-peak
+    /// limiter at −1 dBTP where the peaks need it. `false` = `gain_db` as it is, with the limiter
+    /// only where the peaks would pass −1 dBTP. Independent of `podcast_audio`, which only
+    /// chooses the clean-up and the speech chain (EQ, compressor).
+    #[serde(default = "default_auto_level")]
+    pub auto_level: bool,
+    /// The trim slider, dB (±6): moves the −16 LUFS target. Used when `auto_level`.
+    #[serde(default, deserialize_with = "lenient_db")]
+    pub trim_db: f64,
+    /// The raw gain, dB (−12..+24). Used when `!auto_level`.
+    #[serde(default, deserialize_with = "lenient_db")]
+    pub gain_db: f64,
     // (v0.15: `chapters` left the request with the chapter UI — no source
     // produces them any more. The core's FFMETADATA/ID3 CHAP path is kept and
     // is simply handed an empty list, which makes it a no-op; see `export`.
@@ -762,6 +772,16 @@ fn cleanup_temp_files(folders: &[String], in_flight: &export_journal::RenderInFl
 
 // ── Mastering preview / apply DTOs + engine (P1 parity) ──────────────────────────
 
+/// Serde default for `autoLevel`: a request that says nothing is normalised to −16 LUFS.
+fn default_auto_level() -> bool {
+    true
+}
+
+/// A dB field that may arrive as `null` (an older renderer sent `gainDb: null`): 0.
+fn lenient_db<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    Ok(Option::<f64>::deserialize(d)?.unwrap_or(0.0))
+}
+
 /// A windowed mastering-preview request — render `[startSec, startSec+durationSec]`
 /// of the source through the preset's single-pass chain to a temp mp3 the
 /// renderer can `<audio>`-play A/B against the original. Mirrors `master-preview`.
@@ -776,6 +796,14 @@ pub struct EditorMasterPreviewRequest {
     /// as it is.
     #[serde(default)]
     pub podcast_audio: bool,
+    /// The level stage, exactly as the export request carries it (see
+    /// [`EditorExportRequest::auto_level`]): the listening is levelled by the same function.
+    #[serde(default = "default_auto_level")]
+    pub auto_level: bool,
+    #[serde(default, deserialize_with = "lenient_db")]
+    pub trim_db: f64,
+    #[serde(default, deserialize_with = "lenient_db")]
+    pub gain_db: f64,
     pub start_sec: f64,
     pub duration_sec: f64,
     /// The cuts and the length of the whole recording, as the export request carries them: the
@@ -1176,6 +1204,19 @@ fn disabled<T>(verb: &str) -> AppResult<T> {
 #[cfg(not(feature = "editor"))]
 pub async fn probe_streams(_input_path: &str) -> AppResult<EditorStreamInfo> {
     disabled("probeStreams")
+}
+
+/// No level plan without the editor.
+#[cfg(not(feature = "editor"))]
+pub async fn level_plan<P>(
+    _req: &EditorMasterPreviewRequest,
+    _input_path: &str,
+    _on_progress: &P,
+) -> AppResult<LevelPlan>
+where
+    P: Fn(f32, &str),
+{
+    disabled("levelPlan")
 }
 
 /// Nothing to prepare without the editor: not ready, and not an error.
@@ -1650,15 +1691,23 @@ struct ListenPlan {
     plan: sundayrec_core::loudness::GainPlan,
 }
 
-/// The slow, shared half of a listen request: «Tale»'s analysis and the programme measure.
-/// [`listen::set_chain`] installs it; [`prepare_listen`] stops here, which
-/// is what leaves the plan in [`PLAN_BOOK`] for the «Etter» that follows.
+/// What a listening or level request needs before it can measure: the chain, the cuts, the
+/// length of the whole recording and the PCM format the measure runs in.
 #[cfg(feature = "editor")]
-async fn listen_plan(
+struct ListenSetup {
+    params: AudioParams,
+    chain: sundayrec_core::chain::Chain,
+    cuts: Vec<sundayrec_core::editor::CutRegion>,
+    source_duration: f64,
+    fmt: sundayrec_core::pcm_stream::PcmFormat,
+}
+
+#[cfg(feature = "editor")]
+async fn listen_setup(
     engine: &ExportEngine,
     req: &EditorMasterPreviewRequest,
     input_path: &str,
-) -> AppResult<ListenPlan> {
+) -> AppResult<ListenSetup> {
     if !std::path::Path::new(input_path).exists() {
         return Err(AppError::Validation("file_not_found".into()));
     }
@@ -1667,37 +1716,151 @@ async fn listen_plan(
     let params = req.audio_params();
     let fmt = pcm::pcm_format(info.as_ref().and_then(|i| i.sample_rate), channels);
     let chain = pre_chain_for(engine, input_path, &params).await?;
-    let plan = match &params.preset {
-        Some(preset) => {
-            let cuts: Vec<sundayrec_core::editor::CutRegion> = req
-                .cut_regions
-                .iter()
-                .map(|c| sundayrec_core::editor::CutRegion {
-                    start: c.start,
-                    end: c.end,
-                })
-                .collect();
-            let source_duration = req
-                .full_length_sec
-                .filter(|d| d.is_finite() && *d > 0.0)
-                .or(info.as_ref().map(|i| i.duration_sec))
-                .filter(|d| d.is_finite() && *d > 0.0)
-                .ok_or_else(|| AppError::Validation("invalid_duration".into()))?;
-            program_plan(
-                engine,
-                input_path,
-                &chain,
-                preset,
-                &cuts,
-                source_duration,
-                fmt,
-                &format!("{:?}|{:?}", params, req.cut_regions),
-            )
-            .await?
+    let cuts: Vec<sundayrec_core::editor::CutRegion> = req
+        .cut_regions
+        .iter()
+        .map(|c| sundayrec_core::editor::CutRegion {
+            start: c.start,
+            end: c.end,
+        })
+        .collect();
+    let source_duration = req
+        .full_length_sec
+        .filter(|d| d.is_finite() && *d > 0.0)
+        .or(info.as_ref().map(|i| i.duration_sec))
+        .filter(|d| d.is_finite() && *d > 0.0)
+        .ok_or_else(|| AppError::Validation("invalid_duration".into()))?;
+    Ok(ListenSetup {
+        params,
+        chain,
+        cuts,
+        source_duration,
+        fmt,
+    })
+}
+
+/// The slow, shared half of a listen request: «Tale»'s analysis and the programme measure.
+/// [`listen::set_chain`] installs it; [`prepare_listen`] stops here, which
+/// is what leaves the measure in [`LOUD_BOOK`] for the «Etter» that follows. The plan is
+/// `req`'s level stage ([`sundayrec_core::loudness::LevelSpec::plan`]) over that measure — the
+/// function the export plans with.
+#[cfg(feature = "editor")]
+async fn listen_plan<P>(
+    engine: &ExportEngine,
+    req: &EditorMasterPreviewRequest,
+    input_path: &str,
+    on_progress: &P,
+) -> AppResult<ListenPlan>
+where
+    P: Fn(f32, &str),
+{
+    let setup = listen_setup(engine, req, input_path).await?;
+    let plan = if setup.params.level.is_identity() {
+        pcm::unity_plan()
+    } else {
+        let loud = program_loudness(engine, input_path, &setup, on_progress).await?;
+        let plan = setup.params.level.plan(&loud);
+        // Silence has no loudness to normalise: the export skips the gain, so the preview
+        // does too.
+        if plan.measurable {
+            plan
+        } else {
+            pcm::unity_plan()
         }
-        None => pcm::unity_plan(),
     };
-    Ok(ListenPlan { chain, plan })
+    Ok(ListenPlan {
+        chain: setup.chain,
+        plan,
+    })
+}
+
+/// What `editor_level_plan` answers: what the one level stage would do to this recording.
+/// Measured on the programme after the clean-up chain (when «Podkastklar lyd» is on), so the
+/// numbers are the ones the export and the listening plan from.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq)]
+#[ts(export, export_to = "LevelPlan.ts")]
+#[serde(rename_all = "camelCase")]
+pub struct LevelPlan {
+    /// The programme's integrated loudness after the clean-up chain, LUFS. `-inf` is sent as 0
+    /// together with `measurable: false`; use `measurable` before showing it.
+    pub integrated_lufs: f64,
+    /// The gain «Auto-nivå» applies with trim 0 (to −16 LUFS), dB. 0 when not `measurable`.
+    pub planned_gain_db: f64,
+    /// The programme's true peak before the level gain, dBTP.
+    pub true_peak_db: f64,
+    /// The true-peak limiter (−1 dBTP) would be needed at `planned_gain_db`.
+    pub limiter_needed: bool,
+    /// False for silence / room tone: there is nothing to normalise and the numbers above are 0.
+    pub measurable: bool,
+}
+
+/// [`LevelPlan`] from a measurement. Pure.
+#[cfg(any(feature = "editor", test))]
+fn level_plan_from(loud: &sundayrec_core::loudness::Loudness) -> LevelPlan {
+    let plan = sundayrec_core::loudness::LevelSpec::default().plan(loud);
+    if !plan.measurable {
+        return LevelPlan {
+            integrated_lufs: 0.0,
+            planned_gain_db: 0.0,
+            true_peak_db: 0.0,
+            limiter_needed: false,
+            measurable: false,
+        };
+    }
+    LevelPlan {
+        integrated_lufs: loud.integrated_lufs,
+        planned_gain_db: plan.gain_db,
+        true_peak_db: loud.true_peak_dbtp,
+        limiter_needed: plan.limiter.is_some(),
+        measurable: true,
+    }
+}
+
+/// The level plan of a recording with the cuts and the clean-up choice of `req`. Shares the
+/// programme measure with the listening and the export plan ([`LOUD_BOOK`]), so it is one pass
+/// over the file per source + chain choice + cuts, streamed (no whole-file buffer).
+#[cfg(feature = "editor")]
+pub async fn level_plan<P>(
+    req: &EditorMasterPreviewRequest,
+    input_path: &str,
+    on_progress: &P,
+) -> AppResult<LevelPlan>
+where
+    P: Fn(f32, &str),
+{
+    let work = async {
+        let engine = ExportEngine::new();
+        let setup = listen_setup(&engine, req, input_path).await?;
+        let loud = program_loudness(&engine, input_path, &setup, on_progress).await?;
+        Ok(level_plan_from(&loud))
+    };
+    superseding_level_plan(level_epoch(), work).await
+}
+
+/// Race a level-plan pass against a newer one (or an export / a starting recording, which bump
+/// the same epoch through [`cancel_listen_prepare`]). A superseded pass is dropped (its ffmpeg
+/// dies with the future) and answers `level_plan_superseded`, which the page treats like
+/// «busy»: the caller that still wants the plan asks again.
+#[cfg(any(feature = "editor", test))]
+async fn superseding_level_plan<F>(
+    tx: &tokio::sync::watch::Sender<u64>,
+    work: F,
+) -> AppResult<LevelPlan>
+where
+    F: std::future::Future<Output = AppResult<LevelPlan>>,
+{
+    until_superseded(tx, work)
+        .await
+        .unwrap_or_else(|| Err(AppError::Validation("level_plan_superseded".into())))
+}
+
+/// Which level-plan pass is the latest (see [`level_plan`]). Its own epoch, so a listen
+/// preparation and a level plan of the same programme do not end each other (they share the
+/// measurement through [`LOUD_BOOK`]); bumped by a newer plan and by [`cancel_listen_prepare`].
+#[cfg(any(feature = "editor", test))]
+fn level_epoch() -> &'static tokio::sync::watch::Sender<u64> {
+    static EPOCH: std::sync::OnceLock<tokio::sync::watch::Sender<u64>> = std::sync::OnceLock::new();
+    EPOCH.get_or_init(|| tokio::sync::watch::channel(0).0)
 }
 
 /// Which preparation is the latest. A new one, an export and a starting recording all bump it;
@@ -1723,6 +1886,7 @@ pub fn cancel_listen_prepare() {
     {
         prepare_epoch().send_modify(|v| *v += 1);
         tale_epoch().send_modify(|v| *v += 1);
+        level_epoch().send_modify(|v| *v += 1);
     }
 }
 
@@ -1745,7 +1909,7 @@ async fn until_superseded<F: std::future::Future>(
 }
 
 /// Measure the programme of a listen request in the background and keep the plan, so the
-/// «Etter» that follows finds it ([`PLAN_BOOK`]). Same request, same key as
+/// «Etter» that follows finds it ([`LOUD_BOOK`]). Same request, same key as
 /// [`listen::set_chain`], and the same single measurement if «Etter» is already waiting on it.
 ///
 /// Returns whether the plan is ready. `false` = not prepared: this preparation was superseded
@@ -1754,7 +1918,12 @@ async fn until_superseded<F: std::future::Future>(
 #[cfg(feature = "editor")]
 pub async fn prepare_listen(req: &EditorMasterPreviewRequest, input_path: &str) -> AppResult<bool> {
     let engine = ExportEngine::new();
-    match until_superseded(prepare_epoch(), listen_plan(&engine, req, input_path)).await {
+    match until_superseded(
+        prepare_epoch(),
+        listen_plan(&engine, req, input_path, &|_, _| {}),
+    )
+    .await
+    {
         Some(Ok(_)) => Ok(true),
         Some(Err(e)) => Err(e),
         None => {
@@ -1764,10 +1933,12 @@ pub async fn prepare_listen(req: &EditorMasterPreviewRequest, input_path: &str) 
     }
 }
 
-/// What the preview needs to know about the programme: the gain the export would give it.
-/// Measured once per recording + chain + cuts, then kept — a second profile tab, or the same
+/// What the preview needs to know about the programme: how loud the export's chain makes it.
+/// Measured once per recording + chain + cuts (the level stage is NOT part of the key: a trim
+/// or a gain change plans over the same measure), then kept — a second profile tab, or the same
 /// window at another start, costs nothing. The first measure is one full pass of the chain over
-/// the cut programme (≈ 42× realtime on an M1 Pro, so ~1 min for 45 min of programme).
+/// the cut programme (≈ 42× realtime on an M1 Pro, so ~1 min for 45 min of programme),
+/// streamed, so a 90-minute file is never held in memory.
 ///
 /// Not [`pcm::measure_and_plan`]: that stages the whole processed signal on disk and settles the
 /// limiter against it, which a preview must not do. The plan is therefore the first-round plan
@@ -1775,42 +1946,45 @@ pub async fn prepare_listen(req: &EditorMasterPreviewRequest, input_path: &str) 
 /// correction (`pcm_stream::settle`) can lift the gain a little further, only when the programme
 /// peaks past the ceiling.
 #[cfg(feature = "editor")]
-#[allow(clippy::too_many_arguments)] // one call site; each argument is a different fact
-async fn program_plan(
+async fn program_loudness<P>(
     engine: &ExportEngine,
     source: &str,
-    chain: &sundayrec_core::chain::Chain,
-    preset: &sundayrec_core::mastering::MasterPreset,
-    cuts: &[sundayrec_core::editor::CutRegion],
-    source_duration: f64,
-    fmt: sundayrec_core::pcm_stream::PcmFormat,
-    params_key: &str,
-) -> AppResult<sundayrec_core::loudness::GainPlan> {
-    let keeps = sundayrec_core::editor::build_keeps(cuts, source_duration);
+    setup: &ListenSetup,
+    on_progress: &P,
+) -> AppResult<sundayrec_core::loudness::Loudness>
+where
+    P: Fn(f32, &str),
+{
+    let keeps = sundayrec_core::editor::build_keeps(&setup.cuts, setup.source_duration);
     if keeps.is_empty() {
         return Err(AppError::Validation("no_audio_remaining".into()));
     }
-    let key = tale_cache_key(source).map(|k| format!("{k:?}|{source_duration}|{params_key}"));
-    PLAN_BOOK
+    // The chain choice, not the level: `tale` and the preset id decide the chain.
+    let chain_key = format!(
+        "{}|{}|{:?}",
+        setup.params.preset.as_ref().map_or("", |p| p.id.as_str()),
+        setup.params.tale,
+        setup
+            .cuts
+            .iter()
+            .map(|c| (c.start.to_bits(), c.end.to_bits()))
+            .collect::<Vec<_>>()
+    );
+    let key =
+        tale_cache_key(source).map(|k| format!("{k:?}|{}|{chain_key}", setup.source_duration));
+    LOUD_BOOK
         .get_or_measure(key, || async {
-            let loud = pcm::measure_program(
+            pcm::measure_program(
                 engine,
                 source,
-                chain,
+                &setup.chain,
                 &keeps,
-                source_duration,
-                fmt,
+                setup.source_duration,
+                setup.fmt,
                 export_stall_ms(),
+                on_progress,
             )
-            .await?;
-            let plan = sundayrec_core::loudness::plan_gain(&loud, preset);
-            // Silence has no loudness to normalise: the export skips the gain, so the preview
-            // does too.
-            Ok(if plan.measurable {
-                plan
-            } else {
-                pcm::unity_plan()
-            })
+            .await
         })
         .await
 }
@@ -1818,7 +1992,7 @@ async fn program_plan(
 /// Results already computed, and the computations under way (M2R #3 follow-up, #10).
 ///
 /// One computation per key, however many callers ask: «Etter» and the background
-/// preparation ([`prepare_listen`]) both come to [`PLAN_BOOK`], and the sound step's
+/// preparation ([`prepare_listen`]) both come to [`LOUD_BOOK`], and the sound step's
 /// sentence, the preview and the export all come to [`open::OPEN_BOOK`]; whoever arrives second
 /// waits for the first instead of running a second full pass over the same file. If the
 /// computing caller goes away (a superseded preparation is dropped), a waiter takes over and
@@ -1834,6 +2008,7 @@ struct Book<V, const CAP: usize> {
 
 /// The programme plans: one per recording + choice + cuts.
 #[cfg(any(feature = "editor", test))]
+#[cfg_attr(not(test), allow(dead_code))]
 type PlanBook = Book<sundayrec_core::loudness::GainPlan, 8>;
 
 /// The shape «Tale»'s decision was kept in before the open round (B4a) took over its reading
@@ -1843,10 +2018,15 @@ type PlanBook = Book<sundayrec_core::loudness::GainPlan, 8>;
 #[cfg_attr(not(test), allow(dead_code))]
 type TaleBook = Book<Option<sundayrec_core::tale::SpeechClean>, 4>;
 
+/// The programme measures: one per recording + chain choice + cuts.
 #[cfg(feature = "editor")]
-static PLAN_BOOK: PlanBook = PlanBook::new();
+type LoudBook = Book<sundayrec_core::loudness::Loudness, 8>;
+
+#[cfg(feature = "editor")]
+static LOUD_BOOK: LoudBook = LoudBook::with_keep(|_| true);
 
 #[cfg(any(feature = "editor", test))]
+#[cfg_attr(not(test), allow(dead_code))]
 impl PlanBook {
     const fn new() -> Self {
         Self::with_keep(|_| true)
@@ -1940,7 +2120,7 @@ pub(crate) enum Decode {
     /// of the open round.
     Staging,
     /// The programme loudness ([`pcm::measure_program`]): the same, measured and thrown away; what
-    /// the preview levels against. Cached per request ([`PLAN_BOOK`]).
+    /// the preview levels against. Cached per request ([`LOUD_BOOK`]).
     Programme,
     /// [`probe_true_peak_db`] (`volumedetect` over the file). No caller in the app today.
     PeakProbe,
@@ -2034,22 +2214,50 @@ async fn tale_clean_for(
 #[cfg(feature = "editor")]
 #[derive(Debug, Clone, PartialEq)]
 struct AudioParams {
-    /// `speech-clear` when «Podkastklar lyd» is on, `None` for the file as recorded.
+    /// `speech-clear` when «Podkastklar lyd» is on, `None` for the file as recorded. It sets the
+    /// speech chain only; the level is [`AudioParams::level`].
     preset: Option<sundayrec_core::mastering::MasterPreset>,
-    gain_db: Option<f64>,
+    /// The ONE level stage («Auto-nivå» or a raw gain), independent of the preset.
+    level: sundayrec_core::loudness::LevelSpec,
     /// «Podkastklar lyd» is on: the chain takes along what the analysis of the file finds
     /// («Tale»: hum, noise, a long room, clicks) in front of the preset's own chain.
     tale: bool,
 }
 
-/// The audio decisions of an export (`podcast_audio`, plus the editor's normalize `gain_db`)
-/// or of a preview (`podcast_audio` only). On = the one podcast recipe; off = no processing.
-/// Pure; unit-tested without ffmpeg.
+/// How the intro/outro jingles are levelled (S3): `None` = exactly as on disk.
+/// - Auto-nivå on: like the sermon (−16 LUFS + the same trim).
+/// - Auto-nivå off, «Podkastklar lyd» on: still −16 LUFS (trim 0), so a jingle is never wildly
+///   off from a podcast-levelled programme (the behaviour before the one level stage).
+/// - Both off: raw, untouched.
 #[cfg(feature = "editor")]
-fn resolve_audio_params(podcast_audio: bool, gain_db: Option<f64>) -> AudioParams {
+fn jingle_level(params: &AudioParams) -> Option<sundayrec_core::loudness::LevelSpec> {
+    if params.level.auto_level {
+        Some(params.level)
+    } else if params.tale {
+        Some(sundayrec_core::loudness::LevelSpec::default())
+    } else {
+        None
+    }
+}
+
+/// The audio decisions of an export or a preview: `podcast_audio` (clean-up + speech chain, or
+/// nothing) and the level stage (`auto_level`/`trim_db`/`gain_db`). Pure; unit-tested without
+/// ffmpeg.
+#[cfg(feature = "editor")]
+fn resolve_audio_params(
+    podcast_audio: bool,
+    auto_level: bool,
+    trim_db: f64,
+    gain_db: f64,
+) -> AudioParams {
     AudioParams {
         preset: podcast_audio.then(sundayrec_core::mastering::podcast_preset),
-        gain_db,
+        level: sundayrec_core::loudness::LevelSpec {
+            auto_level,
+            trim_db,
+            gain_db,
+        }
+        .sanitized(),
         tale: podcast_audio,
     }
 }
@@ -2058,16 +2266,37 @@ fn resolve_audio_params(podcast_audio: bool, gain_db: Option<f64>) -> AudioParam
 impl EditorExportRequest {
     /// The audio decisions this export carries — see [`resolve_audio_params`].
     fn audio_params(&self) -> AudioParams {
-        resolve_audio_params(self.podcast_audio, self.gain_db)
+        resolve_audio_params(
+            self.podcast_audio,
+            self.auto_level,
+            self.trim_db,
+            self.gain_db,
+        )
     }
 }
 
 #[cfg(feature = "editor")]
 impl EditorMasterPreviewRequest {
-    /// The audio decisions the preview carries: the same field as the export, which the sound
-    /// step sends from the same state. A preview has no normalize gain.
+    /// The request as the listening bakes it: the level stage at its NEUTRAL point (auto-level
+    /// at trim 0, or a raw gain of 0), because the trim / the gain are applied live afterwards
+    /// ([`listen::ListenEngine::set_gain`]) and moving the slider re-renders nothing.
+    pub(crate) fn for_listening(&self) -> Self {
+        Self {
+            trim_db: 0.0,
+            gain_db: 0.0,
+            ..self.clone()
+        }
+    }
+
+    /// The audio decisions the preview carries: the same fields as the export, which the editor
+    /// sends from the same state.
     fn audio_params(&self) -> AudioParams {
-        resolve_audio_params(self.podcast_audio, None)
+        resolve_audio_params(
+            self.podcast_audio,
+            self.auto_level,
+            self.trim_db,
+            self.gain_db,
+        )
     }
 }
 
@@ -2084,25 +2313,22 @@ async fn pre_chain_for(
     } else {
         None
     };
-    build_pre_chain(params.gain_db, params.preset.as_ref(), clean.as_ref())
+    build_pre_chain(params.preset.as_ref(), clean.as_ref())
 }
 
-/// Build the pre-level audio chain, in order: normalize gain, THEN what «Tale» found, THEN the
-/// mastering preset's own chain (a Rust [`Chain`], run by `sundayrec_core::chain::ChainReader`
-/// over the decoded PCM — ffmpeg gets no `-af`).
+/// Build the pre-level audio chain, in order: what «Tale» found, THEN the mastering preset's own
+/// chain (a Rust [`Chain`], run by `sundayrec_core::chain::ChainReader` over the decoded PCM —
+/// ffmpeg gets no `-af`).
 ///
-/// The gain (the editor's "Normalize" button) goes FIRST. Gain is SKIPPED when a mastering
-/// preset is active: the preset's level step sets the delivery level, so a volume shift ahead
-/// of it changes nothing but the measured input (the export modal says so instead of claiming
-/// "Normalisert" — see `editor.volumeByMastering`). Pure; unit-tested without ffmpeg.
+/// The level is NOT here: it is the one level stage after the chain
+/// ([`sundayrec_core::loudness::LevelSpec`]), measured on this chain's output. Pure;
+/// unit-tested without ffmpeg.
 #[cfg(feature = "editor")]
 fn build_pre_chain(
-    gain_db: Option<f64>,
     preset: Option<&sundayrec_core::mastering::MasterPreset>,
     clean: Option<&sundayrec_core::tale::SpeechClean>,
 ) -> AppResult<sundayrec_core::chain::Chain> {
     use sundayrec_core::chain::Chain;
-    let gain = if preset.is_none() { gain_db } else { None };
     let mastering = match preset {
         Some(p) => Chain::from_master_preset(p)
             .map_err(|e| AppError::Validation(format!("unknown_preset_chain: {e}")))?,
@@ -2111,7 +2337,7 @@ fn build_pre_chain(
     // B3a: what the analysis found wrong with this recording goes in front of the preset's own
     // chain.
     let clean = clean.map(Chain::speech_clean).unwrap_or_default();
-    Ok(clean.then(mastering).with_leading_gain(gain))
+    Ok(clean.then(mastering))
 }
 
 /// Render the cut-plan + optional mastering gain to the requested format. The
@@ -2505,7 +2731,7 @@ where
         on_progress(0.0, EXPORT_PHASE_MEASURING);
     }
     let pre_chain = pre_chain_for(engine, &inputs.source, &params).await?;
-    let preset = params.preset;
+    let level = params.level;
 
     // The stall budget for EACH ffmpeg pass: no progress for this long = wedged.
     // Deliberately NOT scaled by the media length — see `export_stall_ms`.
@@ -2533,7 +2759,7 @@ where
     // changes nothing (just the cut).
     let mut master: Option<pcm::MasteredPcm> = None;
     let pcm_fmt = pcm::pcm_format(source_rate, probed.as_ref().and_then(|i| i.channels));
-    if !pre_chain.is_empty() || preset.is_some() {
+    if !pre_chain.is_empty() || !level.is_identity() {
         // A full-file measure on a long service takes a while with NOTHING to show for it; say
         // so instead of leaving the bar at 0.
         on_progress(0.0, EXPORT_PHASE_MEASURING);
@@ -2541,7 +2767,7 @@ where
             engine,
             &inputs.source,
             &pre_chain,
-            preset.as_ref(),
+            &level,
             &keeps,
             req.duration,
             pcm_fmt,
@@ -2549,14 +2775,11 @@ where
             on_progress,
         )
         .await?;
-        if let (Some(p), false) = (&preset, m.levelled) {
+        if !level.is_identity() && !m.levelled {
             // Silence has no loudness to normalise: export the cut as it is (chain applied,
             // no gain), rather than fail the whole export with an error that blames the
             // measurement.
-            tracing::warn!(
-                preset = %p.id,
-                "the export measures as silence — skipping the mastering gain"
-            );
+            tracing::warn!("the export measures as silence — skipping the level gain");
         }
         master = Some(m);
         on_progress(50.0, EXPORT_PHASE_ENCODING);
@@ -2603,11 +2826,11 @@ where
     let has_intro = intro.is_some();
     let has_outro = outro.is_some();
     let main_input_idx = if has_intro { 1 } else { 0 };
-    // 4a. With «Podkastklar lyd» the jingles are levelled by the SAME preset as the sermon
-    //     (own measure, own gain, own true-peak limiter) and parked as raw PCM, so the
-    //     finished file's intro, sermon and outro all sit at the preset's target. Without a
-    //     preset they go in exactly as they are on disk.
-    let (intro_master, outro_master) = match preset.as_ref() {
+    // 4a. With «Auto-nivå» OR «Podkastklar lyd» the jingles are levelled on their own (own
+    //     measure, own gain, own true-peak limiter; see [`jingle_level`]) and parked as raw PCM,
+    //     so the finished file's intro, sermon and outro all sit at the target. With both off
+    //     they go in exactly as they are on disk.
+    let (intro_master, outro_master) = match jingle_level(&params).as_ref() {
         Some(p) => {
             let mut masters = [None, None];
             for (slot, clip) in masters.iter_mut().zip([intro, outro]) {
@@ -3490,6 +3713,74 @@ mod tests {
         assert_eq!(newer, Some(7));
     }
 
+    #[cfg(feature = "editor")]
+    #[test]
+    fn jingles_are_levelled_when_auto_or_podcast_is_on() {
+        let both = resolve_audio_params(true, true, 2.0, 0.0);
+        assert_eq!(jingle_level(&both).map(|l| l.trim_db), Some(2.0));
+        let auto = resolve_audio_params(false, true, 0.0, 0.0);
+        assert!(jingle_level(&auto).is_some_and(|l| l.auto_level));
+        let podcast_only = resolve_audio_params(true, false, 0.0, 9.0);
+        let l = jingle_level(&podcast_only).unwrap();
+        assert!(
+            l.auto_level && l.trim_db == 0.0,
+            "−16 LUFS, not the raw gain"
+        );
+        let neither = resolve_audio_params(false, false, 0.0, 9.0);
+        assert!(jingle_level(&neither).is_none());
+    }
+
+    fn a_plan() -> LevelPlan {
+        LevelPlan {
+            integrated_lufs: -20.0,
+            planned_gain_db: 4.0,
+            true_peak_db: -6.0,
+            limiter_needed: false,
+            measurable: true,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_newer_level_plan_supersedes_the_older_one() {
+        let tx = tokio::sync::watch::channel(0u64).0;
+        let never = tokio::sync::Notify::new();
+        let old = superseding_level_plan(&tx, async {
+            never.notified().await;
+            Ok(a_plan())
+        });
+        let newer = async {
+            yield_a_few().await;
+            superseding_level_plan(&tx, async { Ok(a_plan()) }).await
+        };
+        let (old, newer) = tokio::join!(old, newer);
+        assert!(matches!(old, Err(AppError::Validation(m)) if m == "level_plan_superseded"));
+        assert!(newer.is_ok());
+    }
+
+    #[tokio::test]
+    async fn an_export_or_recording_cancel_aborts_a_running_level_plan() {
+        // The same bump `cancel_listen_prepare` does (export start / recording start).
+        let tx = tokio::sync::watch::channel(0u64).0;
+        let never = tokio::sync::Notify::new();
+        let run = superseding_level_plan(&tx, async {
+            never.notified().await;
+            Ok(a_plan())
+        });
+        let cancel = async {
+            yield_a_few().await;
+            tx.send_modify(|v| *v += 1);
+        };
+        let (run, ()) = tokio::join!(run, cancel);
+        assert!(matches!(run, Err(AppError::Validation(m)) if m == "level_plan_superseded"));
+    }
+
+    #[tokio::test]
+    async fn cancel_listen_prepare_bumps_the_level_epoch() {
+        let before = *level_epoch().borrow();
+        cancel_listen_prepare();
+        assert!(*level_epoch().borrow() > before);
+    }
+
     #[tokio::test]
     async fn a_cancel_ends_a_running_preparation() {
         let tx = tokio::sync::watch::channel(0u64).0;
@@ -3664,7 +3955,9 @@ mod tests {
             podcast_audio: false,
             use_intro: false,
             use_outro: false,
-            gain_db: None,
+            auto_level: false,
+            trim_db: 0.0,
+            gain_db: 0.0,
             title: None,
             speaker: None,
             description: None,
@@ -4297,7 +4590,9 @@ mod tests {
             podcast_audio: false,
             use_intro: false,
             use_outro: false,
-            gain_db: None,
+            auto_level: false,
+            trim_db: 0.0,
+            gain_db: 0.0,
             title: None,
             speaker: None,
             description: None,
@@ -4337,52 +4632,165 @@ mod tests {
         );
     }
 
-    // ── T12: the "Normalize" gain must lead the chain, not trail it ──────────────
+    // ── One level stage: the level is not in the chain ───────────────────────────
     //
-    // `build_pre_chain` decides the one thing T12 fixed: the export-level
-    // gain's position relative to the rest of the chain. Pure — no ffmpeg — asserted
-    // on the returned stages and their order, not on rendered audio.
-
-    #[cfg(feature = "editor")]
-    fn stage_ids(c: &sundayrec_core::chain::Chain) -> Vec<String> {
-        c.stages().iter().map(|s| s.id().to_string()).collect()
-    }
+    // `build_pre_chain` is the clean-up + speech chain only. Pure — no ffmpeg — asserted
+    // on the returned stages, not on rendered audio.
 
     #[cfg(feature = "editor")]
     #[test]
-    fn build_pre_chain_puts_the_gain_first() {
+    fn build_pre_chain_has_no_level_stage() {
         let preset = sundayrec_core::mastering::podcast_preset();
-        // With no preset the gain leads (and is the only stage here).
-        let c = build_pre_chain(Some(6.0), None, None).unwrap();
-        assert_eq!(stage_ids(&c), ["amplify"]);
-        assert_eq!(c.stages()[0].param("gain"), Some(6.0));
-        // The preset owns the level: no gain stage.
-        let c = build_pre_chain(Some(6.0), Some(&preset), None).unwrap();
-        assert!(!stage_ids(&c).iter().any(|f| f == "amplify"));
-    }
-
-    #[cfg(feature = "editor")]
-    #[test]
-    fn build_pre_chain_skips_gain_when_a_preset_is_active() {
-        let preset = sundayrec_core::mastering::podcast_preset();
-        let c = build_pre_chain(Some(6.0), Some(&preset), None).unwrap();
+        assert!(build_pre_chain(None, None).unwrap().is_empty());
+        let c = build_pre_chain(Some(&preset), None).unwrap();
         assert_eq!(
             c,
             sundayrec_core::chain::Chain::from_master_preset(&preset).unwrap(),
-            "the preset owns the level with a preset active — no gain stage"
+            "the speech chain, and no gain stage ahead of it"
         );
     }
 
+    /// Old requests and persisted state carry no level fields (or `gainDb: null`): they mean
+    /// «Auto-nivå» at −16 LUFS, trim 0 — so the default output loudness is unchanged.
+    #[test]
+    fn requests_without_level_fields_mean_auto_level() {
+        let old: EditorExportRequest = serde_json::from_value(serde_json::json!({
+            "sourceToken": "t", "cutRegions": [], "duration": 60.0, "format": "mp3",
+            "bitrate": null, "bitDepth": null, "podcastAudio": true, "gainDb": null,
+        }))
+        .unwrap();
+        assert!(old.auto_level);
+        assert_eq!((old.trim_db, old.gain_db), (0.0, 0.0));
+        let old: EditorMasterPreviewRequest = serde_json::from_value(serde_json::json!({
+            "sourceToken": "t", "startSec": 0.0, "durationSec": 20.0,
+        }))
+        .unwrap();
+        assert!(old.auto_level && !old.podcast_audio);
+        assert_eq!((old.trim_db, old.gain_db), (0.0, 0.0));
+        // And what the new renderer sends is read as sent.
+        let new: EditorExportRequest = serde_json::from_value(serde_json::json!({
+            "sourceToken": "t", "cutRegions": [], "duration": 60.0, "format": "mp3",
+            "bitrate": null, "bitDepth": null,
+            "autoLevel": false, "trimDb": 2.5, "gainDb": 7.0,
+        }))
+        .unwrap();
+        assert!(!new.auto_level);
+        assert_eq!((new.trim_db, new.gain_db), (2.5, 7.0));
+    }
+
+    /// The level stage is independent of «Podkastklar lyd»: both modes plan through the same
+    /// `LevelSpec`, and the request carries it into the audio decisions as sent (clamped).
     #[cfg(feature = "editor")]
     #[test]
-    fn build_pre_chain_skips_zero_and_nonfinite_gain() {
-        assert!(build_pre_chain(Some(0.0), None, None).unwrap().is_empty());
+    fn the_level_stage_is_independent_of_podcast_audio() {
+        for podcast in [false, true] {
+            let a = resolve_audio_params(podcast, true, 2.0, 99.0);
+            assert!(a.level.auto_level);
+            assert_eq!(a.level.trim_db, 2.0);
+            assert_eq!(a.level.gain_db, 24.0, "the raw gain clamps to +24");
+            assert_eq!(a.preset.is_some(), podcast);
+            let a = resolve_audio_params(podcast, false, 9.0, -3.0);
+            assert!(!a.level.auto_level);
+            assert_eq!((a.level.trim_db, a.level.gain_db), (6.0, -3.0));
+        }
+        // Off + raw 0 dB is the file as recorded: nothing to measure.
         assert!(
-            build_pre_chain(Some(f64::NAN), None, None)
-                .unwrap()
-                .is_empty()
+            resolve_audio_params(false, false, 0.0, 0.0)
+                .level
+                .is_identity()
         );
-        assert!(build_pre_chain(None, None, None).unwrap().is_empty());
+        assert!(
+            !resolve_audio_params(false, true, 0.0, 0.0)
+                .level
+                .is_identity()
+        );
+    }
+
+    /// Export and listening plan the level through ONE function: for any measurement and any
+    /// choice the preview's plan (`listen_plan`'s `level.plan`) is the export's.
+    #[cfg(feature = "editor")]
+    #[test]
+    fn export_and_preview_plan_the_same_level() {
+        use sundayrec_core::loudness::Loudness;
+        let m = Loudness {
+            integrated_lufs: -27.0,
+            range_lu: 6.0,
+            true_peak_dbtp: -4.0,
+            sample_peak_dbfs: -4.5,
+        };
+        for (auto, trim, gain) in [(true, 0.0, 0.0), (true, -3.0, 5.0), (false, 0.0, 9.0)] {
+            let export = EditorExportRequest {
+                auto_level: auto,
+                trim_db: trim,
+                gain_db: gain,
+                ..export_request_for_params()
+            };
+            let preview = EditorMasterPreviewRequest {
+                source_token: "t".into(),
+                podcast_audio: false,
+                auto_level: auto,
+                trim_db: trim,
+                gain_db: gain,
+                start_sec: 0.0,
+                duration_sec: 20.0,
+                cut_regions: Vec::new(),
+                full_length_sec: None,
+            };
+            assert_eq!(
+                export.audio_params().level.plan(&m),
+                preview.audio_params().level.plan(&m),
+                "auto={auto} trim={trim} gain={gain}"
+            );
+        }
+        // The listening bakes the neutral point; the slider then supplies trim/gain live.
+        let preview = EditorMasterPreviewRequest {
+            source_token: "t".into(),
+            podcast_audio: false,
+            auto_level: true,
+            trim_db: 4.0,
+            gain_db: 8.0,
+            start_sec: 0.0,
+            duration_sec: 20.0,
+            cut_regions: Vec::new(),
+            full_length_sec: None,
+        };
+        let n = preview.for_listening();
+        assert!(n.auto_level);
+        assert_eq!((n.trim_db, n.gain_db), (0.0, 0.0));
+        // The baked gain (to −16) plus the live trim IS the export's gain (to −16 + trim).
+        let baked = n.audio_params().level.plan(&m).gain_db;
+        let full = preview.audio_params().level.plan(&m).gain_db;
+        assert!((baked + 4.0 - full).abs() < 1e-9, "{baked} + 4 = {full}");
+    }
+
+    /// `editor_level_plan`'s numbers, from a measurement.
+    #[test]
+    fn level_plan_reports_gain_peak_and_limiter() {
+        use sundayrec_core::loudness::Loudness;
+        let m = |i: f64, tp: f64| Loudness {
+            integrated_lufs: i,
+            range_lu: 5.0,
+            true_peak_dbtp: tp,
+            sample_peak_dbfs: tp,
+        };
+        let p = level_plan_from(&m(-30.0, -20.0));
+        assert!(p.measurable && !p.limiter_needed);
+        assert_eq!(p.integrated_lufs, -30.0);
+        assert!((p.planned_gain_db - 14.0).abs() < 1e-9, "−30 LUFS → +14 dB");
+        assert_eq!(p.true_peak_db, -20.0);
+        let p = level_plan_from(&m(-30.0, -3.0));
+        assert!(p.limiter_needed, "−3 + 14 passes −1 dBTP");
+        let p = level_plan_from(&m(f64::NEG_INFINITY, f64::NEG_INFINITY));
+        assert!(!p.measurable);
+        assert_eq!((p.integrated_lufs, p.planned_gain_db), (0.0, 0.0));
+        // The wire shape the renderer codes against.
+        assert_eq!(
+            serde_json::to_value(level_plan_from(&m(-30.0, -20.0))).unwrap(),
+            serde_json::json!({
+                "integratedLufs": -30.0, "plannedGainDb": 14.0, "truePeakDb": -20.0,
+                "limiterNeeded": false, "measurable": true
+            })
+        );
     }
 
     /// M2R #3: the windowed preview and the export decide the chain from the same choice. For
@@ -4405,6 +4813,9 @@ mod tests {
             let preview = EditorMasterPreviewRequest {
                 source_token: "t".into(),
                 podcast_audio: on,
+                auto_level: false,
+                trim_db: 0.0,
+                gain_db: 0.0,
                 start_sec: 0.0,
                 duration_sec: 20.0,
                 cut_regions: Vec::new(),
@@ -4415,7 +4826,7 @@ mod tests {
             assert_eq!(e, p, "podcast_audio={on}: the parameters differ");
             let build = |a: &AudioParams| {
                 let clean = a.tale.then_some(&clean);
-                build_pre_chain(a.gain_db, a.preset.as_ref(), clean).unwrap()
+                build_pre_chain(a.preset.as_ref(), clean).unwrap()
             };
             assert_eq!(
                 build(&e),
@@ -4428,11 +4839,7 @@ mod tests {
         let mut ex = export_request_for_params();
         let a = ex.audio_params();
         assert!(a.preset.is_none() && !a.tale, "off is the file as recorded");
-        assert!(
-            build_pre_chain(a.gain_db, a.preset.as_ref(), None)
-                .unwrap()
-                .is_empty()
-        );
+        assert!(build_pre_chain(a.preset.as_ref(), None).unwrap().is_empty());
         ex.podcast_audio = true;
         let a = ex.audio_params();
         assert!(a.tale, "on is «Tale» plus the speech-clear preset");
@@ -4453,7 +4860,9 @@ mod tests {
             podcast_audio: false,
             use_intro: false,
             use_outro: false,
-            gain_db: None,
+            auto_level: false,
+            trim_db: 0.0,
+            gain_db: 0.0,
             title: None,
             speaker: None,
             description: None,
@@ -4461,19 +4870,6 @@ mod tests {
             date: None,
             video_codec: None,
         }
-    }
-
-    #[cfg(feature = "editor")]
-    #[test]
-    fn build_pre_chain_orders_gain_then_preset() {
-        use sundayrec_core::chain::Chain;
-        let preset = sundayrec_core::mastering::podcast_preset();
-        // No preset: gain leads.
-        let no_preset = build_pre_chain(Some(3.0), None, None).unwrap();
-        assert_eq!(no_preset.stages()[0].id(), "amplify");
-        // With a preset: gain is skipped, the preset's chain runs.
-        let with_preset = build_pre_chain(Some(3.0), Some(&preset), None).unwrap();
-        assert_eq!(with_preset, Chain::from_master_preset(&preset).unwrap());
     }
 
     /// The dead-channel warning names the silent side, and nothing for mono, a healthy pair or
@@ -4545,7 +4941,7 @@ mod tests {
             declick: false,
             floor_db: -60.0,
         };
-        let c = build_pre_chain(None, Some(&preset), Some(&clean)).unwrap();
+        let c = build_pre_chain(Some(&preset), Some(&clean)).unwrap();
         let ids: Vec<&str> = c.stages().iter().map(|s| s.id()).collect();
         assert_eq!(&ids[..2], ["dehum", "denoise"]);
         assert_eq!(
@@ -4561,8 +4957,8 @@ mod tests {
             floor_db: -60.0,
         };
         assert_eq!(
-            build_pre_chain(None, Some(&preset), Some(&none)).unwrap(),
-            build_pre_chain(None, Some(&preset), None).unwrap()
+            build_pre_chain(Some(&preset), Some(&none)).unwrap(),
+            build_pre_chain(Some(&preset), None).unwrap()
         );
     }
 
@@ -5233,7 +5629,9 @@ mod tests {
                 podcast_audio: false,
                 use_intro: false,
                 use_outro: false,
-                gain_db: None,
+                auto_level: false,
+                trim_db: 0.0,
+                gain_db: 0.0,
                 title: Some("Søndag".into()),
                 speaker: None,
                 description: None,
@@ -5278,7 +5676,9 @@ mod tests {
                 podcast_audio: false,
                 use_intro: false,
                 use_outro: false,
-                gain_db: None,
+                auto_level: false,
+                trim_db: 0.0,
+                gain_db: 0.0,
                 title: None,
                 speaker: None,
                 description: None,
@@ -5842,8 +6242,9 @@ mod tests {
                 12.0,
             );
             req.podcast_audio = true;
-            // A normalize gain the export must IGNORE — the preset's level step owns the level.
-            req.gain_db = Some(6.0);
+            // A raw gain the export must IGNORE — auto-level owns the level.
+            req.auto_level = true;
+            req.gain_db = 6.0;
 
             let (result, ticks) = run_export_blocking(&ffmpeg, &ffprobe, &req);
             let out = result.expect("a mastered export should succeed");
@@ -5894,7 +6295,7 @@ mod tests {
             let plain_path = plain_res.expect("plain export").output_path;
 
             let mut gained = export_request(&src, &out_dir, "wav", &[(6.0, 8.0)], 8.0);
-            gained.gain_db = Some(6.0);
+            gained.gain_db = 6.0;
             let (gained_res, ticks) = run_export_blocking(&ffmpeg, &ffprobe, &gained);
             let gained_path = gained_res.expect("chain-only export").output_path;
 
@@ -5951,6 +6352,7 @@ mod tests {
             let mut req =
                 export_request(&file, &dir.path().to_string_lossy(), &format, &cuts, secs);
             req.podcast_audio = std::env::var("SUNDAYREC_BENCH_PRESET").as_deref() != Ok("none");
+            req.auto_level = std::env::var("SUNDAYREC_BENCH_PRESET").as_deref() != Ok("none");
             let started = std::time::Instant::now();
             let (result, _ticks) = run_export_blocking(&ffmpeg, &ffprobe, &req);
             let took = started.elapsed();
@@ -6008,6 +6410,7 @@ mod tests {
 
             let mut req = export_request(&src, &dir.path().to_string_lossy(), "wav", &[], 20.0);
             req.podcast_audio = true;
+            req.auto_level = true;
             let (result, _ticks) = run_export_blocking(&ffmpeg, &ffprobe, &req);
             let out = result.expect("a mastered export should succeed");
 
@@ -6073,6 +6476,7 @@ mod tests {
 
             let mut req = export_request(&src, &dir.path().to_string_lossy(), "wav", &[], 12.0);
             req.podcast_audio = true;
+            req.auto_level = true;
             let (result, _ticks) = run_export_blocking(&ffmpeg, &ffprobe, &req);
             let out = result.expect("a mastered export should succeed");
 
@@ -6574,6 +6978,9 @@ mod tests {
             let req = EditorMasterPreviewRequest {
                 source_token: "t".into(),
                 podcast_audio: true,
+                auto_level: true,
+                trim_db: 0.0,
+                gain_db: 0.0,
                 start_sec: 2.0,
                 duration_sec: 8.0,
                 cut_regions: Vec::new(),
@@ -6581,6 +6988,7 @@ mod tests {
             };
             let mut ex = export_request(&src, &out_dir.path().to_string_lossy(), "wav", &[], 20.0);
             ex.podcast_audio = true;
+            ex.auto_level = true;
             // One hold of the sidecar lock for the whole sequence: the open book keeps only a few
             // recordings, and other tests reading files at the same time would push this one out
             // between the steps.
@@ -6697,7 +7105,9 @@ mod tests {
                     podcast_audio: true,
                     use_intro: false,
                     use_outro: false,
-                    gain_db: None,
+                    auto_level: true,
+                    trim_db: 0.0,
+                    gain_db: 0.0,
                     title: Some("bench".into()),
                     speaker: None,
                     description: None,
@@ -6752,6 +7162,7 @@ mod tests {
                 2.0,
             );
             req.podcast_audio = true;
+            req.auto_level = true;
             req.title = Some("Søndag".into()); // the metadata input must not collide
             let (result, ticks) = run_export_blocking(&ffmpeg, &ffprobe, &req);
             let out = result.expect("a mastered video export should succeed");
@@ -6800,6 +7211,7 @@ mod tests {
                 12.0,
             );
             case.podcast_audio = true;
+            case.auto_level = true;
             case.inputs.intro = Some(jingle.clone());
             case.inputs.outro = Some(jingle);
             let (result, _ticks) = run_export_blocking(&ffmpeg, &ffprobe, &case);
@@ -6875,6 +7287,7 @@ mod tests {
             let outro = lavfi_speechlike(&ffmpeg, dir.path(), "outro.wav", 2.0, 0.12, 44_100);
             let mut case = export_request(&src, &dir.path().to_string_lossy(), "wav", &[], 6.0);
             case.podcast_audio = true;
+            case.auto_level = true;
             case.inputs.intro = Some(intro);
             case.inputs.outro = Some(outro);
             let (result, _ticks) = run_export_blocking(&ffmpeg, &ffprobe, &case);
@@ -6934,6 +7347,7 @@ mod tests {
             let src = lavfi_dynamic_tone(&ffmpeg, dir.path(), "long.wav", 48_000, 1200.0);
             let mut req = export_request(&src, &dir.path().to_string_lossy(), "flac", &[], 1200.0);
             req.podcast_audio = true;
+            req.auto_level = true;
 
             let staged_now = || -> Vec<String> {
                 std::fs::read_dir(std::env::temp_dir())
@@ -7022,6 +7436,7 @@ mod tests {
             req.bit_depth = Some(16);
             // The mastering preset is what used to drag the output to 192 kHz.
             req.podcast_audio = true;
+            req.auto_level = true;
 
             let (result, _ticks) = run_export_blocking(&ffmpeg, &ffprobe, &req);
             let out = result.expect("a wav export should succeed");
@@ -7421,6 +7836,7 @@ mod tests {
                         total,
                     );
                     req.podcast_audio = preset;
+                    req.auto_level = preset;
                     let started = std::time::Instant::now();
                     let (result, _ticks) =
                         run_export_blocking_with(&ffmpeg, &ffprobe, &req, allow_copy);

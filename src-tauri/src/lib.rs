@@ -727,6 +727,8 @@ pub fn run() {
             commands::editor::editor_listen_chain,
             commands::editor::editor_listen_transport,
             commands::editor::editor_listen_close,
+            commands::editor::editor_level_plan,
+            commands::editor::editor_playback_set_gain,
             // OS notifications: does the OS show them, a test, its settings page.
             commands::notification::notification_permission,
             commands::notification::notification_request_permission,

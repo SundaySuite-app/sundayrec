@@ -318,11 +318,13 @@
   justify-content: center;
 }
 
-/* 764 px ved et vindu på 1208 px; krymper med høyden, så bølgeformen under
-   bildet fortsatt er innenfor skjermen. */
+/* Bildet dimensjoneres etter høyden som er til rådighet (vinduet minus topplinje,
+   bølgeform, transport og verktøyrad), ikke etter en fast bredde: på en høy
+   skjerm blir det stort, på en lav skjerm krymper det så bølgeformen under
+   fortsatt er innenfor. Aldri bredere enn kolonnen, aldri smalere enn 320 px. */
 .video {
   position: relative;
-  width: min(100%, clamp(420px, calc((100vh - 540px) * 16 / 9), 764px));
+  width: min(100%, max(320px, calc((100vh - 420px) * 16 / 9)));
   aspect-ratio: 16 / 9;
   overflow: hidden;
   border: 1px solid var(--line);
@@ -348,27 +350,6 @@
   background: transparent;
 }
 
-/* Transporten i en mørk stripe nederst i bildet. */
-.videoBar {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--sp-4);
-  height: 76px;
-  padding: 0 var(--sp-5);
-  background: var(--video-bar);
-}
-
-.playGlass {
-  width: 50px;
-  height: 50px;
-  background: var(--ink-soft);
-  color: var(--ink);
-}
-
 .clock {
   display: inline-flex;
   align-items: baseline;
@@ -380,7 +361,7 @@
   display: flex;
   align-items: center;
   gap: var(--sp-4);
-  margin-left: auto;
+  margin-left: var(--sp-4);
   color: var(--ink-2);
   font-size: var(--fs-base);
   white-space: nowrap;
@@ -411,6 +392,17 @@
   align-items: center;
   gap: var(--sp-4);
   flex-wrap: wrap;
+}
+
+.transportWrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+/* Før | Etter står i enden av transportlinja. */
+.listenSeg {
+  margin-left: auto;
 }
 
 .time {
@@ -475,17 +467,6 @@
   margin: 0;
 }
 
-/* B3b: «Vi fjernet brum fra strømnettet» — rolig, én linje per ting. */
-.saidList {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--sp-2);
-  color: var(--ink-3);
-  font-size: var(--fs-base);
-}
-
 .cutList {
   display: flex;
   flex-direction: column;
@@ -547,7 +528,7 @@
   margin: 0;
 }
 
-/* ── Stegene 2 og 3 ────────────────────────────────────────────────────── */
+/* ── Eksportarkets kolonne ─────────────────────────────────────────────── */
 
 /*
  * Ett steg er en kolonne med samme avstand mellom alt. Canvasens 4.2 og 4.3
@@ -562,105 +543,107 @@
   flex: 1 0 auto;
 }
 
-/* Tittel + forklaring til venstre, kontrollen til høyre. Formen SettingRow
-   har, uten lagringsmodellen: her lagres ingenting før eksporten. */
-.autoRow {
+/* ── Verktøyraden: kutt til venstre, lyd til høyre ─────────────────────── */
+
+.toolRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 420px);
+  gap: var(--sp-6);
+  align-items: start;
+}
+
+/* Under ~900 px brytes raden: kutt øverst, lyd under. */
+@media (max-width: 900px) {
+  .toolRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.soundTools {
   display: flex;
-  align-items: center;
-  gap: var(--sp-4);
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
 }
 
-.autoGrow {
-  flex: 1;
-  min-width: 0;
-}
-
-.autoTitle {
-  display: block;
-  font-size: var(--fs-lg);
-  font-weight: 600;
-  color: var(--ink);
-}
-
-/* ── Lytt: Før | Etter ─────────────────────────────────────────────────── */
-
-.listenRow {
+.level {
   display: flex;
-  align-items: center;
-  gap: var(--sp-4);
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.autoBtn {
+  display: flex;
   flex-wrap: wrap;
-}
-
-.seg {
-  display: flex;
-  padding: 2px;
-  border-radius: var(--r-pill);
-  background: var(--raised);
+  align-items: baseline;
+  gap: var(--sp-2) var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
   border: 1px solid var(--line-2);
-}
-
-.segButton {
-  border: 0;
-  background: transparent;
+  border-radius: var(--r);
+  background: var(--raised);
   color: var(--ink-2);
   font: inherit;
-  font-size: var(--fs-base);
-  padding: var(--sp-2) var(--sp-4);
-  border-radius: var(--r-pill);
+  font-size: var(--fs-md);
+  text-align: left;
   cursor: pointer;
 }
 
-.segButton:focus-visible {
+.autoBtn:focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 2px;
 }
 
-.segOn {
-  background: var(--gold);
-  color: var(--on-gold);
-  font-weight: 600;
+.autoBtnOn {
+  border-color: var(--gold-line);
+  background: var(--gold-soft);
+  color: var(--ink);
 }
 
-/* ── Mikseren ──────────────────────────────────────────────────────────── */
+.autoState {
+  color: var(--ink-2);
+  font-size: var(--fs-base);
+  font-variant-numeric: tabular-nums;
+}
 
-.stages {
+.trim {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 8ch;
+  align-items: center;
+  gap: var(--sp-3);
+  color: var(--ink-2);
+  font-size: var(--fs-base);
+}
+
+.trimRange {
+  width: 100%;
+  accent-color: var(--gold);
+}
+
+.trimValue {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.podcastRow {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--sp-4);
-  margin-top: var(--sp-4);
 }
 
-/* Dempet, ikke borte: kontrollene beskriver kjeden også når den ikke er i
-   bruk, og en skjerm som skifter høyde når man trykker på en bryter er en
-   skjerm man mister plassen sin i. */
-.stagesOff {
-  opacity: 0.55;
-}
-
-.stageTitle {
+.podcastLabel {
   font-size: var(--fs-md);
   font-weight: 600;
   color: var(--ink);
 }
 
-.sliderRow {
-  display: grid;
-  /* Faste kolonner: navn | glider | verdi. Alle radene i mikseren, også
-     Klangbalanse og Forsterkning, står dermed rett under hverandre. */
-  grid-template-columns: 12rem minmax(0, 1fr);
-  align-items: center;
-  gap: var(--sp-3);
-  padding-left: var(--sp-3);
-}
-
-/* Skyveren og avlesningen (Slider-komponentens egen innpakning) fyller det
-   andre sporet: glideren tar resten, avlesningen har fast bredde. */
-.sliderRow > span:last-child {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 7ch;
-  width: 100%;
-}
-
-.sliderRow input[type="range"] {
-  width: 100%;
+/* B3b: «Fjernet: brum, støy» — rolig, én linje. */
+.said {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--fs-base);
 }

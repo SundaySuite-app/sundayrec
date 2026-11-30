@@ -1,5 +1,10 @@
 /**
- * Spill/pause, klokka og Inn/Ut — og bildet, når opptaket har video (E7).
+ * Spill/pause, klokka, Inn/Ut og «Før | Etter» — og bildet, når opptaket har video (E7).
+ *
+ * ## Én transport
+ *
+ * Linja står under bølgeformen både med og uten video: ÉN spilleknapp som spiller
+ * ferdig lyd («Etter», standard) eller opptaket slik det er («Før»).
  *
  * ## Bildet er en stum `<video>` som følger motoren
  *
@@ -24,8 +29,9 @@ import { effect } from "@preact/signals";
 import { videoSyncAction } from "@lib/pages/editor/video-sync";
 import { useEffect, useRef } from "preact/hooks";
 
-import { t } from "../i18n";
+import { t, tf } from "../i18n";
 import { Icon } from "../ui/Icon/Icon";
+import { Segmented } from "../ui/Segmented/Segmented";
 import { keepWindow, timecode } from "./editor-core";
 import {
   cuts,
@@ -37,6 +43,15 @@ import {
 } from "./model";
 import { togglePlay } from "./playback";
 import { PLAY_KEYS_ARIA, playShortcutHint } from "./shortcut-labels";
+import {
+  listenError,
+  chainPct,
+  listenPreparing,
+  listenSide,
+  listenStopped,
+  setListenSide,
+  type ListenSide,
+} from "./sound";
 import styles from "./editor.module.css";
 
 /** Har opptaket et bilde å vise? */
@@ -44,57 +59,106 @@ export function hasVideo(): boolean {
   return mediaInfo.value?.hasVideo === true;
 }
 
-/** Spill/pause, tid og Inn/Ut. `video` = står i stripa nederst i bildet. */
-export function Transport({ video = false }: { video?: boolean }) {
+/** Spill/pause, tid, Inn/Ut og Før | Etter. */
+export function Transport() {
   const total = duration.value;
   const window_ = keepWindow({ cuts: cuts.value, duration: total });
   const inAt = window_ ? window_.start : 0;
   const outAt = window_ ? window_.end : total;
 
   return (
-    <div
-      class={video ? styles.videoBar : styles.transport}
-      data-testid="editor-transport"
-    >
-      <button
-        type="button"
-        class={video ? `${styles.play} ${styles.playGlass}` : styles.play}
-        data-testid="editor-play"
-        aria-label={playing.value ? t("app.editor.pause") : t("tooltip.play")}
-        title={playShortcutHint()}
-        aria-keyshortcuts={PLAY_KEYS_ARIA}
-        onClick={togglePlay}
-      >
-        {playing.value ? <Icon name="pause" /> : <Icon name="play" />}
-      </button>
-      <span class={styles.clock}>
-        <b data-testid="editor-time" class={styles.time}>
-          {timecode(playheadSec.value)}
-        </b>
-        <span class={styles.total} aria-hidden="true">
-          /
+    <div class={styles.transportWrap}>
+      <div class={styles.transport} data-testid="editor-transport">
+        <button
+          type="button"
+          class={styles.play}
+          data-testid="editor-play"
+          aria-label={playing.value ? t("app.editor.pause") : t("tooltip.play")}
+          title={playShortcutHint()}
+          aria-keyshortcuts={PLAY_KEYS_ARIA}
+          onClick={togglePlay}
+        >
+          {playing.value ? <Icon name="pause" /> : <Icon name="play" />}
+        </button>
+        <span class={styles.clock}>
+          <b data-testid="editor-time" class={styles.time}>
+            {timecode(playheadSec.value)}
+          </b>
+          <span class={styles.total} aria-hidden="true">
+            /
+          </span>
+          <span data-testid="editor-total" class={styles.total}>
+            {timecode(total)}
+          </span>
         </span>
-        <span data-testid="editor-total" class={styles.total}>
-          {timecode(total)}
+        <span class={styles.marks}>
+          <span class={styles.mark}>
+            <span class={styles.swatch} aria-hidden="true" />
+            {t("app.editor.markIn")}{" "}
+            <b data-testid="editor-in">{timecode(inAt)}</b>
+          </span>
+          <span class={styles.mark}>
+            <span class={styles.swatch} aria-hidden="true" />
+            {t("app.editor.markOut")}{" "}
+            <b data-testid="editor-out">{timecode(outAt)}</b>
+          </span>
         </span>
-      </span>
-      <span class={styles.marks}>
-        <span class={styles.mark}>
-          <span class={styles.swatch} aria-hidden="true" />
-          {t("app.editor.markIn")}{" "}
-          <b data-testid="editor-in">{timecode(inAt)}</b>
+        <span class={styles.listenSeg}>
+          <Segmented
+            testId="editor-listen"
+            label={t("app.editor.listenAria")}
+            value={listenSide.value}
+            onChange={(next) => setListenSide(next as ListenSide)}
+            options={[
+              {
+                value: "before",
+                label: t("app.editor.before"),
+                testId: "editor-listen-before",
+              },
+              {
+                value: "after",
+                label: t("app.editor.after"),
+                testId: "editor-listen-after",
+              },
+            ]}
+          />
         </span>
-        <span class={styles.mark}>
-          <span class={styles.swatch} aria-hidden="true" />
-          {t("app.editor.markOut")}{" "}
-          <b data-testid="editor-out">{timecode(outAt)}</b>
-        </span>
-      </span>
+      </div>
+      <ListenNotice />
     </div>
   );
 }
 
-/** Det store bildet (16:9) med transporten i en mørk stripe nederst. */
+/** Én ærlig setning under transporten når «Etter» venter, feilet eller ble stoppet. */
+function ListenNotice() {
+  if (listenPreparing.value) {
+    const pct = chainPct.value;
+    return (
+      <p data-testid="editor-listen-busy" class={styles.hint}>
+        {pct === null
+          ? t("app.editor.listenPreparing")
+          : tf("app.editor.chainProgress", { pct })}
+      </p>
+    );
+  }
+  if (listenError.value) {
+    return (
+      <p data-testid="editor-listen-error" class={styles.hint}>
+        {t("app.editor.listenFailed")}
+      </p>
+    );
+  }
+  if (listenStopped.value) {
+    return (
+      <p data-testid="editor-listen-stopped" class={styles.hint}>
+        {t("app.editor.listenStopped")}
+      </p>
+    );
+  }
+  return null;
+}
+
+/** Det store bildet (16:9). Transporten står under bølgeformen, som uten video. */
 export function VideoStage() {
   const ref = useRef<HTMLVideoElement | null>(null);
   // `filePath`-signalet er satt når fila ble åpnet og endres ikke mens den er
@@ -150,7 +214,6 @@ export function VideoStage() {
           tabIndex={-1}
           aria-label={t("app.editor.videoLabel")}
         />
-        <Transport video />
       </div>
     </div>
   );

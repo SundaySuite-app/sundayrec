@@ -22,8 +22,7 @@ use std::time::{Duration, Instant};
 use std::sync::Mutex;
 
 use sundayrec_core::chain::{Chain, ChainReader};
-use sundayrec_core::loudness::{self, GainPlan, Loudness};
-use sundayrec_core::mastering::MasterPreset;
+use sundayrec_core::loudness::{GainPlan, LevelSpec, Loudness};
 use sundayrec_core::pcm_stream::{self, PcmFormat, STAGED_PREFIX};
 
 use super::program::Program;
@@ -341,9 +340,9 @@ pub(super) struct MasteredPcm {
     pub(super) plan: GainPlan,
     /// Frames in the staged copy.
     pub(super) frames: u64,
-    /// The preset's loudness target, LUFS (0 without a preset).
+    /// The auto-level target, LUFS (0 with a raw gain or no level stage).
     pub(super) target_lufs: f64,
-    /// True when a mastering preset levelled the programme. False for a chain-only export (the
+    /// True when the level stage levelled the programme. False for a chain-only export (the
     /// plan is then "leave the level alone") and for a programme that measured as silence.
     pub(super) levelled: bool,
 }
@@ -373,8 +372,8 @@ impl MasteredPcm {
 
 /// Pass 1 and the plan (B1b, chain in Rust since B2b): ffmpeg decodes + cuts to raw PCM (no
 /// `-af`), the audio chain runs in Rust ([`ChainReader`]), the result is metered while a copy is
-/// parked, and with a mastering preset the gain is planned and the limiter's cost in loudness
-/// settled. Without a preset the plan is "leave the level alone" (chain-only export).
+/// parked, and with a level stage the gain is planned and the limiter's cost in loudness
+/// settled. Without a level stage the plan is "leave the level alone" (chain-only export).
 ///
 /// A programme that measures as silence or room tone is returned with the chain applied and no
 /// gain (`levelled == false`): the caller exports the cut as it is. Progress: 0–45 % for the
@@ -384,7 +383,7 @@ pub(super) async fn measure_and_plan<P>(
     engine: &ExportEngine,
     source: &str,
     chain: &Chain,
-    preset: Option<&MasterPreset>,
+    level: &LevelSpec,
     keeps: &[sundayrec_core::editor::KeepSegment],
     source_duration: f64,
     fmt: PcmFormat,
@@ -449,7 +448,7 @@ where
     )
     .await?;
 
-    let Some(preset) = preset else {
+    if level.is_identity() {
         // Chain only: the signal keeps the level the chain gave it.
         return Ok(MasteredPcm {
             staged,
@@ -459,30 +458,32 @@ where
             target_lufs: 0.0,
             levelled: false,
         });
-    };
-    let plan = loudness::plan_gain(&input, preset);
+    }
+    let plan = level.plan(&input);
     if !plan.measurable {
         return Ok(MasteredPcm {
             staged,
             fmt,
             plan: unity_plan(),
             frames,
-            target_lufs: preset.target_lufs,
+            target_lufs: level.target_lufs(),
             levelled: false,
         });
     }
     tracing::info!(
-        preset = %preset.id,
+        auto_level = level.auto_level,
         input_lufs = input.integrated_lufs,
         input_true_peak = input.true_peak_dbtp,
         gain_db = plan.gain_db,
         limiter = plan.limiter.is_some(),
         peak_overshoot_db = plan.peak_overshoot_db,
-        "mastering plan"
+        "level plan"
     );
 
     // With a limiter in the plan, find out what it costs in loudness and correct the gain.
-    let settled = if plan.limiter.is_some() {
+    // Only auto-level settles: a raw gain is what it says, the limiter takes the peaks and
+    // nothing is corrected back up to a target.
+    let settled = if plan.limiter.is_some() && level.auto_level {
         let path = staged.path().to_path_buf();
         run_blocking(
             engine,
@@ -519,17 +520,20 @@ where
         }
     };
     tracing::info!(
-        preset = %preset.id,
         gain_db = settled.plan.gain_db,
         dry_runs = settled.rounds,
-        "mastering plan settled"
+        "level plan settled"
     );
     Ok(MasteredPcm {
         staged,
         fmt,
         plan: settled.plan,
         frames,
-        target_lufs: preset.target_lufs,
+        target_lufs: if level.auto_level {
+            level.target_lufs()
+        } else {
+            0.0
+        },
         levelled: true,
     })
 }
@@ -570,7 +574,7 @@ fn clip_unusable() -> AppError {
 pub(super) async fn master_clip(
     engine: &ExportEngine,
     clip: &str,
-    preset: &MasterPreset,
+    level: &LevelSpec,
     stall_ms: u64,
 ) -> AppResult<MasteredClip> {
     let info = super::load_recording(clip)
@@ -588,7 +592,7 @@ pub(super) async fn master_clip(
         engine,
         clip,
         &Chain::default(),
-        Some(preset),
+        level,
         &keeps,
         info.duration_sec,
         fmt,
@@ -627,7 +631,7 @@ pub(super) async fn master_clip(
 /// programme and not the gain that happens to suit those 20 seconds (M2R #3c). It costs one
 /// full chain pass, the same as the export's own measure.
 #[allow(clippy::too_many_arguments)] // one call site; each argument is a different fact
-pub(super) async fn measure_program(
+pub(super) async fn measure_program<P>(
     engine: &ExportEngine,
     source: &str,
     chain: &Chain,
@@ -635,7 +639,11 @@ pub(super) async fn measure_program(
     source_duration: f64,
     fmt: PcmFormat,
     stall_ms: u64,
-) -> AppResult<Loudness> {
+    on_progress: &P,
+) -> AppResult<Loudness>
+where
+    P: Fn(f32, &str),
+{
     let built = chain
         .build(fmt.sample_rate as f32, fmt.channels)
         .map_err(|e| AppError::Recording(format!("audio chain: {e}")))?;
@@ -650,9 +658,9 @@ pub(super) async fn measure_program(
         engine,
         total_frames,
         stall_ms,
-        (0.0, 0.0),
+        (0.0, 100.0),
         EXPORT_PHASE_MEASURING,
-        &|_, _| {},
+        on_progress,
         move |done, abort| {
             let mut r = program.reader(&abort);
             let mut processed = ChainReader::new(&mut r, built);

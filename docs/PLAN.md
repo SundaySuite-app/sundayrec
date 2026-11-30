@@ -1,6 +1,6 @@
 # Plan — SundayRec etter «rent bord»
 
-_Sist gått gjennom: 2026-11-29. **v0.34.0 «jevn monitor»** går rett til stabil og beta (eierbeslutning 2026-11-29): jevn forhåndsvisning under opptak, hele bildet og en chip med formatet som faktisk tas opp. Før det: v0.33.0 «planlegger-tillit» samme dag. Første ekte søndag på v0.34.0 er helseporten (RELEASE-CHECKLIST §6a)._
+_Sist gått gjennom: 2026-11-30. **v0.35.0 «én redigeringsflate»** går rett til stabil og beta (eierbeslutning 2026-11-29): bred redigering, klipp og lyd på én flate, Auto-nivå, ferdig lyd under klipping, og styreflate som i et videoprogram. Før det: v0.34.0 «jevn monitor» (2026-11-29). Første ekte redigering på v0.35.0 er helseporten (RELEASE-CHECKLIST §6a)._
 
 Én side som svarer på «hva er SundayRec nå, hva er bevisst fjernet, og hva er ikke
 gjort?». Et punkt som ikke står her, er ikke planlagt. Kartet over alle
@@ -91,6 +91,11 @@ Ingenting av dette kan bevises i den headless gaten. Gå gjennom det på
 - [ ] **H.264-avspilling i redigeringen:** et videoopptak spilles i `<video>` i WKWebView (Mac) og WebView2 (Windows); spill, søk og pause følger spillehodet, og bildet står i takt med lyden etter klipp.
 - [ ] **Hold-for-stopp med VoiceOver og Narrator:** knappen leses opp som «Hold inne for å stoppe», et klikk fra skjermleseren åpner bekreftelsen, Escape lar opptaket gå; og med tastatur holder Mellomrom/Enter i ett sekund.
 - [ ] **Planlagt opptak med «+30» og «∞» på ekte utstyr:** en tid noen minutter fram; «+30» flytter slutten, «∞» gjør at det aldri stopper av seg selv, og Tab i opptaksmodus går bare mellom Hold, +30 og ∞.
+- [ ] **v0.35 Auto-nivå på ekte lydkort:** dra «Juster»-glideren mens det spiller og lytt etter at gevinsten glir uten klikk (~10 ms rampe); og at «Etter» krysstoner fra tørr til behandlet lyd når kjeden er klar («Gjør klar lyd … NN %» forsvinner). Bytt Auto-nivå av/på og «Podkastklar lyd» mens det spiller: ny kjede, og forskyvningen skal ligge riktig etterpå.
+- [ ] **v0.35 målingen på en 90 minutter lang fil:** tid og minne for `editor_level_plan` (strømmet, ingen hel-fil-buffer) og for kjeden til «Etter»; opptak og eksport skal gå foran (`level_plan_busy` gir rolig tekst og nytt forsøk).
+- [ ] **v0.35 oppsettet i WebView2 (Windows):** én flate på full bredde (data-editor), verktøyraden bryter under ~900 px, og bølgeformen tegner gevinsten med advarselskant.
+- [ ] **v0.35 gammel redigeringstilstand fra v0.34:** åpne et opptak med kutt/valg lagret i v0.34 og se at det leses uten feil (ingen Klipp/Lyd-steg, Auto-nivå på som standard).
+- [ ] **v0.35 forhåndslyttingen kan klippe hardt:** skyves den live gevinsten forbi begrenseren som er bakt i kjeden, kan lyttingen klippe; eksporten er eksakt (begrenser etter planen). Lytt og sammenlign med en eksportert fil.
 - [ ] Øvrige riggpunkter som alt sto åpne fra v0.30.x (Mac-boksen, Windows-boksen, videorunden, klappetesten over 90 min, Bluetooth-forsinkelse på spillehodet) — se [RIG-DAY.md](RIG-DAY.md).
 
 ## Åpent — eier (Richard)
@@ -105,6 +110,7 @@ Ingenting av dette kan bevises i den headless gaten. Gå gjennom det på
 ## Kjent og akseptert
 
 - Intel/universal Mac-bygg finnes ikke (bare Apple Silicon).
+- Jingler (intro/outro) nivåjusteres til −16 LUFS når Auto-nivå ELLER «Podkastklar lyd» er på (med Auto på følger de glideren, med bare Podkast er trimmen 0); med begge av går de inn uendret fra disk, og rå gevinst legges ikke på jingler. Forhåndslyttingen har en fast −1 dBFS toppbegrenser etter live-gevinsten, ikke eksportens fulle sann-topp-begrenser med lookahead; topper kan derfor låte litt annerledes enn eksporten.
 - Videoopptak har en kort pause ved filbytte; rene lydopptak mister ingenting.
 - Varsel til mobil (ntfy/Pushover) er ikke planlagt — se [VARSLING.md](VARSLING.md) §Senere.
 - Testen `recorder::native_capture::segment::tests::split_gap` har en gang hengt mer enn 15 minutter i `cargo test --workspace`, men går på ca. 45 s alene. Alle `split_gap`-testene og rundt førti editor-/ffmpeg-tester deler ÉN prosess-global `ENV_LOCK` (en `std::sync::Mutex` som holdes over `.await`), så de kjører etter hverandre; en treg eller sultet kjøring ser ut som et hengt. Ikke gjenskapt i F7 (full gate på 282 s). Skjer det igjen: kjør `cargo test -p sundayrec --lib recorder::native_capture -- --test-threads=1` og se hvilken test som står.

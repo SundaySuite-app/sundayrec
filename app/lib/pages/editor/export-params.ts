@@ -83,6 +83,12 @@ export interface ExportCutRegion {
  */
 export interface MasterPreviewParams {
   podcastAudio: boolean;
+  /** Auto-nivå: planlagt gevinst (målt av bakenden) + `trimDb`. */
+  autoLevel: boolean;
+  /** Finjustering rundt målet (±6 dB), brukt når `autoLevel` er på. */
+  trimDb: number;
+  /** Rå gevinst (−12…+24 dB), brukt når `autoLevel` er av. */
+  gainDb: number;
   cutRegions: readonly ExportCutRegion[];
   fullLengthSec: number;
   startSec: number;
@@ -111,8 +117,13 @@ export interface ExportRequestInput {
   videoFormat?: string;
   /** Video codec (`h264|h265`) — video exports only. */
   videoCodec?: string;
-  /** Peak-normalization gain in dB; 0 means "not normalized" → omitted. */
+  /** Raw gain in dB, used when `autoLevel` is off; 0 means "no gain" → omitted. */
   gainDb?: number;
+  /** Auto-nivå (loudness normalize to the target). Always sent when known, so
+   *  an explicit `false` reaches the backend instead of being read as its default. */
+  autoLevel?: boolean;
+  /** Trim around the Auto-nivå target (±6 dB). */
+  trimDb?: number;
   /** Splice in the SAVED intro/outro clip. A switch, not a path: the clips live
    *  in the settings and Rust reads them from there (A2). */
   useIntro?: boolean;
@@ -138,6 +149,8 @@ export function buildExportRequest(
     // `undefined`, never a path, never a `mode`.
     outputFolderToken: input.outputFolderToken ?? null,
     gainDb: input.gainDb ? input.gainDb : undefined,
+    autoLevel: input.autoLevel,
+    trimDb: input.trimDb ? input.trimDb : undefined,
     useIntro: input.useIntro ? true : undefined,
     useOutro: input.useOutro ? true : undefined,
     metadata: input.metadata,
@@ -196,7 +209,9 @@ export function toEditorExportRequest(
     podcastAudio: o.podcastAudio === true,
     useIntro: o.useIntro === true,
     useOutro: o.useOutro === true,
-    gainDb: (o.gainDb ?? null) as number | null,
+    autoLevel: o.autoLevel !== false,
+    trimDb: (o.trimDb ?? 0) as number,
+    gainDb: (o.gainDb ?? 0) as number,
     title: (m.title as string) || null,
     speaker: (m.speaker as string) || null,
     description: (m.description as string) || null,
@@ -206,31 +221,41 @@ export function toEditorExportRequest(
   };
 }
 
-// ── Export modal: what the "level" row says ─────────────────────────────────
+// ── Export sheet: what the "level" line says ───────────────────────────────
 
 /**
- * What the export modal's processing row should state about the output LEVEL.
+ * What the export sheet states about the output LEVEL — the same numbers the editor's
+ * «Auto-nivå» control shows, because both read the same choice.
  *
- * The honest answer depends on «Podkastklar lyd», because the backend skips
- * the peak-normalize `volume=` filter whenever it is on: the preset's
- * level step sets the delivery loudness, so a gain shift in front of it changes
- * nothing in the finished file. The modal used to claim "Normalisert (+4.2 dB)" anyway —
- * a promise about the export that the export did not keep.
+ *   Auto-nivå on   → the planned gain (when measured) plus the trim
+ *   Auto-nivå off  → the raw gain, or nothing when it is 0
  *
- * Returned as a decision rather than a string so it can be asserted without a
- * DOM or the i18n table; the caller localises it.
+ * Returned as a decision rather than a string so it can be asserted without a DOM or the i18n
+ * table; the caller localises it. `plannedGainDb` is `null` until the backend has measured
+ * (or when it cannot): the line then says «Auto-nivå» without a number.
  */
 export type ExportLevelSummary =
   | { kind: "hidden" }
-  | { kind: "masterOwnsLevel" }
-  | { kind: "normalized"; gainDb: number };
+  | { kind: "auto"; gainDb: number | null }
+  | { kind: "manual"; gainDb: number };
 
 export function exportLevelSummary(
-  podcastAudio: boolean,
+  autoLevel: boolean,
+  trimDb: number,
   gainDb: number,
+  plannedGainDb: number | null,
 ): ExportLevelSummary {
-  if (podcastAudio) return { kind: "masterOwnsLevel" };
+  if (autoLevel) {
+    const planned =
+      plannedGainDb !== null && Number.isFinite(plannedGainDb)
+        ? plannedGainDb
+        : null;
+    return {
+      kind: "auto",
+      gainDb: planned === null ? null : planned + trimDb,
+    };
+  }
   if (Number.isFinite(gainDb) && gainDb !== 0)
-    return { kind: "normalized", gainDb };
+    return { kind: "manual", gainDb };
   return { kind: "hidden" };
 }

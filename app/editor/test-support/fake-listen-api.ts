@@ -14,6 +14,7 @@ export type ListenCall =
   | { cmd: "open"; token: string; listen: Record<string, unknown> }
   | { cmd: "chain"; token: string; listen: Record<string, unknown> }
   | { cmd: "transport"; action: Record<string, unknown> }
+  | { cmd: "gain"; db: number }
   | { cmd: "close" };
 
 export interface FakeListen {
@@ -23,6 +24,10 @@ export interface FakeListen {
   actions(): Array<Record<string, unknown>>;
   /** Kjede-forespørslene, i rekkefølge. */
   chains(): Array<Record<string, unknown>>;
+  /** Live-gevinstene (`editor_playback_set_gain`), i rekkefølge. */
+  gains(): number[];
+  /** Svaret `editorLevelPlan` gir (standard: `null`, som en eldre bakende). */
+  setPlan(plan: Record<string, unknown> | null): void;
   /** Sagt av motoren (`editor-listen`). */
   emit(event: EditorListenEvent): void;
   /** Antall som lytter på `editor-listen`. */
@@ -40,6 +45,7 @@ export function fakeListen(): FakeListen {
   let handlers: Array<(p: unknown) => void> = [];
   const held: Array<Promise<boolean>> = [];
   let openFails = false;
+  let plan: Record<string, unknown> | null = null;
   const heldOpens: Array<Promise<void>> = [];
   const api = {
     editorListenOpen: (token: string, listen: Record<string, unknown>) => {
@@ -63,6 +69,11 @@ export function fakeListen(): FakeListen {
       log.push({ cmd: "close" });
       return Promise.resolve();
     },
+    editorPlaybackSetGain: (db: number) => {
+      log.push({ cmd: "gain", db });
+      return Promise.resolve();
+    },
+    editorLevelPlan: () => Promise.resolve(plan),
     on: (channel: string, fn: (p: unknown) => void) => {
       if (channel !== "editor-listen") return () => {};
       handlers.push(fn);
@@ -77,6 +88,10 @@ export function fakeListen(): FakeListen {
     actions: () =>
       log.flatMap((c) => (c.cmd === "transport" ? [c.action] : [])),
     chains: () => log.flatMap((c) => (c.cmd === "chain" ? [c.listen] : [])),
+    gains: () => log.flatMap((c) => (c.cmd === "gain" ? [c.db] : [])),
+    setPlan: (p) => {
+      plan = p;
+    },
     emit: (e) => handlers.slice().forEach((h) => h(e)),
     listeners: () => handlers.length,
     holdChain: () => {

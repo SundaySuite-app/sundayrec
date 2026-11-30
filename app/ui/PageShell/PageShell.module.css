@@ -180,6 +180,18 @@
   margin-inline: auto;
 }
 
+/*
+ * Redigeringen er åpen: bølgeformen og bildet får vinduets bredde, med et
+ * sidegate som vokser litt med vinduet. Overskriften følger med, så kanten er den samme.
+ */
+.main[data-editor="true"] {
+  padding-inline: var(--pad-editor-x);
+}
+
+.main[data-editor="true"] > * {
+  max-width: none;
+}
+
 .h1 {
   /* Tett på undertittelen under: blokkavstanden (`--gap-page`) er for stor
      mellom en overskrift og linja som hører til den, så den trekkes tilbake

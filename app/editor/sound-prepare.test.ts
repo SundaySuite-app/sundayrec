@@ -14,14 +14,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { isRecording } from "../state/recording";
 import { E, resetFileState } from "./model";
+import { startPlay, teardownPlayback } from "./playback";
 import {
   PREPARE_DEBOUNCE_MS,
+  autoLevel,
   listenPreparing,
   listenSide,
-  listenStart,
   podcastAudio,
   resetSound,
-  toggleListen,
+  setTrimDb,
   watchListenPrepare,
 } from "./sound";
 import { fakeListen, type FakeListen } from "./test-support/fake-listen-api";
@@ -49,6 +50,9 @@ beforeEach(() => {
   resetFileState();
   isRecording.value = false;
   const g = globalThis as unknown as Record<string, unknown>;
+  g.requestAnimationFrame = () => 0;
+  g.cancelAnimationFrame = () => {};
+  g.performance = { now: () => Date.now() };
   g.window = {
     setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
     clearTimeout: (id: number) => clearTimeout(id),
@@ -67,12 +71,13 @@ beforeEach(() => {
   E.duration = 3600;
   E.cuts = [{ start: 10, end: 20 }] as typeof E.cuts;
   listenSide.value = "after";
-  listenStart.value = 1800;
+  E.playStartSec = 1800;
   podcastAudio.value = true;
 });
 
 afterEach(() => {
   stop?.();
+  teardownPlayback();
   resetSound();
   resetFileState();
   isRecording.value = false;
@@ -151,17 +156,33 @@ describe("lyttingen gjøres klar i bakgrunnen", () => {
     stop = watchListenPrepare();
     await settle();
     // Et annet utsnitt og en ny planlegging av samme program: samme måling.
-    listenStart.value = 2400;
+    E.playStartSec = 2400;
     podcastAudio.value = true;
     await settle(PREPARE_DEBOUNCE_MS * 2);
     expect(prepareCalls).toHaveLength(1);
   });
 
-  it("av har ikke noe å gjøre klart", async () => {
+  it("ingen behandling og ingen nivåendring har ikke noe å gjøre klart", async () => {
     podcastAudio.value = false;
+    autoLevel.value = false;
     stop = watchListenPrepare();
     await settle(PREPARE_DEBOUNCE_MS * 2);
     expect(prepareCalls).toHaveLength(0);
+  });
+
+  it("Auto-nivå alene gir en måling; glideren gir ingen ny", async () => {
+    podcastAudio.value = false;
+    stop = watchListenPrepare();
+    await settle();
+    expect(prepareCalls).toHaveLength(1);
+    expect(prepareCalls[0]).toMatchObject({
+      podcastAudio: false,
+      autoLevel: true,
+    });
+
+    setTrimDb(3);
+    await settle(PREPARE_DEBOUNCE_MS * 2);
+    expect(prepareCalls).toHaveLength(1);
   });
 
   it("«Etter» venter på kjeden mens programmet måles, og sier hva den venter på", async () => {
@@ -169,19 +190,19 @@ describe("lyttingen gjøres klar i bakgrunnen", () => {
     stop = watchListenPrepare();
     await settle();
 
-    const playing = toggleListen();
+    startPlay();
     await settle();
     expect(listenPreparing.value).toBe(true);
-    // Venter på kjeden: ingenting spilles og «Etter» er ikke valgt i motoren ennå.
-    expect(engine.actions().some((a) => a.kind === "play")).toBe(false);
+    // Spiller tørt mens kjeden gjøres klar, og «Etter» er ikke valgt i motoren ennå.
+    expect(engine.actions().some((a) => a.kind === "play")).toBe(true);
     expect(engine.actions().some((a) => a.kind === "side")).toBe(false);
 
     release(true);
-    await playing;
+    await settle();
     expect(listenPreparing.value).toBe(false);
     expect(engine.actions()).toEqual([
-      { kind: "side", after: true },
       { kind: "play" },
+      { kind: "side", after: true },
     ]);
   });
 
@@ -191,7 +212,8 @@ describe("lyttingen gjøres klar i bakgrunnen", () => {
     stop = watchListenPrepare();
     await settle();
 
-    await toggleListen();
+    startPlay();
+    await settle();
     expect(engine.actions().some((a) => a.kind === "play")).toBe(true);
     // …og «Etter» sies ikke å vente mens «Før» er valgt.
     expect(listenPreparing.value).toBe(false);
@@ -203,7 +225,8 @@ describe("lyttingen gjøres klar i bakgrunnen", () => {
     stop = watchListenPrepare();
     await settle(); // forberedelsen svarer «klar» med en gang
 
-    await toggleListen();
+    startPlay();
+    await settle();
     expect(listenPreparing.value).toBe(false);
     expect(engine.chains()).toHaveLength(1);
   });

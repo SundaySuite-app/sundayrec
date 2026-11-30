@@ -36,6 +36,8 @@ import { t } from "./i18n";
 import type { PruneSummary } from "../../legacy/bindings/PruneSummary";
 import type { TrashEntry } from "../../legacy/bindings/TrashEntry";
 import type { EditorListenAction } from "../../legacy/bindings/EditorListenAction";
+import type { EditorCutRegion } from "../../legacy/bindings/EditorCutRegion";
+import type { LevelPlan } from "../../legacy/bindings/LevelPlan";
 import type { Settings } from "../../legacy/bindings/Settings";
 import type { TestWakeResult } from "../../legacy/bindings/TestWakeResult";
 import type { WakeFailureEntry } from "../../legacy/bindings/WakeFailureEntry";
@@ -1611,6 +1613,45 @@ const api: Record<string, unknown> = {
       await invoke("editor_listen_close");
     } catch {
       /* already closed */
+    }
+  },
+  /** What the one level stage would do to this recording («Auto-nivå»): integrated loudness
+   *  after the clean-up chain (`podcastAudio`), the gain to −16 LUFS (trim 0), the true peak,
+   *  and whether the −1 dBTP limiter is needed. One streamed pass, cached per recording + chain
+   *  choice + cuts. `cuts`/`fullLengthSec` are optional (default: the whole recording).
+   *  Resolves to `"busy"` while a recording or export runs (`level_plan_busy`: try again later) and
+   *  to `null` when it cannot be measured (older backend without the command, gone, failed) —
+   *  both QUIETLY, no toast. */
+  editorLevelPlan: async (
+    sourceToken: string,
+    podcastAudio: boolean,
+    cuts?: { cutRegions: EditorCutRegion[]; fullLengthSec: number },
+  ): Promise<LevelPlan | "busy" | null> => {
+    try {
+      const plan = await invoke<LevelPlan>("editor_level_plan", {
+        sourceToken,
+        podcastAudio,
+        cutRegions: cuts?.cutRegions ?? null,
+        fullLengthSec: cuts?.fullLengthSec ?? null,
+      });
+      return plan && Number.isFinite(plan.plannedGainDb) ? plan : null;
+    } catch (e) {
+      // «Superseded»: et nyere spørsmål, en eksport eller et opptak tok over — som «busy».
+      const text = ipcErrText(e);
+      return text.includes("level_plan_busy") ||
+        text.includes("level_plan_superseded")
+        ? "busy"
+        : null;
+    }
+  },
+  /** The live level OFFSET in dB on «Etter» of the open listening session, relative to the
+   *  chain's baked neutral point: the trim slider with «Auto-nivå» on, the raw gain with it off
+   *  (never the absolute gain). Audible at once (smoothed, nothing re-rendered). Never rejects. */
+  editorPlaybackSetGain: async (db: number) => {
+    try {
+      await invoke("editor_playback_set_gain", { db });
+    } catch {
+      /* nothing open */
     }
   },
 

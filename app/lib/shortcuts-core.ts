@@ -42,9 +42,6 @@
  *  biblioteklisten — den er `"library"`. */
 export type ShortcutPage = "record" | "library" | "editor" | "other";
 
-/** Hvilket steg arbeidsflaten viser — `app/editor/model.ts`s `Step`. */
-export type ShortcutEditorStep = "cut" | "sound";
-
 export interface ShortcutInput {
   /** `event.key`, ubehandlet — tabellen selv gjør små/stor bokstav-normalisering. */
   key: string;
@@ -67,8 +64,6 @@ export interface ShortcutInput {
   repeat: boolean;
   /** Samme vilkår som Start-knappens klikkhåndterer: kilde valgt, ikke opptak. */
   startEnabled: boolean;
-  /** Steget arbeidsflaten viser. Betyr bare noe når `page === "editor"`. */
-  editorStep: ShortcutEditorStep;
   /** `app/editor/cuts.ts`s `canUndo` / `canRedo`. */
   canUndo: boolean;
   canRedo: boolean;
@@ -179,7 +174,6 @@ function decideEditor(input: ShortcutInput, lower: string): ShortcutAction {
     targetIsEditable,
     targetIsSlider,
     repeat,
-    editorStep,
     canUndo,
     canRedo,
   } = input;
@@ -203,7 +197,7 @@ function decideEditor(input: ShortcutInput, lower: string): ShortcutAction {
     return "togglePlay";
   }
 
-  if (editorStep !== "cut" || targetIsSlider) return null;
+  if (targetIsSlider) return null;
   switch (key) {
     case "ArrowLeft":
       return shift ? "seekBackLong" : "seekBack";

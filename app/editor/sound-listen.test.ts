@@ -10,13 +10,15 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { E, resetFileState } from "./model";
+import { startPlay, teardownPlayback } from "./playback";
 import {
+  autoLevel,
+  gainDb,
   listenRequest,
   listenSide,
-  listenStart,
   podcastAudio,
   resetSound,
-  toggleListen,
+  trimDb,
 } from "./sound";
 import { soundExportFields } from "./sound-recipe";
 import { fakeListen, type FakeListen } from "./test-support/fake-listen-api";
@@ -25,10 +27,19 @@ const TOKEN = "11111111-1111-4111-8111-111111111111";
 
 let engine: FakeListen;
 
+/** Spill (som knappen), og la lovnadene kjøre ferdig. */
+async function play(): Promise<void> {
+  startPlay();
+  await new Promise((r) => setTimeout(r, 0));
+}
+
 beforeEach(() => {
   engine = fakeListen();
   resetFileState();
   const g = globalThis as unknown as Record<string, unknown>;
+  g.requestAnimationFrame = () => 0;
+  g.cancelAnimationFrame = () => {};
+  g.performance = { now: () => Date.now() };
   g.window = {
     clearTimeout: () => {},
     setTimeout: () => 0,
@@ -43,10 +54,11 @@ beforeEach(() => {
   E.duration = 3600;
   E.cuts = [{ start: 10, end: 20 }] as typeof E.cuts;
   listenSide.value = "after";
-  listenStart.value = 1800;
+  E.playStartSec = 1800;
 });
 
 afterEach(() => {
+  teardownPlayback();
   resetSound();
   resetFileState();
   const g = globalThis as unknown as Record<string, unknown>;
@@ -57,7 +69,7 @@ describe("«Etter» sender det eksporten sender", () => {
   it("på: oppskriften, kuttene og lengden, som eksporten", async () => {
     podcastAudio.value = true;
 
-    await toggleListen();
+    await play();
 
     expect(engine.chains()).toHaveLength(1);
     const sent = engine.chains()[0];
@@ -69,7 +81,7 @@ describe("«Etter» sender det eksporten sender", () => {
 
   it("økta åpnes med kuttene og stedet man begynner, og ingen gjengivelse bestilles", async () => {
     podcastAudio.value = true;
-    await toggleListen();
+    await play();
 
     const open = engine.log.find((c) => c.cmd === "open");
     expect(open).toMatchObject({
@@ -90,14 +102,42 @@ describe("«Etter» sender det eksporten sender", () => {
 
   it("samme valg settes ikke inn to ganger", async () => {
     podcastAudio.value = true;
-    await toggleListen(); // spiller
-    await toggleListen(); // pause
-    await toggleListen(); // spiller igjen: kjeden er allerede inne
+    await play(); // spiller
+    startPlay(); // (allerede i gang: ny `gen`, samme kjede)
+    await play();
     expect(engine.chains()).toHaveLength(1);
   });
 
-  it("av gir ingenting å høre", () => {
+  it("nivåvalget følger med: Auto-nivå, finjustering og rå gevinst", async () => {
+    podcastAudio.value = true;
+    trimDb.value = 1.5;
+    gainDb.value = 4;
+    await play();
+    expect(engine.chains()[0]).toMatchObject({
+      autoLevel: true,
+      trimDb: 1.5,
+      gainDb: 4,
+    });
+  });
+
+  it("uten behandling og uten nivåendring er det ingenting å høre", () => {
     podcastAudio.value = false;
+    autoLevel.value = false;
     expect(listenRequest(0)).toBeNull();
+  });
+
+  it("Auto-nivå alene, eller en rå gevinst alene, er noe å høre", () => {
+    podcastAudio.value = false;
+    expect(listenRequest(0)).toMatchObject({
+      podcastAudio: false,
+      autoLevel: true,
+    });
+    autoLevel.value = false;
+    gainDb.value = 3;
+    expect(listenRequest(0)).toMatchObject({
+      podcastAudio: false,
+      autoLevel: false,
+      gainDb: 3,
+    });
   });
 });

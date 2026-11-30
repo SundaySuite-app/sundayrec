@@ -1158,7 +1158,7 @@ export const SCENES: Scene[] = [
     id: "redigering--klipp",
     page: "Opptak og redigering",
     state:
-      "Redigering, steget «Klipp» (lydopptak) — bølgeform med to håndtak, ingen video",
+      "Redigering, én flate (lydopptak) — bølgeform med to håndtak, transport med Før/Etter, kutt til venstre og lyd (Auto-nivå, Podkastklar lyd) til høyre",
     recipe: "`openEditorWithRecording` på det fikstursydde opptaket",
     boot: { fixtures: editorScene(), settings: CHOSEN, goto: "recordings" },
     act: async (page) => {
@@ -1232,7 +1232,7 @@ export const SCENES: Scene[] = [
     id: "redigering--video",
     page: "Opptak og redigering",
     state:
-      "Redigering av et videoopptak — stor 16:9-ramme med spill, tid og Inn/Ut, bølgeformen under",
+      "Redigering av et videoopptak — stor 16:9-ramme, bølgeformen under, og den ene transporten (spill, tid, Inn/Ut, Før/Etter) under den",
     recipe:
       "`editor_load_recording.hasVideo = true`; `<video>` har ingen fil å vise i nettleseren, så rammen står svart",
     boot: {
@@ -1243,20 +1243,6 @@ export const SCENES: Scene[] = [
     act: async (page) => {
       await openEditor(page);
       await expect(page.getByTestId("editor-video")).toBeVisible();
-    },
-    full: true,
-  },
-  {
-    id: "redigering--lyd",
-    page: "Opptak og redigering",
-    state: "Steget «Lyd» — bryteren «Podkastklar lyd»",
-    recipe: "åpne, så klikk `editor-steps-row-sound`",
-    boot: { fixtures: editorScene(), settings: CHOSEN, goto: "recordings" },
-    act: async (page) => {
-      await openEditor(page);
-      await expect(page.getByTestId("editor-handle-start")).toBeVisible();
-      await page.getByTestId("editor-steps-row-sound").click();
-      await expect(page.getByTestId("editor-sound")).toBeVisible();
     },
     full: true,
   },
