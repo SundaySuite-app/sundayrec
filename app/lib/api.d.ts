@@ -153,6 +153,11 @@ declare global {
       ) => Promise<{ ok: true } | { ok: false; error: string }>;
       /** Stop the picture and release an idle camera. */
       cameraPreviewStop: () => Promise<void>;
+      /** The format the camera session delivers now (`CameraFormatUpdate`:
+       *  `{ seq, format }`, see `ui/CameraPreview/camera-format-core.ts`), or
+       *  null when unknown / the backend has no such command. Parsed by the
+       *  caller. */
+      cameraCurrentFormat?: () => Promise<unknown>;
       /** Start the rolling pre-roll buffer. Resolves false when the backend
        *  declined (pre-roll off in its settings copy, or no device matched). */
       prerollStart?: () => Promise<boolean>;
@@ -259,7 +264,7 @@ declare global {
       on: (
         channel: string,
         fn: (...args: unknown[]) => void,
-      ) => (() => void) | undefined;
+      ) => ((() => void) & { ready?: Promise<unknown> }) | undefined;
       toAssetUrl: (path: string) => string;
       /** «Åpne fil …»: RUST opens the file picker and answers with the File
        *  token for the picked recording, its name and its canonical path —

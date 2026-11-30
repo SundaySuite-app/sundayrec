@@ -1770,6 +1770,7 @@ mod tests {
                         fps_den: 1,
                         input: RawPixelFormat::Nv12,
                         flip: false,
+                        source_fps_milli: 0,
                     },
                 ),
                 Some(name) => {

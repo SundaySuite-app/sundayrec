@@ -93,7 +93,13 @@
       "sourceChip": "Lydkilde",
       "sourceChipTitle": "Lydkilde, mappe og opptaksvalg",
       "builtInShort": "Maskinen",
-      "planAria": "Planlegg faste opptak"
+      "planAria": "Planlegg faste opptak",
+      "format": {
+        "mismatch": "Kameraet gir {got} (valgt {want})",
+        "mismatchNoWant": "Kameraet gir {got}, ikke det som ble valgt",
+        "reduced": "Forhåndsvisningen er redusert for å skåne opptaket",
+        "fpsDiffers": "Kameraet gir {camera} bilder/s, filen skrives med {target}"
+      }
     },
     "setup": {
       "quality": {

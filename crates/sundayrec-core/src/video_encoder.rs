@@ -675,6 +675,7 @@ mod tests {
                     fps_den: 1,
                     input: RawPixelFormat::Nv12,
                     flip: false,
+                    source_fps_milli: 0,
                 };
                 keyint(&video_track_args(&spec, encoder, "/cap/v.mkv"), fps);
             }

@@ -722,6 +722,7 @@ async fn start_video_track(
         fps_den: plan.fps.den,
         input: sundayrec_core::video_track::RawPixelFormat::Nv12,
         flip: plan.flip,
+        source_fps_milli: 0,
     };
     let source: Option<Box<dyn VideoSource>> = match opened {
         Ok(Ok(Ok((capture, cam_spec)))) => {
@@ -773,6 +774,25 @@ async fn start_video_track(
             None
         }
     };
+    // A hardware encoder an earlier fragment of this run saw refused is not
+    // tried again (the plan was made before that).
+    let encoder = crate::media::video_encoder::without_refused(plan.encoder);
+    if source.is_some() {
+        // The camera monitor shows what is REALLY recorded: the track's spec
+        // (the camera's own mode, `videoFlip`), the codec the track really
+        // uses (after the refusal filter) and the slot's quality — not what
+        // was asked for.
+        crate::camera::preview::note_recording_format(
+            &spec,
+            encoder.ffmpeg_name(sundayrec_core::capture::RECORDING_VIDEO_CODEC),
+            sundayrec_core::camera_monitor::quality_tag(
+                plan.width,
+                plan.height,
+                plan.fps.num,
+                plan.fps.den,
+            ),
+        );
+    }
     let mkv_path = std::path::PathBuf::from(mkv);
     let factory_path = mkv_path.clone();
     let child = std::sync::Arc::new(std::sync::Mutex::new(None));
@@ -789,9 +809,7 @@ async fn start_video_track(
         VideoTrackConfig {
             mkv_path,
             spec,
-            // A hardware encoder an earlier fragment of this run saw refused
-            // is not tried again (the plan was made before that).
-            encoder: crate::media::video_encoder::without_refused(plan.encoder),
+            encoder,
             sample_rate,
         },
         source,
@@ -821,6 +839,7 @@ pub(crate) fn lost_start_spec(
         input: crate::recorder::native_capture::video::raw_format_of(format.pixel_format)
             .unwrap_or(sundayrec_core::video_track::RawPixelFormat::Nv12),
         flip: plan.flip,
+        source_fps_milli: (format.fps * 1000.0).round() as u32,
     }
 }
 

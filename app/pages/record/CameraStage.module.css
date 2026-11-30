@@ -16,10 +16,15 @@
   inset: 0;
 }
 
-.name {
+/* Uten bilde (overlegget står oppå): navnet på flata, som før. */
+.floatName {
   position: absolute;
   left: 18px;
   top: var(--sp-4);
+  display: flex;
+}
+
+.name {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);

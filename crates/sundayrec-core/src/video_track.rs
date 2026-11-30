@@ -144,9 +144,23 @@ pub struct VideoTrackSpec {
     pub input: RawPixelFormat,
     /// Mirror the picture (`video_flip`).
     pub flip: bool,
+    /// The camera mode's OWN frame rate, in milli-fps (30000 = 30 fps): what the
+    /// camera actually delivers, as opposed to `fps_num/fps_den`, the CONSTANT
+    /// rate the track encodes. 0 = not known (the monitor then shows the
+    /// target). Integer so the spec stays `Eq`.
+    pub source_fps_milli: u32,
 }
 
 impl VideoTrackSpec {
+    /// The camera mode's own rate in fps, or the encoded rate when unknown.
+    pub fn source_fps(&self) -> f64 {
+        if self.source_fps_milli == 0 {
+            self.fps_num as f64 / self.fps_den.max(1) as f64
+        } else {
+            f64::from(self.source_fps_milli) / 1000.0
+        }
+    }
+
     /// The output rate rounded to whole frames (for `-r`/`-g`).
     pub fn whole_fps(&self) -> u32 {
         ((self.fps_num as f64 / self.fps_den.max(1) as f64).round() as u32).max(1)
@@ -432,6 +446,7 @@ mod tests {
             fps_den: 1,
             input,
             flip,
+            source_fps_milli: 0,
         }
     }
 
@@ -490,6 +505,7 @@ mod tests {
                 fps_den: 1,
                 input: RawPixelFormat::Nv12,
                 flip: false,
+                source_fps_milli: 0,
             };
             for enc in encoders {
                 let a = video_track_args(&spec, enc, "o.mkv");

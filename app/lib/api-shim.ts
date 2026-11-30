@@ -54,6 +54,7 @@ import type { EditorMediaInfo } from "../../legacy/bindings/EditorMediaInfo";
 import type { ChosenPlace } from "../../legacy/bindings/ChosenPlace";
 import type { OpenedRecording } from "../../legacy/bindings/OpenedRecording";
 import type { DroppedRecording } from "../../legacy/bindings/DroppedRecording";
+import type { CameraFormatUpdate } from "../../legacy/bindings/CameraFormat";
 import {
   toEditorExportRequest,
   type MasterPreviewParams,
@@ -333,6 +334,9 @@ async function editorCall<T extends object>(
 // (pre-roll gave up, crash recovery skipped a file, the configured device is
 // missing, the disk is filling) — so the channel is mapped for real.
 const EVENT_MAP: Record<string, string> = {
+  // The format the camera actually delivers (`CameraFormat`,
+  // `ui/CameraPreview/camera-format-core.ts`).
+  "camera-format": "camera://format",
   "backend-warning": "backend://warning",
   "recording-overlay-start": "recording://started",
   "recording-overlay-stop": "recording://state",
@@ -1235,7 +1239,8 @@ const api: Record<string, unknown> = {
     call("get_camera_capabilities", { deviceToken: token }, null),
   // The live camera picture, made in Rust from the camera session the recording
   // records from (C4a/C4b) — before AND during a recording, one session. Each
-  // message on `onFrame` is one JPEG, at most 640 px wide, ~4 per second.
+  // message on `onFrame` is one JPEG, at most 1280 px wide, up to 30 per second
+  // (the camera's own rate; braked under load — see `camera/preview.rs`).
   //
   // ⚠️ NOT through `call()`: a failure here is not "something in the
   // background did not answer" (the generic toast) — the picture says what
@@ -1267,6 +1272,21 @@ const api: Record<string, unknown> = {
   },
   cameraPreviewStop: async (): Promise<void> => {
     await quietAction("camera_preview_stop");
+  },
+  // The format the camera session delivers right now (`CameraFormatUpdate`:
+  // `{ seq, format }`), or null.
+  // Quiet on purpose — NOT `call()`: a backend without the command (or no
+  // session yet) is "format unknown", which the picture handles by showing no
+  // chip; a toast about it would be noise.
+  cameraCurrentFormat: async (): Promise<CameraFormatUpdate | null> => {
+    try {
+      return (
+        (await invoke<CameraFormatUpdate | null>("camera_current_format")) ??
+        null
+      );
+    } catch {
+      return null;
+    }
   },
 
   // ── Wake from sleep (wake_* commands) ───────────────────────────────────
@@ -1655,16 +1675,20 @@ const api: Record<string, unknown> = {
     let unlisten: UnlistenFn | undefined;
     let cancelled = false;
     const adapt = EVENT_ADAPTERS[channel];
-    listen(evt, (e) => fn(adapt ? adapt(e.payload) : e.payload))
+    const ready = listen(evt, (e) => fn(adapt ? adapt(e.payload) : e.payload))
       .then((u) => {
         if (cancelled) u();
         else unlisten = u;
       })
       .catch((err) => warnListenFailedOnce(channel, err));
-    return () => {
+    const unsubscribe = () => {
       cancelled = true;
       unlisten?.();
     };
+    // Registration is asynchronous: a caller that must not miss anything
+    // between «subscribed» and «asked» awaits this (never rejects).
+    unsubscribe.ready = ready;
+    return unsubscribe;
   },
 };
 

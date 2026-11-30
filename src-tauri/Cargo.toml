@@ -1,6 +1,6 @@
 [package]
 name = "sundayrec"
-version = "0.33.0"
+version = "0.34.0"
 description = "Recording for church services — part of the Sunday suite (Tauri 2 rebuild of the Electron app)"
 authors = ["Richard Fossland"]
 license = "MIT"
@@ -205,6 +205,7 @@ sha2 = "0.11"
 tauri-plugin-updater = { version = "2", optional = true }
 fast_image_resize = "6"
 jpeg-encoder = "0.7"
+zune-jpeg = { version = "0.4", default-features = false, features = ["std", "x86", "neon"] }
 
 [target.'cfg(windows)'.dependencies]
 # Win32 Job Object APIs for the orphan-guard (`platform::guard_child_processes`):
