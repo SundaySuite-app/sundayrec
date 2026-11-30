@@ -1,6 +1,6 @@
 # Plan — SundayRec etter «rent bord»
 
-_Sist gått gjennom: 2026-11-29. **v0.34.0 «jevn monitor»** går rett til stabil og beta (eierbeslutning 2026-11-29): jevn forhåndsvisning under opptak, hele bildet og en chip med formatet som faktisk tas opp. Før det: v0.33.0 «planlegger-tillit» samme dag. Første ekte søndag på v0.34.0 er helseporten (RELEASE-CHECKLIST §6a)._
+_Sist gått gjennom: 2026-11-30. **v0.35.0 «én redigeringsflate»** går rett til stabil og beta (eierbeslutning 2026-11-29): bred redigering, klipp og lyd på én flate, Auto-nivå, ferdig lyd under klipping, og styreflate som i et videoprogram. Før det: v0.34.0 «jevn monitor» (2026-11-29). Første ekte redigering på v0.35.0 er helseporten (RELEASE-CHECKLIST §6a)._
 
 Én side som svarer på «hva er SundayRec nå, hva er bevisst fjernet, og hva er ikke
 gjort?». Et punkt som ikke står her, er ikke planlagt. Kartet over alle

@@ -3,7 +3,24 @@
 Merkbare endringer for deg som bruker SundayRec. Eldre utgivelser enn v0.9.0 er
 dokumentert i [utgivelsene på GitHub](https://github.com/SundaySuite-app/sundayrec/releases).
 
-## Uutgitt
+## v0.35.0 — én redigeringsflate med Auto-nivå, rett til stabil
+
+Redigeringen var to trinn i en smal spalte, og du hørte råopptaket mens du klippet.
+Nå er alt på én bred flate, og det du hører er det du eksporterer.
+
+- **Hele vinduet.** Redigeringen bruker hele bredden når vinduet er stort, og
+  videoen blir større etter hvor høyt vinduet er.
+- **Klipp og lyd på samme flate.** Fanen «Lyd» er borte; «Podkastklar lyd» ligger
+  ved siden av klippeverktøyene.
+- **Du hører den ferdige lyden.** Avspilling gir lyden slik den eksporteres. «Før» og
+  «Etter» sammenligner med råopptaket. Avspillingen starter med en gang og glir over i
+  den ferdige lyden når den er klar.
+- **Auto-nivå.** Én knapp måler opptaket og løfter det til jevnt nivå (−16 LUFS, topper
+  under −1 dBTP), og bølgeformen viser det. «Juster» finjusterer ±6 dB. Slår du av
+  Auto-nivå, er «Juster» en vanlig forsterkning (−12 til +24 dB). Auto-nivå er på som
+  standard, også når «Podkastklar lyd» er av.
+
+### Også med
 
 - **Styreflaten i redigeringen oppfører seg som den skal.** Et sveip over
   bølgeformen panorerer nå bare i tid. Før kunne et skrått sveip både flytte
