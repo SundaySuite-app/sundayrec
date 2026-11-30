@@ -19,6 +19,8 @@ html,
 body {
   margin: 0;
   height: 100%;
+  /* Et vannrett sveip skal aldri bli «tilbake» i WebView-en. */
+  overscroll-behavior-x: none;
 }
 
 body {

@@ -3,6 +3,18 @@
 Merkbare endringer for deg som bruker SundayRec. Eldre utgivelser enn v0.9.0 er
 dokumentert i [utgivelsene på GitHub](https://github.com/SundaySuite-app/sundayrec/releases).
 
+## Uutgitt
+
+- **Styreflaten i redigeringen oppfører seg som den skal.** Et sveip over
+  bølgeformen panorerer nå bare i tid. Før kunne et skrått sveip både flytte
+  utsnittet og rulle siden, og et vannrett sveip gjorde ingenting, særlig over det
+  gule vinduet. Nå virker både vannrett og loddrett sveip, Shift + musehjul
+  panorerer, og knipe (pinch) zoomer rundt pekeren. Siden ruller ikke lenger med,
+  og et vannrett sveip blir ikke «tilbake».
+- **Utsnittet slåss ikke mot deg under avspilling.** Panorerer eller zoomer du
+  bort mens det spilles, står utsnittet i ro til spillehodet er innenfor igjen
+  (eller til du spiller av eller søker på nytt).
+
 ## v0.34.0 — jevnt videobilde du kan stole på, rett til stabil
 
 Videobildet hakket under opptak, fordi forhåndsvisningen bevisst ble satt ned til fire

@@ -59,7 +59,7 @@ import {
   type PlaybackSource,
 } from "./model";
 import { engineIsOpen, openEngine, stopListen, subscribeEngine } from "./sound";
-import { followPlayhead } from "./viewport";
+import { followPlayhead, resumeFollow } from "./viewport";
 import { scheduleDraw } from "./waveform";
 
 /** Hvor lenge nye kutt samles før motoren får dem. */
@@ -122,6 +122,7 @@ function snapOutOfCut(sec: number): number {
 
 /** Flytt spillehodet dit, og stopp det som spiller. */
 export function seekTo(sec: number): void {
+  resumeFollow();
   stopPlay();
   E.playStartSec = snapOutOfCut(clampToFile(sec));
   publishPlayhead(true);
@@ -168,6 +169,7 @@ function seekAndResume(sec: number): void {
   // Er motoren ikke åpen ennå (lydkortet åpnes), eller hoppet lander ved slutten, tas den
   // vanlige veien: stopp, flytt, og start på nytt.
   if (wasPlaying && engineIsOpen() && target < playableEnd() - AT_END_SEC) {
+    resumeFollow();
     E.playStartSec = target;
     publishPlayhead(true);
     sendSeek(target);
@@ -197,6 +199,7 @@ export function startPlay(): void {
     from = snapOutOfCut(0);
   }
   E.playStartSec = from;
+  resumeFollow();
   E.isPlaying = true;
   playing.value = true;
   resetDrawGate();

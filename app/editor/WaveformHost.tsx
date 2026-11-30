@@ -42,8 +42,10 @@ import {
   onCanvasPointerDown,
   onCanvasPointerLeave,
   onCanvasPointerMove,
-  onCanvasWheel,
+  onDocumentScroll,
   onMinimapPointerDown,
+  onWaveGesture,
+  onWaveWheel,
 } from "./canvas-input";
 import { setKeepWindow } from "./cuts";
 import { dragHandle, exactSpan, keepWindow, timecode } from "./editor-core";
@@ -80,11 +82,13 @@ const HANDLE_KEYS = new Set([
 export function WaveformHost({ compact = false }: { compact?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
+  const waveRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const minimap = minimapRef.current;
-    if (!canvas || !minimap) return;
+    const wave = waveRef.current;
+    if (!canvas || !minimap || !wave) return;
     E.canvas = canvas;
     E.minimap = minimap;
 
@@ -99,11 +103,18 @@ export function WaveformHost({ compact = false }: { compact?: boolean }) {
     observer.observe(canvas);
     observer.observe(minimap);
 
-    // `passive: false` må settes eksplisitt: en hjul-lytter er passiv som
-    // standard i moderne motorer, og en passiv lytter kan ikke kalle
-    // `preventDefault()` — så siden ville rullet i stedet for å zoome.
-    canvas.addEventListener("wheel", onCanvasWheel, { passive: false });
-    document.addEventListener("scroll", invalidateCanvasRect, {
+    // Lytteren sitter på HELE `.wave`, ikke `<canvas>`: gullvinduet, kuttregionene og
+    // håndtakene ligger oppå lerretet som søsken, og et sveip over dem nådde aldri
+    // lerretet — da rullet siden. `passive: false` må settes eksplisitt: en
+    // hjul-lytter er passiv som standard i moderne motorer, og en passiv lytter kan ikke
+    // kalle `preventDefault()`.
+    wave.addEventListener("wheel", onWaveWheel, { passive: false });
+    // WebKits pinch (WKWebView) kommer som gesture*-hendelser.
+    for (const type of ["gesturestart", "gesturechange", "gestureend"]) {
+      wave.addEventListener(type, onWaveGesture, { passive: false });
+    }
+    const onScroll = (event: Event): void => onDocumentScroll(event, wave);
+    document.addEventListener("scroll", onScroll, {
       capture: true,
       passive: true,
     });
@@ -114,7 +125,11 @@ export function WaveformHost({ compact = false }: { compact?: boolean }) {
     const dispose = effect(() => {
       void cuts.value;
       void playheadSec.value;
-      void viewport.value;
+      const view = viewport.value;
+      // Utsnittet som attributter (e2e leser dem). Skrevet her, ikke i JSX: da ville
+      // hele verten rendret på nytt for hver frame av et sveip.
+      wave.dataset.vpStart = view.start.toFixed(3);
+      wave.dataset.vpEnd = view.end.toFixed(3);
       void duration.value;
       void selection.value;
       scheduleDraw();
@@ -124,10 +139,11 @@ export function WaveformHost({ compact = false }: { compact?: boolean }) {
       dispose();
       cancelDraw();
       observer.disconnect();
-      canvas.removeEventListener("wheel", onCanvasWheel);
-      document.removeEventListener("scroll", invalidateCanvasRect, {
-        capture: true,
-      });
+      wave.removeEventListener("wheel", onWaveWheel);
+      for (const type of ["gesturestart", "gesturechange", "gestureend"]) {
+        wave.removeEventListener(type, onWaveGesture);
+      }
+      document.removeEventListener("scroll", onScroll, { capture: true });
       window.removeEventListener("resize", invalidateCanvasRect);
       E.canvas = null;
       E.minimap = null;
@@ -137,6 +153,7 @@ export function WaveformHost({ compact = false }: { compact?: boolean }) {
   return (
     <div class={styles.waveWrap}>
       <div
+        ref={waveRef}
         class={`${styles.wave} ${compact ? styles.waveCompact : styles.waveTall}`}
         data-testid="editor-wave"
       >
