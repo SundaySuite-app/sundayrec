@@ -319,6 +319,11 @@ function Head() {
       >
         {t("app.editor.toLibrary")}
       </Button>
+      {/* Låst skjerm: sidens <h1> er visuelt skjult over editoren, så navnet
+          står synlig her i hoderaden. Skjult for skjermleser (h1 sier det). */}
+      <p class={styles.title} data-testid="editor-title" aria-hidden="true">
+        {editorHeading()}
+      </p>
       <p data-testid="editor-sub" class={styles.sub}>
         <span>{sub}</span>
         {dirty.value ? (

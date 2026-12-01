@@ -158,7 +158,11 @@ export function WeekStrip() {
               {sub}
             </span>
             {planOn && wake ? (
-              <span data-testid="record-next-auto-wake" class={styles.wake}>
+              <span
+                data-testid="record-next-auto-wake"
+                class={styles.wake}
+                title={wake}
+              >
                 {wake}
               </span>
             ) : null}
