@@ -86,7 +86,7 @@ import { Icon } from "../../ui/Icon/Icon";
 import { reveal, revealLabel } from "../../ui/reveal";
 import { TextField } from "../../ui/TextField/TextField";
 import { toast } from "../../ui/toast";
-import { spanOfSeconds } from "../record/record-core";
+import { formatBytes, spanOfSeconds } from "../record/record-core";
 import { spanText } from "../record/span-text";
 import {
   autoDeleteLine,
@@ -256,6 +256,7 @@ export function LibraryPage() {
   const entries = recordings.value;
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   // Bølgeformene editoren har husket; lista leser dem én gang per åpning.
   const [previews] = useState(loadPeakPreviews);
 
@@ -286,6 +287,9 @@ export function LibraryPage() {
       ? null
       : toLibraryRows(filterEntries(visibleEntries, query));
   const anyRecordings = visibleEntries !== null && visibleEntries.length > 0;
+  // Valgt rad: bare mens den fortsatt står i lista (slettet eller filtrert bort
+  // ⇒ panelet lukkes av seg selv).
+  const selected = rows?.find((r) => r.key === selectedKey) ?? null;
   // F2-T3: ⌘F på macOS, Ctrl+F ellers — samme kilde `main.tsx` bruker for
   // `platform-*`-klassen, ikke UA-strengen. Bare et visningsspørsmål: selve
   // snarveien (`Shell.tsx`s `useGlobalShortcuts`) godtar begge uansett OS.
@@ -313,97 +317,112 @@ export function LibraryPage() {
   }
 
   return (
-    <div class={styles.page}>
-      <div class={styles.head}>
-        {rows && rows.length > 0 ? (
-          <p data-testid="library-sub" class={styles.sub}>
-            {countLine(rows)}
-          </p>
-        ) : (
-          <span />
-        )}
-        {/*
+    <div class={styles.layout}>
+      <div class={styles.page}>
+        <div class={styles.head}>
+          {rows && rows.length > 0 ? (
+            <p data-testid="library-sub" class={styles.sub}>
+              {countLine(rows)}
+            </p>
+          ) : (
+            <span />
+          )}
+          {/*
           Søkefeltet står bare når det finnes noe å søke i. Et felt over en tom
           liste er en kontroll som ikke kan gjøre noe, og den formen lærer folk
           at kontrollene her ikke henger sammen med det de ser.
         */}
-        <div class={styles.headActs}>
-          {anyRecordings ? (
-            <div class={styles.search}>
-              <span id="library-search-label" class={styles.srOnly}>
-                {t("app.library.search")}
-              </span>
-              <TextField
-                value={query}
-                onInput={setQuery}
-                placeholder={tf("app.library.searchPlaceholder", {
-                  shortcut: searchShortcut,
-                })}
-                labelId="library-search-label"
-                testId="library-search"
-              />
-            </div>
-          ) : null}
-          {/*
+          <div class={styles.headActs}>
+            {anyRecordings ? (
+              <div class={styles.search}>
+                <span id="library-search-label" class={styles.srOnly}>
+                  {t("app.library.search")}
+                </span>
+                <TextField
+                  value={query}
+                  onInput={setQuery}
+                  placeholder={tf("app.library.searchPlaceholder", {
+                    shortcut: searchShortcut,
+                  })}
+                  labelId="library-search-label"
+                  testId="library-search"
+                />
+              </div>
+            ) : null}
+            {/*
             «Åpne fil…» — den ene veien inn som IKKE går gjennom lista. Den
             sto i editorens tomtilstand fram til D3; den hører hjemme her, der
             det faktisk er noe å velge mellom, og den står ALLTID: en frivillig
             som har et opptak fra en annen opptaker skal ikke måtte tømme
             biblioteket for å finne døra.
           */}
-          <Button
-            variant="secondary"
-            testId="library-open-file"
-            onClick={() => void pickAndOpen()}
-          >
-            {t("editor.openFile")}
-          </Button>
-          <TrashButton />
-        </div>
-      </div>
-
-      {/* Ikke lest ennå ⇒ ingen påstand i noen retning. */}
-      {rows === null ? (
-        <span />
-      ) : !anyRecordings ? (
-        <EmptyState
-          testId="library-empty"
-          title={t("app.library.empty")}
-          description={t("app.library.emptyDesc")}
-          action={
             <Button
-              variant="primary"
-              testId="library-go-record"
-              onClick={() => navigate("record")}
+              variant="secondary"
+              testId="library-open-file"
+              onClick={() => void pickAndOpen()}
             >
-              {t("app.library.goRecord")}
+              {t("editor.openFile")}
             </Button>
-          }
-        />
-      ) : rows.length === 0 ? (
-        // En egen tilstand, ikke «Ingen opptak ennå»: arkivet er fullt, det er
-        // spørringen som er tom. Atlaset fant tre distinkte tomtilstander her;
-        // de to som betyr noe er beholdt.
-        <EmptyState
-          testId="library-no-hits"
-          title={tf("app.library.noHits", { q: query.trim() })}
-          description={t("app.library.noHitsDesc")}
-        />
-      ) : (
-        <div class={styles.list}>
-          {rows.map((row) => (
-            <Row
-              key={row.key}
-              row={row}
-              bars={(row.path ? previews[row.path] : undefined) ?? FLAT}
-              busy={busy === row.key}
-              onDelete={() => void remove(row)}
-            />
-          ))}
+            <TrashButton />
+          </div>
         </div>
-      )}
 
-      <Foot />
+        {/* Ikke lest ennå ⇒ ingen påstand i noen retning. */}
+        {rows === null ? (
+          <span />
+        ) : !anyRecordings ? (
+          <EmptyState
+            testId="library-empty"
+            title={t("app.library.empty")}
+            description={t("app.library.emptyDesc")}
+            action={
+              <Button
+                variant="primary"
+                testId="library-go-record"
+                onClick={() => navigate("record")}
+              >
+                {t("app.library.goRecord")}
+              </Button>
+            }
+          />
+        ) : rows.length === 0 ? (
+          // En egen tilstand, ikke «Ingen opptak ennå»: arkivet er fullt, det er
+          // spørringen som er tom. Atlaset fant tre distinkte tomtilstander her;
+          // de to som betyr noe er beholdt.
+          <EmptyState
+            testId="library-no-hits"
+            title={tf("app.library.noHits", { q: query.trim() })}
+            description={t("app.library.noHitsDesc")}
+          />
+        ) : (
+          <div class={styles.list}>
+            {rows.map((row) => (
+              <Row
+                key={row.key}
+                row={row}
+                bars={(row.path ? previews[row.path] : undefined) ?? FLAT}
+                busy={busy === row.key}
+                selected={row.key === selected?.key}
+                onSelect={() =>
+                  setSelectedKey(row.key === selected?.key ? null : row.key)
+                }
+                onDelete={() => void remove(row)}
+              />
+            ))}
+          </div>
+        )}
+
+        <Foot />
+      </div>
+      {selected ? (
+        <Details
+          row={selected}
+          bars={(selected.path ? previews[selected.path] : undefined) ?? FLAT}
+          busy={busy === selected.key}
+          onClose={() => setSelectedKey(null)}
+          onDelete={() => void remove(selected)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -432,11 +451,15 @@ function Row({
   row,
   bars,
   busy,
+  selected,
+  onSelect,
   onDelete,
 }: {
   row: LibraryRow;
   bars: readonly number[];
   busy: boolean;
+  selected: boolean;
+  onSelect: () => void;
   onDelete: () => void;
 }) {
   const canOpen = Boolean(row.entry.id);
@@ -463,26 +486,34 @@ function Row({
     <div
       data-testid="library-row"
       data-path={row.path ?? undefined}
+      data-selected={selected ? "true" : undefined}
       class={styles.row}
     >
       {/*
-        Hele raden er knappen som åpner opptaket — «Rediger» er ikke lenger en
-        egen knapp ved siden av, den er raden selv (skissen). Videoikonet står
-        inni, og bærer navnet «Video» til skjermleseren.
+        Spill-knappen åpner opptaket i redigeringen (som hele raden gjorde før);
+        resten av raden VELGER det og åpner detaljpanelet til høyre («Låst
+        skjerm»). To knapper ved siden av hverandre, aldri en inni den andre.
       */}
       <button
         type="button"
-        class={styles.open}
+        class={styles.play}
         data-testid="library-row-edit"
+        aria-label={t("editor.promptOpen")}
         aria-disabled={canOpen ? undefined : "true"}
-        title={canOpen ? undefined : t("app.done.revealFailed")}
+        title={canOpen ? t("editor.promptOpen") : t("app.done.revealFailed")}
         onClick={() => {
           if (canOpen) openInEditor(row.entry.id, row.atMs, row.filename);
         }}
       >
-        <span class={styles.play} aria-hidden="true">
-          <Icon name="play" size={18} />
-        </span>
+        <Icon name="play" size={18} />
+      </button>
+      <button
+        type="button"
+        class={styles.open}
+        data-testid="library-row-select"
+        aria-pressed={selected}
+        onClick={onSelect}
+      >
         <span class={styles.titles}>
           <span data-testid="library-row-when" class={styles.title}>
             {rowTitle(row)}
@@ -569,6 +600,127 @@ function Row({
  * Ingen dato i det hele tatt ⇒ filnavnet er tittelen. En rad som bare sier «—»
  * er en rad man ikke kan kjenne igjen.
  */
+/**
+ * Detaljpanelet til høyre (440 px, fast, som i skissen): hva opptaket er, og
+ * de tre tingene man gjør med det — Rediger, vis i mappe, slett.
+ */
+function Details({
+  row,
+  bars,
+  busy,
+  onClose,
+  onDelete,
+}: {
+  row: LibraryRow;
+  bars: readonly number[];
+  busy: boolean;
+  onClose: () => void;
+  onDelete: () => void;
+}) {
+  const canOpen = Boolean(row.entry.id);
+  const lufs = formatLufs(row.loudnessLufs);
+  const size = formatBytes(row.entry.fileSizeBytes ?? null, locale.value);
+  const facts: Array<[string, string, string]> = [
+    ["file", t("app.library.factFile"), row.filename],
+    ["length", t("app.library.factLength"), spanLabel(row.durationSec)],
+  ];
+  if (size) facts.push(["size", t("app.library.factSize"), size]);
+  if (lufs !== null) {
+    facts.push([
+      "loudness",
+      t("app.library.factLoudness"),
+      tf("app.library.loudness", { lufs }),
+    ]);
+  }
+  if (row.hasVideo) {
+    facts.push(["video", t("app.library.factVideo"), t("app.library.video")]);
+  }
+  if (row.note) facts.push(["note", t("app.library.factNote"), row.note]);
+  return (
+    <aside
+      data-testid="library-details"
+      aria-labelledby="library-details-title"
+      class={styles.details}
+    >
+      <header class={styles.detailsHead}>
+        <h2
+          id="library-details-title"
+          data-testid="library-details-title"
+          class={styles.detailsTitle}
+        >
+          {rowTitle(row)}
+        </h2>
+        <button
+          type="button"
+          class={styles.iconBtn}
+          data-testid="library-details-close"
+          aria-label={t("app.library.detailsClose")}
+          title={t("app.library.detailsClose")}
+          onClick={onClose}
+        >
+          <Icon name="x" size={20} strokeWidth={2} />
+        </button>
+      </header>
+      <div class={styles.detailsBody}>
+        <div class={styles.preview} aria-hidden="true">
+          <span class={styles.wave}>
+            {bars.map((h, i) => (
+              <span key={i} class={styles.bar} style={{ height: `${h}%` }} />
+            ))}
+          </span>
+        </div>
+        <dl class={styles.facts}>
+          {facts.map(([key, label, value]) => (
+            <div key={key} class={styles.fact}>
+              <dt>{label}</dt>
+              <dd data-testid={`library-details-${key}`}>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+      <footer class={styles.detailsFoot}>
+        <Button
+          variant="primary"
+          size="lg"
+          testId="library-details-edit"
+          disabled={!canOpen}
+          disabledReason={t("app.done.revealFailed")}
+          onClick={() => openInEditor(row.entry.id, row.atMs, row.filename)}
+        >
+          {t("editor.promptOpen")}
+        </Button>
+        <button
+          type="button"
+          class={styles.roundBtn}
+          data-testid="library-details-reveal"
+          aria-disabled={canOpen ? undefined : "true"}
+          aria-label={revealLabel()}
+          title={canOpen ? revealLabel() : t("app.done.revealFailed")}
+          onClick={() => {
+            if (canOpen) void reveal(row.entry.id ?? null);
+          }}
+        >
+          <Icon name="folder" size={20} />
+        </button>
+        <button
+          type="button"
+          class={styles.roundBtn}
+          data-testid="library-details-delete"
+          data-busy={busy ? "true" : undefined}
+          aria-disabled={busy ? "true" : undefined}
+          aria-label={t("app.library.delete")}
+          title={t("app.library.delete")}
+          onClick={() => {
+            if (!busy) onDelete();
+          }}
+        >
+          <Icon name="trash" size={20} />
+        </button>
+      </footer>
+    </aside>
+  );
+}
+
 function rowTitle(row: LibraryRow): string {
   return row.atMs === null
     ? row.filename
