@@ -87,12 +87,13 @@ export function SoundCurtain() {
 export function ResultLine() {
   const total = duration.value;
   const kept = keptSeconds(cuts.value, total);
+  const text = tf("app.editor.result", {
+    kept: spanLabel(exactSpan(kept)),
+    total: spanLabel(exactSpan(total)),
+  });
   return (
-    <span data-testid="editor-result" class={styles.result}>
-      {tf("app.editor.result", {
-        kept: spanLabel(exactSpan(kept)),
-        total: spanLabel(exactSpan(total)),
-      })}
+    <span data-testid="editor-result" class={styles.result} title={text}>
+      {text}
     </span>
   );
 }

@@ -438,7 +438,6 @@
       "soundMeasuring": "Measuring …",
       "soundNoLevel": "No measurement yet.",
       "toolsAria": "Tools",
-      "cutNow": "Cut out the selection",
       "meterLabel": "Level meter",
       "meterPeak": "Highest peak",
       "clipLamp": "Clipping · {n}",
@@ -456,8 +455,7 @@
       "contentDescription": "Description",
       "contentDescriptionPlaceholder": "Bible passage, theme or a line about the church",
       "contentHint": "All optional. If you write a title, the file is named after it — that is what SoundCloud and similar sites suggest when you upload.",
-      "title": "Export",
-      "close": "Close"
+      "title": "Export"
     },
     "span": {
       "hours": "{h} h",

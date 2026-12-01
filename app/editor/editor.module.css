@@ -427,8 +427,12 @@
 }
 
 .result {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--ink-2);
-  font-size: var(--fs-md);
+  font-size: var(--fs-base);
 }
 
 .play {
@@ -507,7 +511,7 @@
 .toolRow {
   display: flex;
   align-items: center;
-  gap: var(--sp-4);
+  gap: var(--sp-3);
   min-width: 0;
   padding: 0 var(--sp-4);
   border: 1px solid var(--line);
@@ -518,7 +522,7 @@
 .soundTools {
   display: flex;
   align-items: center;
-  gap: var(--sp-4);
+  gap: var(--sp-3);
   margin-left: auto;
   min-width: 0;
 }
@@ -526,11 +530,12 @@
 .levelRow {
   display: flex;
   align-items: center;
-  gap: var(--sp-4);
+  gap: var(--sp-3);
   min-width: 0;
 }
 
 .autoBtn {
+  flex: none;
   display: inline-flex;
   align-items: baseline;
   gap: var(--sp-2);
@@ -561,9 +566,9 @@
 
 .autoState {
   min-width: 0;
+  max-width: 24ch;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 30ch;
   color: var(--ink-2);
   font-size: var(--fs-base);
   font-variant-numeric: tabular-nums;
@@ -571,7 +576,7 @@
 
 .trim {
   display: grid;
-  grid-template-columns: auto minmax(8ch, 140px) 8ch;
+  grid-template-columns: auto minmax(6ch, 110px) 5ch;
   align-items: center;
   gap: var(--sp-3);
   color: var(--ink-2);

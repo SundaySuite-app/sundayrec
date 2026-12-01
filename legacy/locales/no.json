@@ -438,7 +438,6 @@
       "soundMeasuring": "Måler …",
       "soundNoLevel": "Ingen måling ennå.",
       "toolsAria": "Verktøy",
-      "cutNow": "Klipp bort markeringen",
       "meterLabel": "Nivåmåler",
       "meterPeak": "Høyeste topp",
       "clipLamp": "Klipper · {n}",
@@ -456,8 +455,7 @@
       "contentDescription": "Beskrivelse",
       "contentDescriptionPlaceholder": "Bibeltekst, tema eller en linje om menigheten",
       "contentHint": "Alt er valgfritt. Skriver du en tittel, får fila den som navn — det er det SoundCloud og lignende foreslår når du laster opp.",
-      "title": "Eksporter",
-      "close": "Lukk"
+      "title": "Eksporter"
     },
     "span": {
       "hours": "{h} t",
