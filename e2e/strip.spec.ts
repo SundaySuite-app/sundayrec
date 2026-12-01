@@ -57,12 +57,15 @@ test.describe("uten plan: bare kalenderknappen", () => {
       goto: "record",
     });
 
-    // Bare den runde knappen: ingen stripe, ingen fliser.
+    // Uten plan: den samme faste lista (92 px), med «Ingen faste opptak» —
+    // ingen fliser før uka er åpnet.
     await expect(page.getByTestId("record-next-none")).toBeVisible();
     await expect(page.getByTestId("strip-tiles")).toHaveCount(0);
+    await expect(page.getByTestId("record-next-auto-when")).toHaveText(
+      "Ingen faste opptak",
+    );
     const pill = await page.getByTestId("record-next-plan").boundingBox();
-    expect(Math.round(pill!.width)).toBe(56);
-    expect(Math.round(pill!.height)).toBe(56);
+    expect(pill!.height).toBeGreaterThanOrEqual(90);
 
     await page.getByTestId("record-next-plan").click();
     await expect(page.getByTestId("main")).toHaveAttribute(
@@ -107,8 +110,9 @@ test.describe("uten plan: bare kalenderknappen", () => {
       "true",
     );
 
-    // Lukk: stripa sier «Neste» og har en mini-uke med ett merke.
-    await expanded(page).click();
+    // Lukk (gardinet dekker lista): stripa sier «Neste» og har en mini-uke
+    // med ett merke.
+    await page.getByTestId("strip-close").click();
     await expect(expanded(page)).toHaveAttribute("aria-expanded", "false");
     await expect(page.getByTestId("record-next-auto")).toBeVisible();
     await expect(page.getByTestId("record-next-auto-when")).toContainText(
@@ -118,14 +122,14 @@ test.describe("uten plan: bare kalenderknappen", () => {
       "Starter av seg selv",
     );
     await expect(page.getByTestId("strip-mini-mark")).toHaveCount(1);
-    // Lukket stripe er 112 px høy (etter glidet).
+    // Lukket lista er 92 px høy (fast).
     await expect
       .poll(async () =>
         Math.round(
           (await page.getByTestId("record-next-auto").boundingBox())!.height,
         ),
       )
-      .toBe(112);
+      .toBe(92);
   });
 });
 
@@ -232,7 +236,7 @@ test.describe("tider uten «Auto»", () => {
       settings: { ...WITH_PLAN, autoRecordEnabled: false },
       goto: "record",
     });
-    // Ikke kalenderknappen (56 px): hele stripa, med den ærlige tittelen.
+    // Hele lista, med den ærlige tittelen.
     const strip = page.getByTestId("record-next-none");
     await expect(strip).toHaveAttribute("data-expanded", "false");
     await expect(page.getByTestId("record-next-auto-when")).toHaveText(
@@ -249,7 +253,7 @@ test.describe("tider uten «Auto»", () => {
     await expect(icons.nth(0)).toHaveAttribute("data-on", "false");
   });
 
-  test("uten tider finnes bare kalenderknappen, også med Auto på", async ({
+  test("uten tider står lista med «Ingen faste opptak», også med Auto på", async ({
     page,
   }) => {
     await boot(page, {
@@ -258,8 +262,11 @@ test.describe("tider uten «Auto»", () => {
       goto: "record",
     });
     await expect(page.getByTestId("record-next-none")).toBeVisible();
-    const pill = await page.getByTestId("record-next-plan").boundingBox();
-    expect(Math.round(pill!.width)).toBe(56);
+    await expect(page.getByTestId("record-next-auto-when")).toHaveText(
+      "Ingen faste opptak",
+    );
+    const head = await page.getByTestId("record-next-plan").boundingBox();
+    expect(head!.width).toBeGreaterThan(200);
   });
 
   test("Auto på i en tom uke lyser ikke: flisen sier «Ingen tider» og finner ikke på en tid", async ({

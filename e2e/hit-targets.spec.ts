@@ -255,7 +255,7 @@ const X32 = {
 };
 
 /** Tallene målt på de to flatene — se `assertHitTargets`. */
-const SETTINGS_TOGGLES = 2;
+const SETTINGS_TOGGLES = 3;
 const SETTINGS_GHOSTS = 0;
 
 const FIXTURES: Fixtures = { ...BOOT_FIXTURES, list_audio_devices: [X32] };
