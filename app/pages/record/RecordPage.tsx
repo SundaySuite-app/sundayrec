@@ -201,7 +201,7 @@ export function RecordPage() {
   const sourceBlocked = source.kind === "no-source";
 
   return (
-    <div class={styles.page}>
+    <div class={styles.page} data-record-page>
       <div data-testid="record-notices" class={styles.notices}>
         <RecordBanners />
         <Consent />

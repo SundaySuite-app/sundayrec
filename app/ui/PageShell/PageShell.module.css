@@ -196,6 +196,10 @@
 
 .main[data-editor="true"] {
   padding-inline: var(--pad-editor-x);
+  /* MIDLERTIDIG: redigeringens innhold er ikke gjort låst-passende ennå (egen
+     arbeidsstrøm). Til det er, ruller redigeringen i `<main>` som før i stedet
+     for å klippes. Fjernes når redigeringen deler høyden selv. */
+  overflow-y: auto;
 }
 
 .main[data-editor="true"] > * {
@@ -289,16 +293,19 @@
  * lesebredde, og overskriften er der for skjermlesere og fokus — ikke for
  * øynene (skissen har ingen sidetittel).
  */
-.main[data-page="record"] {
+.main[data-page="record"],
+.main:has([data-record-page]) {
   padding: 0;
   gap: 0;
 }
 
-.main[data-page="record"] > * {
+.main[data-page="record"] > *,
+.main:has([data-record-page]) > * {
   max-width: none;
 }
 
-.main[data-page="record"] > .h1 {
+.main[data-page="record"] > .h1,
+.main:has([data-record-page]) > .h1 {
   position: absolute;
   width: 1px;
   height: 1px;
