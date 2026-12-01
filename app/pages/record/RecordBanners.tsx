@@ -38,7 +38,6 @@ import {
   qualityReasonSuffix,
   spanOfMinutes,
 } from "./record-core";
-import styles from "./record.module.css";
 import { spanText } from "./span-text";
 
 // ── Bannerne (canvas sett 7) ────────────────────────────────────────────────
@@ -68,10 +67,11 @@ export function RecordBanners() {
   const lowDisk = room !== null && room < LOW_DISK_MINUTES;
 
   return (
-    <div class={styles.banners}>
+    <>
       {list.map((entry) =>
         entry.key === "recording-error" ? (
           <Banner
+            compact
             key={entry.key}
             tone="bad"
             testId="banner-recording-error"
@@ -96,6 +96,7 @@ export function RecordBanners() {
           />
         ) : (
           <Banner
+            compact
             key={entry.key}
             tone="bad"
             testId="banner-recording-quality"
@@ -120,6 +121,7 @@ export function RecordBanners() {
 
       {warnings.map((entry) => (
         <Banner
+          compact
           key={entry.key}
           // Bakendens egen alvorlighetsgrad, ikke vår gjetning. `error` er
           // `role="alert"`: en mikser som ikke er i huset en halvtime før et
@@ -133,6 +135,7 @@ export function RecordBanners() {
 
       {notificationsOff(planHealth.value) && !notifyBannerDismissed.value ? (
         <Banner
+          compact
           tone="warn"
           testId="banner-notify-off"
           title={t("app.banner.notifyOffTitle")}
@@ -159,6 +162,7 @@ export function RecordBanners() {
 
       {lowDisk ? (
         <Banner
+          compact
           tone="warn"
           testId="banner-low-disk"
           title={tf("app.banner.diskTitle", {
@@ -181,6 +185,7 @@ export function RecordBanners() {
 
       {state.missed.length > 0 ? (
         <Banner
+          compact
           tone="warn"
           testId="banner-missed"
           title={tf("app.banner.missedTitle", {
@@ -215,6 +220,7 @@ export function RecordBanners() {
 
       {state.preflight.length > 0 ? (
         <Banner
+          compact
           tone="warn"
           testId="banner-preflight"
           title={preflightHeadline(state.preflight)}
@@ -226,7 +232,7 @@ export function RecordBanners() {
           onDismiss={dismissPreflight}
         />
       ) : null}
-    </div>
+    </>
   );
 }
 

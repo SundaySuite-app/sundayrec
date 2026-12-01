@@ -158,13 +158,11 @@
   flex-direction: column;
   gap: var(--gap-page);
   min-width: 0;
-  /* Rullingen skjer HER, ikke i dokumentet — det er det som holder de to
-     linjene stående mens en lang side ruller under dem. */
+  /* «Låst skjerm»: siden ruller ALDRI. Hver side deler høyden selv, og det
+     som er langt (lister, innhold i gardiner) ruller i sin egen boks. */
   min-height: 0;
-  overflow-y: auto;
-  /* Handlingslinja (`ActionBar`) er sticky nederst i `<main>`: fokus og
-     `scrollIntoView` skal stoppe over den, ikke bak den. */
-  scroll-padding-bottom: calc(var(--actionbar-h) + var(--sp-4));
+  overflow: hidden;
+  position: relative;
 }
 
 /*
@@ -184,6 +182,18 @@
  * Redigeringen er åpen: bølgeformen og bildet får vinduets bredde, med et
  * sidegate som vokser litt med vinduet. Overskriften følger med, så kanten er den samme.
  */
+/*
+ * OPPTAK (biblioteket): full bredde, så lista og detaljpanelet deler flaten;
+ * litt mindre bunnluft, siden lista ruller i sin egen boks.
+ */
+.main[data-page="recordings"] {
+  padding-bottom: var(--sp-4);
+}
+
+.main[data-page="recordings"] > * {
+  max-width: none;
+}
+
 .main[data-editor="true"] {
   padding-inline: var(--pad-editor-x);
 }

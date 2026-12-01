@@ -61,7 +61,14 @@
       "trashBack": "Tilbake til opptak",
       "emptiesSoon": "tømmes snart",
       "emptiesTomorrow": "tømmes i morgen",
-      "emptiesInDays": "tømmes om {n} d"
+      "emptiesInDays": "tømmes om {n} d",
+      "detailsClose": "Lukk detaljer",
+      "factFile": "Fil",
+      "factLength": "Lengde",
+      "factSize": "Størrelse",
+      "factLoudness": "Lydstyrke",
+      "factVideo": "Bilde",
+      "factNote": "Notat"
     },
     "record": {
       "noSource": "Du har ikke valgt lydkilde",
@@ -93,13 +100,13 @@
       "sourceChip": "Lydkilde",
       "sourceChipTitle": "Lydkilde, mappe og opptaksvalg",
       "builtInShort": "Maskinen",
-      "planAria": "Planlegg faste opptak",
       "format": {
         "mismatch": "Kameraet gir {got} (valgt {want})",
         "mismatchNoWant": "Kameraet gir {got}, ikke det som ble valgt",
         "reduced": "Forhåndsvisningen er redusert for å skåne opptaket",
         "fpsDiffers": "Kameraet gir {camera} bilder/s, filen skrives med {target}"
-      }
+      },
+      "noPicture": "Ingen kamerabilde – bare lyd"
     },
     "setup": {
       "quality": {
@@ -649,7 +656,6 @@
     },
     "gear": {
       "title": "Innstillinger",
-      "close": "Lukk",
       "language": "Språk",
       "update": "Oppdatering",
       "updateIdle": "Se etter oppdatering",
@@ -666,7 +672,9 @@
       "lang": {
         "no": "Norsk",
         "en": "English"
-      }
+      },
+      "window": "Vindu",
+      "windowMax": "Åpne maksimert når appen starter"
     }
   },
   "nav": {

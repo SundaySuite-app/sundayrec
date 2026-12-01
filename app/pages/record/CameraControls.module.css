@@ -28,6 +28,17 @@
   color: var(--gold);
 }
 
+/* Over kameraplassen (TA OPP): liten, ved siden av valget. */
+.bar .cam {
+  width: 44px;
+  height: 44px;
+}
+
+.bar .popover {
+  right: auto;
+  left: 0;
+}
+
 /* Over kamerabildet: mørk, mindre, alltid «på». */
 .stage .cam {
   width: 44px;

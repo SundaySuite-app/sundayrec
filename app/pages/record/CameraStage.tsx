@@ -1,10 +1,12 @@
 /**
- * Kamerascenen — er kamera på, tar bildet hele flaten (venstre/høyre 40 px,
- * 96 px fra toppen, over ukestripa). Over bildet: kameranavnet øverst til
- * venstre, kamera-av øverst til høyre, loddrett L/R-måler i kanten og den
- * lille opptaksknappen nederst i midten.
+ * Kamerasporet — den faste plassen til venstre på TA OPP («Låst skjerm»).
  *
- * Bildet er `CameraPreview` (bakendens side-kopi som aldri bremser opptaket).
+ * Plassen er der hele tiden: er kamera på, står bildet her (bakendens
+ * side-kopi som aldri bremser opptaket); uten kamera står en rolig
+ * plassholder, så ingenting flytter seg når kameraet slås av eller på.
+ * Over plassen: kamerabryteren og -valget til venstre, bildeformatet til høyre.
+ * Start-knappen og måleren bor i kolonnen ved siden av (`RecordPage`).
+ *
  * Scenen blir stående montert mens et opptak starter — «bildet blinker ikke»
  * er pinnet i `e2e/record.spec.ts`.
  */
@@ -14,20 +16,16 @@ import { settings } from "../../state/settings";
 import { CameraPreview } from "../../ui/CameraPreview/CameraPreview";
 import { useCameraFormat } from "../../ui/CameraPreview/camera-format";
 import { FormatChip } from "../../ui/CameraPreview/FormatChip";
-import { BigButton } from "./BigButton";
+import { Icon } from "../../ui/Icon/Icon";
 import { CameraControls, type CameraToggle } from "./CameraControls";
 import styles from "./CameraStage.module.css";
-import { pickForSource } from "./source-pick";
-import { StereoMeter } from "./StereoMeter";
 import type { SourceState } from "./record-core";
 
 export interface CameraStageProps {
   source: SourceState;
-  onStart: () => void;
-  busy: boolean;
-  /** Mens det starter/tas opp står ingen måler i treet. */
-  meter: boolean;
   camera: CameraToggle;
+  /** Kameratillegget er på (`videoEnabled`). */
+  enabled: boolean;
   /**
    * Bildet bak scenen. Av mens opptaksoverlegget står oppå: overlegget viser
    * SAMME kameraøkt, og to bilder som males og dekodes hver gang et bilde
@@ -38,65 +36,44 @@ export interface CameraStageProps {
 }
 
 export function CameraStage({
-  source,
-  onStart,
-  busy,
-  meter,
   camera,
+  enabled,
   picture = true,
 }: CameraStageProps) {
   const name = (settings.value.videoDeviceName ?? "").trim();
   const format = useCameraFormat();
-  // Navn, format og måler står PÅ bildet (i marginen utenfor bildekanten når
-  // den rommer dem — se `CameraFrame`). Uten bilde (overlegget står oppå) står
-  // de som før, på flata.
-  const nameChip = (
-    <span class={styles.name}>
-      <span aria-hidden="true" class={styles.live} />
-      {name || t("app.record.camDefault")}
-    </span>
-  );
-  const meterEl = meter ? (
-    <StereoMeter
-      variant="vertical"
-      testId="record-vu"
-      deviceName={source.kind === "no-source" ? null : source.name}
-      off={source.kind === "no-source"}
-      pick={() => pickForSource(settings.peek(), source)}
-    />
-  ) : null;
   return (
-    <div data-testid="camera-stage" class={styles.stage}>
-      <div class={styles.picture}>
-        {picture ? (
-          <CameraPreview
-            fill
-            slots={{
-              tl: nameChip,
-              bl: <FormatChip format={format} />,
-              r: meterEl,
-            }}
-          />
+    <div class={styles.slot}>
+      <div class={styles.bar}>
+        <CameraControls place="bar" enabled={camera} />
+        {enabled ? (
+          <span class={styles.formatChip}>
+            <FormatChip format={format} />
+          </span>
         ) : null}
       </div>
-      {picture ? null : (
-        <>
-          <span class={styles.floatName}>{nameChip}</span>
-          {meterEl ? <span class={styles.meter}>{meterEl}</span> : null}
-        </>
+      {enabled ? (
+        <div data-testid="camera-stage" class={styles.picture}>
+          {picture ? (
+            <CameraPreview
+              fill
+              slots={{
+                tl: (
+                  <span class={styles.name}>
+                    <span aria-hidden="true" class={styles.live} />
+                    {name || t("app.record.camDefault")}
+                  </span>
+                ),
+              }}
+            />
+          ) : null}
+        </div>
+      ) : (
+        <div data-testid="camera-placeholder" class={styles.placeholder}>
+          <Icon name="camera" size={40} strokeWidth={1.4} />
+          <span>{t("app.record.noPicture")}</span>
+        </div>
       )}
-      <div class={styles.corner}>
-        <CameraControls place="stage" enabled={camera} />
-      </div>
-      <div class={styles.start}>
-        <BigButton
-          size="small"
-          onStart={onStart}
-          busy={busy}
-          canStart={source.canStart}
-          reason={t("app.record.whyBlocked")}
-        />
-      </div>
     </div>
   );
 }

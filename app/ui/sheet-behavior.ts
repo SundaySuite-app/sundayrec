@@ -49,6 +49,8 @@ export function useSheetBehavior({
     initialFocus.current?.focus();
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === "Escape") {
+        // Noe inni (en dra-gest, et popover) tok Esc først, i fangstfasen.
+        if (event.defaultPrevented) return;
         if (escapeBlocked?.()) return;
         event.preventDefault();
         onClose();

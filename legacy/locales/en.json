@@ -61,7 +61,14 @@
       "trashBack": "Back to recordings",
       "emptiesSoon": "empties soon",
       "emptiesTomorrow": "empties tomorrow",
-      "emptiesInDays": "empties in {n} d"
+      "emptiesInDays": "empties in {n} d",
+      "detailsClose": "Close details",
+      "factFile": "File",
+      "factLength": "Length",
+      "factSize": "Size",
+      "factLoudness": "Loudness",
+      "factVideo": "Picture",
+      "factNote": "Note"
     },
     "record": {
       "noSource": "You haven’t chosen a sound source",
@@ -93,13 +100,13 @@
       "sourceChip": "Sound source",
       "sourceChipTitle": "Sound source, folder and recording options",
       "builtInShort": "This computer",
-      "planAria": "Plan recurring recordings",
       "format": {
         "mismatch": "The camera delivers {got} (selected {want})",
         "mismatchNoWant": "The camera delivers {got}, not what was selected",
         "reduced": "Preview reduced to protect the recording",
         "fpsDiffers": "The camera delivers {camera} fps, the file is written at {target}"
-      }
+      },
+      "noPicture": "No camera picture – audio only"
     },
     "setup": {
       "quality": {
@@ -649,7 +656,6 @@
     },
     "gear": {
       "title": "Settings",
-      "close": "Close",
       "language": "Language",
       "update": "Update",
       "updateIdle": "Check for updates",
@@ -666,7 +672,9 @@
       "lang": {
         "no": "Norsk",
         "en": "English"
-      }
+      },
+      "window": "Window",
+      "windowMax": "Open maximized when the app starts"
     }
   },
   "nav": {

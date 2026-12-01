@@ -189,6 +189,8 @@
 
   /* ── Lag — legacy-skalaen, uendret ────────────────────────────────────── */
   --z-page: 1;
+  /* Gardinene: over siden, UNDER hintboblene (40) og toppfeltets popovere. */
+  --z-curtain: 30;
   --z-header: 50;
   /*
    * Opptaksoverlegget. UNDER `--z-modal` med vilje: stopp-bekreftelsen er en
@@ -255,6 +257,14 @@
   /* «Låst skjerm»: gardinene. */
   --curtain-w: 440px;
   --curtain-bottom-h: 78%;
+  /* Opptaksflaten: varsellinja, ukelista og scenens faste mål. */
+  --notice-h: 52px;
+  --strip-h: 92px;
+  --stage-bar-h: 44px;
+  --stage-chrome: 76px;
+  --surface-deep: #0a0e18;
+  --stage-col-w: 380px;
+  --stage-gap: 64px;
 
   /* Sidens egen luft: `<main>`s padding og avstanden mellom blokkene i den. */
   --pad-page-y: 32px;
