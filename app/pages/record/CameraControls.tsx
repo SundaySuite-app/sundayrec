@@ -38,8 +38,9 @@ export function useCameraToggle() {
 }
 
 export interface CameraControlsProps {
-  /** `stage` = over kamerabildet (mørk knapp); `rest` = ved opptaksknappen. */
-  place: "rest" | "stage";
+  /** `stage` = over kamerabildet (mørk knapp); `rest` = ved opptaksknappen;
+   *  `bar` = i linja over kameraplassen på TA OPP. */
+  place: "rest" | "stage" | "bar";
   enabled: CameraToggle;
 }
 
@@ -85,7 +86,7 @@ export function CameraControls({ place, enabled }: CameraControlsProps) {
         class={`${styles.cam} ${on ? styles.on : ""}`}
         onClick={() => enabled.set(!on)}
       >
-        <Icon name="camera" size={place === "stage" ? 22 : 26} />
+        <Icon name="camera" size={place === "rest" ? 26 : 22} />
       </button>
       <button
         type="button"

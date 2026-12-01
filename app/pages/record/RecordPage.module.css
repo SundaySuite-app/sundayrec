@@ -1,86 +1,112 @@
 /*
- * TA OPP — hvilen. Flaten er full bredde (PageShell slipper `<main>` løs på
- * denne siden); scenen fyller høyden under bannerne og er rammen de absolutte
- * delene (kameraet, ukestripa, arket) står i.
+ * TA OPP — den låste scenen. Tre rader som aldri flytter seg: varsellinja
+ * (én fast linje), scenen (resten av høyden) og ukelista (bunnen).
+ * Scenen er en størrelses-container: kamerasporet leser høyden (`cqh`) og
+ * velger bredden etter den, så ingenting noen gang må rulle.
  */
 
 .page {
-  display: flex;
-  flex-direction: column;
+  position: relative;
+  display: grid;
+  grid-template-rows: var(--notice-h) minmax(0, 1fr) var(--strip-h);
   flex: 1;
   min-height: 0;
 }
 
+/*
+ * Varsellinja: ÉN linje, fast høyde. Det første varselet står her kompakt; de
+ * andre venter bak det (usynlige, ikke i tabrekkefølgen) og et «+N» teller dem.
+ * Å avvise det første viser neste. `display: contents` flater ut
+ * `RecordBanners`-beholderen slik at alle varsler er direkte barn.
+ */
 .notices {
-  display: grid;
-  gap: var(--gap-stack);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3);
+  min-width: 0;
   padding: 0 var(--sp-6);
+  counter-reset: more;
 }
 
-.notices:empty {
-  display: none;
+.notices > :not(:first-child) {
+  position: absolute;
+  visibility: hidden;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  counter-increment: more;
+}
+
+.notices:has(> :nth-child(2))::after {
+  content: "+" counter(more);
+  flex: none;
+  padding: var(--sp-1) var(--sp-3);
+  border-radius: var(--r-pill);
+  background: var(--raised);
+  color: var(--ink-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
 }
 
 .stage {
   position: relative;
-  flex: 1;
-  min-height: 560px;
-  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 760px) var(--stage-col-w);
+  justify-content: center;
+  align-items: center;
+  column-gap: var(--stage-gap);
+  min-height: 0;
+  padding: 0 var(--sp-8);
+  container-type: size;
+}
+
+.left {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
 }
 
 .listening {
   position: absolute;
   right: var(--sp-6);
-  top: var(--sp-5);
+  top: var(--sp-2);
   z-index: 2;
 }
 
-.top {
-  position: absolute;
-  top: 26px;
-  left: 0;
-  right: 0;
-  z-index: 3;
-}
-
-.center {
+.col {
+  --big-size: min(232px, max(120px, calc(100cqh - 224px)));
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding-top: var(--sp-6);
+  justify-content: center;
+  gap: var(--sp-3);
+  min-width: 0;
 }
 
-.big {
-  position: relative;
-  margin-top: var(--sp-8);
-}
-
-/* Kamerabryteren ved siden av knappen, midt på høyden. */
-.cam {
-  position: absolute;
-  left: calc(100% + 30px);
-  top: 84px;
+.col[data-blocked="true"] {
+  /* Kortet «Du har ikke valgt lydkilde» er høyere enn brikka: knappen gir plass. */
+  --big-size: min(232px, max(120px, calc(100cqh - 340px)));
 }
 
 .bigLabel {
-  margin-top: var(--sp-3);
   font-size: var(--fs-md);
-  color: var(--ink-2);
+  font-weight: 600;
+  color: var(--ink);
   text-align: center;
 }
 
 .why {
-  margin: var(--sp-1) 0 0;
-  max-width: 460px;
+  margin: 0;
+  max-width: 340px;
   color: var(--ink-3);
   font-size: var(--fs-sm);
   text-align: center;
 }
 
 .meter {
-  margin-top: var(--sp-6);
   display: flex;
   justify-content: center;
   max-width: 100%;
-  padding: 0 var(--sp-5);
+  --meter-w: 340px;
 }

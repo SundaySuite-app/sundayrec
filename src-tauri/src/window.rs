@@ -72,6 +72,21 @@ use sundayrec_core::window::{
 /// other window (none exist today) is left alone.
 pub const MAIN_LABEL: &str = "main";
 
+/// «Låst skjerm»: the config opens the window maximized; with the setting off,
+/// un-maximize it and open a centered window instead. GUI-UNVERIFIED like the
+/// rest of this file — the decision is [`sundayrec_core::window::start_window`].
+pub fn apply_start_window(app: &tauri::AppHandle, start_maximized: bool) {
+    use sundayrec_core::window::{StartWindow, start_window};
+    let StartWindow::Windowed { width, height } = start_window(start_maximized) else {
+        return;
+    };
+    if let Some(w) = app.get_webview_window(MAIN_LABEL) {
+        let _ = w.unmaximize();
+        let _ = w.set_size(tauri::LogicalSize::new(f64::from(width), f64::from(height)));
+        let _ = w.center();
+    }
+}
+
 /// One "the window is only hidden" notification per hide. Set while the window
 /// is hidden and cleared by [`note_window_shown`] when it comes back, so a
 /// volunteer who hides, reopens and hides again is told again — and a platform

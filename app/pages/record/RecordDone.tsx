@@ -17,7 +17,6 @@ import {
 import { lastRecording, loadRecordingCount } from "../../state/recordings";
 import { settings } from "../../state/settings";
 import { Button } from "../../ui/Button/Button";
-import { Card } from "../../ui/Card/Card";
 import { ConsentCard } from "../../ui/ConsentCard/ConsentCard";
 import { reveal, revealLabel } from "../../ui/reveal";
 import { showTelemetryPreview } from "../settings/gear/TelemetryRow";
@@ -48,6 +47,7 @@ export function Consent() {
   if (consent?.needsPrompt !== true) return null;
   return (
     <ConsentCard
+      compact
       status={consent.status}
       onExplain={() => void showTelemetryPreview()}
       onAnswered={() => setConsent({ ...consent, needsPrompt: false })}
@@ -130,7 +130,6 @@ export function Done() {
     );
     if (!el) return;
     el.tabIndex = -1;
-    el.scrollIntoView({ block: "center" });
     el.focus({ preventScroll: true });
   }, [finished?.path]);
 
@@ -147,16 +146,26 @@ export function Done() {
     .join(DOT);
 
   return (
-    <Card
-      tone="good"
-      testId="record-done"
-      title={t("app.done.title")}
-      description={meta || undefined}
+    <section
+      data-testid="record-done"
+      data-tone="good"
+      aria-label={t("app.done.title")}
+      class={styles.done}
     >
-      <div data-testid="record-done-file" class={styles.value}>
-        {row?.filename ?? basename(finished.path)}
-      </div>
-      <div class={styles.row}>
+      <span class={styles.doneText}>
+        <span data-testid="record-done-title" class={styles.doneTitle}>
+          {t("app.done.title")}
+        </span>
+        <span data-testid="record-done-file" class={styles.doneFile}>
+          {row?.filename ?? basename(finished.path)}
+        </span>
+        {meta ? (
+          <span data-testid="record-done-description" class={styles.doneMeta}>
+            {meta}
+          </span>
+        ) : null}
+      </span>
+      <div class={styles.doneActions}>
         {/*
           Uten rad finnes ingenting å åpne eller vise, og knappene sier det
           (som i biblioteket) i stedet for å lukke seg uten et ord.
@@ -193,6 +202,6 @@ export function Done() {
           {t("app.done.ok")}
         </Button>
       </div>
-    </Card>
+    </section>
   );
 }

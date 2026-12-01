@@ -280,7 +280,7 @@ Expect both green before spending time on a rig.
 - [ ] The gear (top right) is a card over the page you came from: language (no/en), update (status; channel stable/beta; automatic), anonymous statistics (telemetry preview), and Om (log «Kopier siste logg», licenses). Esc closes it and focus returns to the gear.
 - [ ] Windows only: the database moves from Roaming to Local AppData on first launch after the update; a crash manifest from before the move is recovered.
 
-- VERIFIED-BY: e2e/gear.spec.ts::åpner et kort over siden man står på, med fire rader — og Esc lukker
+- VERIFIED-BY: e2e/gear.spec.ts::åpner et kort over siden man står på, med fem rader — og Esc lukker
 - VERIFIED-BY: e2e/settings-plan.spec.ts::opptaksformatet lagrer BÅDE format og bitrate, og seksjonen står der
 - VERIFIED-BY: e2e/settings-plan.spec.ts::?goto=settings:sound lander på Lyd og kanaler
 - VERIFIED-BY: e2e/settings-plan.spec.ts::«Endre» på kilden fører til Lyd og kanaler i Innstillinger

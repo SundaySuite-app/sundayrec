@@ -596,7 +596,7 @@ export const SCENES: Scene[] = [
     id: "strip--pille",
     page: "Ukestripa",
     state:
-      "Uten faste tider: bare den lille kalenderknappen nede til venstre, med gullplussen",
+      "Uten faste tider: den faste ukelista med «Ingen faste opptak» og Ukeplan-knappen",
     recipe: "`slots: []`",
     boot: {
       fixtures: { ...BASE, ...DEVICES },

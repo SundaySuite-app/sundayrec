@@ -8,7 +8,7 @@
   bottom: var(--bottombar-h);
   left: 0;
   right: 0;
-  z-index: var(--z-header);
+  z-index: var(--z-curtain);
   overflow: hidden;
   pointer-events: none;
 }
@@ -127,6 +127,17 @@
 /* Innholdet ruller; det krymper aldri for å få plass. */
 .body > * {
   flex-shrink: 0;
+}
+
+/* `fill`: innholdet fyller kroppen og eier rullingen selv. */
+.fill {
+  gap: 0;
+  overflow: hidden;
+}
+
+.fill > * {
+  flex: 1 1 0;
+  min-height: 0;
 }
 
 .footer {

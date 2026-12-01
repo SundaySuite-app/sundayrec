@@ -482,6 +482,14 @@ pub fn run() {
                 }
             }
 
+            // «Låst skjerm»: the window opens maximized (tauri.conf.json); the
+            // setting «Åpne maksimert» off opens a centered 1280×800 instead.
+            if let Some(db) = app.try_state::<db::Db>() {
+                let maximized = tauri::async_runtime::block_on(settings::load(&db.pool))
+                    .map_or(true, |s| s.start_maximized);
+                window::apply_start_window(app.handle(), maximized);
+            }
+
             // A2: read the login item back — a plan with no app to run it after a
             // reboot is the quiet way a Sunday is lost.
             {

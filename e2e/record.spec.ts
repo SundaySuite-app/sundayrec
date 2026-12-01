@@ -854,10 +854,20 @@ test.describe("bakendens egne advarsler (backend://warning)", () => {
     await expect(device).toContainText("Behringer X32");
     await expect(device).toHaveAttribute("data-tone", "bad");
 
-    // Fire koder, fire stripper — ingen som erstattet en annen.
-    await expect(page.getByTestId("banner-backend-preroll-dead")).toBeVisible();
+    // Fire koder, fire varsler — ingen som erstattet en annen. Varsellinja er
+    // ÉN linje («Låst skjerm»): det første står der, de tre andre venter bak
+    // det (i treet, usynlige) og avvises ett etter ett.
+    const first = page.getByTestId("banner-backend-preroll-dead");
+    await expect(first).toBeVisible();
+    await expect(recovery).toBeAttached();
+    await expect(recovery).toBeHidden();
+    await first.getByRole("button").click();
+    await expect(first).toHaveCount(0);
     await expect(recovery).toBeVisible();
 
+    await page.getByTestId("banner-backend-recovery-skipped-dismiss").click();
+    await page.getByTestId("banner-backend-disk-low-dismiss").click();
+    await expect(device).toBeVisible();
     await page.getByTestId("banner-backend-device-missing-dismiss").click();
     await expect(device).toHaveCount(0);
   });

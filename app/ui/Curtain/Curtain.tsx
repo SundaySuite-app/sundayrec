@@ -37,8 +37,13 @@ export interface CurtainProps {
   footer?: ComponentChildren;
   /** Høyde på bunngardinet, en CSS-verdi. Standard 78 %. */
   height?: string;
-  /** Prefiks for data-testid: `<id>`, `<id>-close`, `<id>-scrim`. */
+  /** Kroppen ruller ikke selv: innholdet fyller den og eier rullingen. */
+  fill?: boolean;
+  /** data-testid på gardinet. Lukk-knapp og slør: `<id>-close`/`<id>-scrim`,
+   *  om ikke `closeTestId`/`scrimTestId` sier noe annet. */
   testId?: string;
+  closeTestId?: string;
+  scrimTestId?: string;
   /** Hvor fokus lander når gardinet lukkes, om det ikke er det som åpnet det. */
   returnFocus?: () => HTMLElement | null;
   /** Noe annet (en dialog) eier Esc akkurat nå. */
@@ -57,7 +62,10 @@ export function Curtain({
   icon,
   footer,
   height,
+  fill,
   testId = "curtain",
+  closeTestId = `${testId}-close`,
+  scrimTestId = `${testId}-scrim`,
   returnFocus,
   escapeBlocked,
   children,
@@ -97,7 +105,7 @@ export function Curtain({
       {open ? (
         <button
           type="button"
-          data-testid={`${testId}-scrim`}
+          data-testid={scrimTestId}
           aria-label={t("app.sheet.close")}
           tabIndex={-1}
           class={styles.scrim}
@@ -130,7 +138,7 @@ export function Curtain({
           <button
             ref={closeBtn}
             type="button"
-            data-testid={`${testId}-close`}
+            data-testid={closeTestId}
             aria-label={t("app.sheet.close")}
             title={t("app.sheet.close")}
             class={styles.close}
@@ -139,7 +147,9 @@ export function Curtain({
             <Icon name="x" size={20} strokeWidth={2} />
           </button>
         </header>
-        <div class={styles.body}>{mounted ? children : null}</div>
+        <div class={`${styles.body} ${fill ? styles.fill : ""}`}>
+          {mounted ? children : null}
+        </div>
         {footer ? <footer class={styles.footer}>{footer}</footer> : null}
       </section>
     </div>

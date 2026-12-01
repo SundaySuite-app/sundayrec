@@ -64,9 +64,10 @@ import {
 } from "../../state/recording";
 import { settings } from "../../state/settings";
 import { Chip } from "../../ui/Chip/Chip";
+import { Curtain } from "../../ui/Curtain/Curtain";
 import { toast } from "../../ui/toast";
 import { BigButton } from "./BigButton";
-import { CameraControls, useCameraToggle } from "./CameraControls";
+import { useCameraToggle } from "./CameraControls";
 import { CameraStage } from "./CameraStage";
 import { FirstRunHints } from "./FirstRunHints";
 import { nativeErrorSuffixFromText, sourceState } from "./record-core";
@@ -77,7 +78,6 @@ import { pickForSource } from "./source-pick";
 import { SourceControl } from "./SourceChip";
 import { SheetMore } from "./SheetMore";
 import { SheetSound } from "./SheetSound";
-import { SourceSheet } from "./SourceSheet";
 import { stopNow } from "./stop";
 import { StereoMeter } from "./StereoMeter";
 import { WeekStrip } from "./WeekStrip";
@@ -199,96 +199,90 @@ export function RecordPage() {
 
   const showMeter = !(live || starting);
   const sourceBlocked = source.kind === "no-source";
-  const cameraStage = cameraOn;
 
   return (
-    <div class={styles.page}>
-      <div class={styles.notices}>
+    <div class={styles.page} data-record-page>
+      <div data-testid="record-notices" class={styles.notices}>
         <RecordBanners />
         <Consent />
         <Done />
       </div>
 
-      <div
-        class={styles.stage}
-        // Med faste tider står stripa (112 px) under kamerabildet (også med
-        // «Auto» av, dempet); uten tider står bare kalenderknappen.
-        style={(s.slots ?? []).length > 0 ? "--strip-clear:132px" : undefined}
-      >
+      <div class={styles.stage}>
         <div class={styles.listening}>
           <Listening />
         </div>
 
-        {cameraStage ? (
-          <>
-            <div class={styles.top}>
-              <SourceControl source={source} meter={showMeter} />
-            </div>
-            <CameraStage
-              source={source}
-              onStart={() => void handleStart()}
-              busy={starting}
-              meter={showMeter}
-              camera={camera}
-              picture={!live}
-            />
-          </>
-        ) : (
-          <div class={styles.center}>
-            <SourceControl source={source} meter={showMeter} />
+        <div class={styles.left}>
+          <CameraStage
+            source={source}
+            camera={camera}
+            enabled={cameraOn}
+            picture={!live}
+          />
+        </div>
 
-            <div class={styles.big}>
-              <BigButton
-                onStart={() => void handleStart()}
-                busy={starting}
-                canStart={source.canStart}
-                reason={t("app.record.whyBlocked")}
+        <div
+          class={styles.col}
+          data-blocked={sourceBlocked ? "true" : undefined}
+        >
+          <SourceControl source={source} meter={showMeter} />
+
+          <BigButton
+            onStart={() => void handleStart()}
+            busy={starting}
+            canStart={source.canStart}
+            reason={t("app.record.whyBlocked")}
+          />
+
+          <div class={styles.bigLabel}>{t("app.record.bigLabel")}</div>
+          {sourceBlocked ? (
+            <p data-testid="record-why-blocked" class={styles.why}>
+              {t("app.record.whyBlocked")}
+            </p>
+          ) : source.kind === "source-missing" ? (
+            <p data-testid="record-can-start" class={styles.why}>
+              {t("app.record.canStart")}
+            </p>
+          ) : (
+            <p data-testid="record-start-hint" class={styles.why}>
+              {t("app.record.startHint")}
+            </p>
+          )}
+
+          {/*
+            Måleren er MONTERINGEN som er vakten: ingen måler i treet, ingen
+            `start_vu`. Se toppen av fila.
+          */}
+          {showMeter ? (
+            <div class={styles.meter}>
+              <StereoMeter
+                testId="record-vu"
+                deviceName={sourceBlocked ? null : source.name}
+                // Ingen kilde er valgt ⇒ ingen enhet åpnes.
+                off={sourceBlocked}
+                pick={() => pickForSource(settings.peek(), source)}
               />
-              <div class={styles.cam}>
-                <CameraControls place="rest" enabled={camera} />
-              </div>
             </div>
-
-            <div class={styles.bigLabel}>{t("app.record.bigLabel")}</div>
-            {sourceBlocked ? (
-              <p data-testid="record-why-blocked" class={styles.why}>
-                {t("app.record.whyBlocked")}
-              </p>
-            ) : source.kind === "source-missing" ? (
-              <p data-testid="record-can-start" class={styles.why}>
-                {t("app.record.canStart")}
-              </p>
-            ) : (
-              <p data-testid="record-start-hint" class={styles.why}>
-                {t("app.record.startHint")}
-              </p>
-            )}
-
-            {/*
-              Måleren er MONTERINGEN som er vakten: ingen måler i treet, ingen
-              `start_vu`. Se toppen av fila.
-            */}
-            {showMeter ? (
-              <div class={styles.meter}>
-                <StereoMeter
-                  testId="record-vu"
-                  deviceName={sourceBlocked ? null : source.name}
-                  // Ingen kilde er valgt ⇒ ingen enhet åpnes.
-                  off={sourceBlocked}
-                  pick={() => pickForSource(settings.peek(), source)}
-                />
-              </div>
-            ) : null}
-          </div>
-        )}
-
-        <WeekStrip />
-
-        <SourceSheet open={sheetOpen} onClose={() => navigate("record")}>
-          <SheetSound />
-          <SheetMore initiallyOpen={panel.value === "source-more"} />
-        </SourceSheet>
+          ) : null}
+        </div>
       </div>
+
+      <WeekStrip />
+
+      <Curtain
+        side="right"
+        testId="source-sheet"
+        closeTestId="sheet-close"
+        scrimTestId="sheet-scrim"
+        open={sheetOpen}
+        onClose={() => navigate("record")}
+        title={t("app.sheet.title")}
+        icon="sliders"
+      >
+        <SheetSound />
+        <SheetMore initiallyOpen={panel.value === "source-more"} />
+      </Curtain>
 
       {/* Første gang: tre hintbobler oppå flaten, så lenge `onboardingDone` er
           falsk — se `FirstRunHints.tsx`. */}

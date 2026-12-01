@@ -35,7 +35,7 @@ const CONSENT_FIXTURES = {
 };
 
 test.describe("tannhjulet", () => {
-  test("åpner et kort over siden man står på, med fire rader — og Esc lukker", async ({
+  test("åpner et kort over siden man står på, med fem rader — og Esc lukker", async ({
     page,
   }) => {
     await boot(page, {
@@ -59,10 +59,11 @@ test.describe("tannhjulet", () => {
     // Fokus flyttes inn i kortet.
     await expect(page.getByTestId("gear-close")).toBeFocused();
 
-    // Fire rader: Språk, Oppdatering, Anonym statistikk, Om.
+    // Fem rader: Språk, Oppdatering, Vindu, Anonym statistikk, Om.
     for (const id of [
       "gear-row-language",
       "gear-row-update",
+      "gear-row-window",
       "adv-diag",
       "gear-row-about",
     ]) {
@@ -70,10 +71,10 @@ test.describe("tannhjulet", () => {
     }
     await expect(
       dialog.locator('[data-testid^="gear-row-"], [data-testid="adv-diag"]'),
-    ).toHaveCount(4);
-    // Kortet er 520 px bredt.
+    ).toHaveCount(5);
+    // Gardinet er 440 px bredt og dekker flaten fra topplinja til bunnlinja.
     const box = (await dialog.boundingBox())!;
-    expect(box.width).toBeLessThanOrEqual(520);
+    expect(box.width).toBeLessThanOrEqual(440);
     expect(box.width).toBeGreaterThan(400);
 
     // Siden bak er der, men utenfor fokus og klikk.

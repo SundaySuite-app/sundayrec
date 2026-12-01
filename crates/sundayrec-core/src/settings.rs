@@ -482,6 +482,10 @@ pub struct Settings {
     /// Prompt to open the editor after a recording finishes? Default true.
     #[serde(default = "default_true")]
     pub ask_open_editor: bool,
+    /// Open the window maximized when the app starts («Låst skjerm»)? Default
+    /// true; off opens a centered 1280×800 window instead.
+    #[serde(default = "default_true")]
+    pub start_maximized: bool,
 }
 
 // ── Per-field default helpers (so `#[serde(default = "...")]` and the `Default`
@@ -581,6 +585,7 @@ impl Default for Settings {
             auto_update: true,
             update_channel: default_update_channel(),
             ask_open_editor: true,
+            start_maximized: true,
         }
     }
 }
@@ -923,6 +928,7 @@ mod tests {
         // Misc
         assert!(s.auto_update);
         assert!(s.ask_open_editor);
+        assert!(s.start_maximized);
     }
 
     #[test]
@@ -1150,6 +1156,7 @@ mod tests {
         assert!(obj.contains_key("autoUpdate"));
         assert!(obj.contains_key("updateChannel"));
         assert!(obj.contains_key("askOpenEditor"));
+        assert!(obj.contains_key("startMaximized"));
         // Schedule keys must match the Electron `Settings` interface.
         assert!(obj.contains_key("autoRecordEnabled"));
         assert!(obj.contains_key("slots"));
