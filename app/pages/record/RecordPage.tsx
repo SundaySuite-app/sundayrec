@@ -71,7 +71,7 @@ import { useCameraToggle } from "./CameraControls";
 import { CameraStage } from "./CameraStage";
 import { FirstRunHints } from "./FirstRunHints";
 import { nativeErrorSuffixFromText, sourceState } from "./record-core";
-import { NoticeLine } from "./notices";
+import { IdleStatus, NoticeLine } from "./notices";
 import { recordBannerNotices } from "./RecordBanners";
 import { useConsentNotice, useDoneNotice } from "./RecordDone";
 import styles from "./RecordPage.module.css";
@@ -211,7 +211,10 @@ export function RecordPage() {
 
   return (
     <div class={styles.page} data-record-page>
-      <NoticeLine notices={notices} />
+      <NoticeLine
+        notices={notices}
+        idle={live || starting || sourceBlocked ? null : <IdleStatus />}
+      />
 
       <div class={styles.stage}>
         <div class={styles.listening}>

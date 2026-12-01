@@ -77,14 +77,19 @@ pub const MAIN_LABEL: &str = "main";
 /// rest of this file — the decision is [`sundayrec_core::window::start_window`].
 pub fn apply_start_window(app: &tauri::AppHandle, start_maximized: bool) {
     use sundayrec_core::window::{StartWindow, start_window};
-    let StartWindow::Windowed { width, height } = start_window(start_maximized) else {
+    let Some(w) = app.get_webview_window(MAIN_LABEL) else {
         return;
     };
-    if let Some(w) = app.get_webview_window(MAIN_LABEL) {
-        let _ = w.unmaximize();
-        let _ = w.set_size(tauri::LogicalSize::new(f64::from(width), f64::from(height)));
-        let _ = w.center();
-    }
+    let StartWindow::Windowed { width, height } = start_window(start_maximized) else {
+        // The config already asks for a maximized window, but the window is
+        // created hidden and not every platform applies «maximized» to a
+        // window nobody sees yet: ask again, explicitly, before it is shown.
+        let _ = w.maximize();
+        return;
+    };
+    let _ = w.unmaximize();
+    let _ = w.set_size(tauri::LogicalSize::new(f64::from(width), f64::from(height)));
+    let _ = w.center();
 }
 
 /// One "the window is only hidden" notification per hide. Set while the window

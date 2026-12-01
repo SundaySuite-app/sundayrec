@@ -106,7 +106,10 @@
         "reduced": "Preview reduced to protect the recording",
         "fpsDiffers": "The camera delivers {camera} fps, the file is written at {target}"
       },
-      "noPicture": "No camera picture – audio only"
+      "noPicture": "No camera picture – audio only",
+      "idleReady": "Ready to record",
+      "idleReadyRoom": "Ready to record · room for {span}",
+      "idleReadyPlenty": "Ready to record · plenty of room"
     },
     "setup": {
       "quality": {

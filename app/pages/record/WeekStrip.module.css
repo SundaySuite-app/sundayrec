@@ -10,6 +10,8 @@
   height: var(--strip-h);
   margin: 0 var(--sp-4);
   min-height: 0;
+  /* Gridbarn: uten denne vokser lista med vekkehintets ene lange linje. */
+  min-width: 0;
   background: var(--surface);
   border: 1px solid var(--line-2);
   border-bottom: 0;

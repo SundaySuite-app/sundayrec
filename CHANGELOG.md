@@ -3,6 +3,13 @@
 Merkbare endringer for deg som bruker SundayRec. Eldre utgivelser enn v0.9.0 er
 dokumentert i [utgivelsene på GitHub](https://github.com/SundaySuite-app/sundayrec/releases).
 
+## v0.36.1 — to små rettelser til låst skjerm
+
+- **Ingen blink ved oppstart.** Med «Åpne maksimert» av åpner vinduet rett i
+  vanlig størrelse; før viste det seg maksimert et øyeblikk og krympet så.
+- **Klarstatus på Opptak.** Når ingen varsler står ute, sier linja øverst
+  «Klar til opptak · plass til …» i stedet for å stå tom.
+
 ## v0.36.0 — låst skjerm: alt har fast plass, og appen åpner stort
 
 Du måtte rulle for å finne verktøyene, og vinduet åpnet halvstort. Nå er hver
