@@ -10,99 +10,9 @@
  */
 
 /*
- * Sidearket (E7): 440 px fra høyre kant, under topplinja, med slør bak. Samme
- * kontrakt som lydarket på Ta opp (`SourceSheet.module.css`): glid med
- * `--ease-out`, trykk på sløret lukker. Fast posisjon og ikke absolutt:
- * editoren er ikke en posisjonert forelder, og arket skal ligge over hele
- * flaten uansett hvor langt siden er rullet.
+ * Selve arket (skuffen, sløret, glidet, tittelen og lukkeknappen) er `app/ui/Curtain`; her bor
+ * bare innholdet.
  */
-.scrim {
-  position: fixed;
-  top: var(--topbar-h);
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: var(--z-header);
-  padding: 0;
-  border: 0;
-  background: var(--scrim-sheet);
-  cursor: default;
-  opacity: 0;
-  transition: opacity var(--dur) var(--ease-out);
-}
-
-.scrimOn {
-  opacity: 1;
-}
-
-.sheet {
-  position: fixed;
-  top: var(--topbar-h);
-  right: 0;
-  bottom: 0;
-  z-index: calc(var(--z-header) + 1);
-  display: flex;
-  flex-direction: column;
-  width: 440px;
-  max-width: 100%;
-  box-sizing: border-box;
-  background: var(--surface);
-  border-left: 1px solid var(--line-2);
-  box-shadow: -24px 0 60px var(--scrim-sheet);
-  transform: translateX(110%);
-  transition: transform var(--dur-slow) var(--ease-out);
-}
-
-.sheetOpen {
-  transform: none;
-}
-
-.sheet:focus {
-  outline: none;
-}
-
-.sheetHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex: none;
-  height: 64px;
-  padding: 0 var(--sp-4) 0 var(--sp-6);
-}
-
-.sheetTitle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-3);
-  color: var(--gold);
-}
-
-.sheetH {
-  margin: 0;
-  color: var(--ink);
-  font-size: var(--fs-lg);
-  font-weight: 600;
-}
-
-.sheetClose {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-pill);
-  background: transparent;
-  color: var(--ink-2);
-  cursor: pointer;
-}
-
-.sheetClose:hover {
-  background: var(--raised);
-  color: var(--ink);
-}
-
-.sheetClose:focus-visible,
 .formatCard:focus-visible,
 .tile:focus-visible,
 .swap:focus-visible,
@@ -110,17 +20,6 @@
 .save:focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 2px;
-}
-
-/* Innholdet ruller; «Lagre» står fast nederst (se `.foot`). */
-.sheetBody {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 0 var(--sp-6) 0;
 }
 
 /* ── Topplinja ─────────────────────────────────────────────────────────── */
@@ -366,6 +265,7 @@
   flex-direction: column;
   gap: var(--sp-3);
   margin-top: auto;
+  margin-bottom: calc(-1 * var(--sp-6));
   padding: var(--sp-4) 0 var(--sp-6);
   background: var(--surface);
 }

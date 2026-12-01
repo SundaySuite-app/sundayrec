@@ -63,10 +63,7 @@ async function openEditorFile(page: Page, over: Fixtures = {}): Promise<void> {
       ).openEditorWithRecording(f),
     RECORDING_ID,
   );
-  await expect(page.getByTestId("editor")).toHaveAttribute(
-    "data-state",
-    "ready",
-  );
+  await expect(page.getByTestId("editor")).toHaveAttribute("data-open", "true");
 }
 
 /** Åpne editoren, og så eksportarket. */
@@ -74,8 +71,8 @@ async function openThenExport(page: Page, over: Fixtures = {}): Promise<void> {
   await openEditorFile(page, over);
   await page.getByTestId("editor-export-open").click();
   await expect(page.getByTestId("export-page")).toHaveAttribute(
-    "data-state",
-    "ready",
+    "data-open",
+    "true",
   );
 }
 
@@ -90,10 +87,7 @@ async function openFromLibraryThenExport(
     goto: "recordings",
   });
   await page.getByTestId("library-row-edit").first().click();
-  await expect(page.getByTestId("editor")).toHaveAttribute(
-    "data-state",
-    "ready",
-  );
+  await expect(page.getByTestId("editor")).toHaveAttribute("data-open", "true");
   await page.getByTestId("editor-export-open").click();
   await expect(page.getByTestId("editor-export")).toBeVisible();
 }
@@ -103,8 +97,11 @@ test.describe("eksportarket", () => {
     page,
   }) => {
     await openEditorFile(page);
-    // Arket finnes ikke før noen ber om det.
-    await expect(page.getByTestId("export-page")).toHaveCount(0);
+    // Arket står lukket til noen ber om det.
+    await expect(page.getByTestId("export-page")).toHaveAttribute(
+      "data-open",
+      "false",
+    );
     await page.getByTestId("editor-export-open").click();
 
     const sheet = page.getByTestId("export-page");
@@ -124,7 +121,10 @@ test.describe("eksportarket", () => {
     );
 
     await page.keyboard.press("Escape");
-    await expect(page.getByTestId("export-page")).toHaveCount(0);
+    await expect(page.getByTestId("export-page")).toHaveAttribute(
+      "data-open",
+      "false",
+    );
     await expect(page.getByTestId("editor-workspace")).not.toHaveAttribute(
       "inert",
       "",
@@ -156,7 +156,7 @@ test.describe("eksportarket", () => {
     );
 
     // Editoren bak arket har fått med seg valget.
-    await page.getByTestId("export-close").click();
+    await page.getByTestId("export-page-close").click();
     await expect(page.getByTestId("editor-sound")).toHaveAttribute(
       "data-podcast",
       "off",
@@ -176,7 +176,10 @@ test.describe("eksportarket", () => {
       "recordings",
     );
     // Lista, ikke arbeidsflaten: fila ble lukket på veien, og arket med den.
-    await expect(page.getByTestId("export-page")).toHaveCount(0);
+    await expect(page.getByTestId("export-page")).toHaveAttribute(
+      "data-open",
+      "false",
+    );
     await expect(page.getByTestId("editor")).toHaveCount(0);
     await expect(page.getByTestId("library-row")).toHaveCount(1);
   });
@@ -277,7 +280,10 @@ test.describe("eksportarket", () => {
     // Arket kan lukkes midt i en kjøring: eksporten går videre, og knappen i
     // editoren sier det.
     await page.keyboard.press("Escape");
-    await expect(page.getByTestId("export-page")).toHaveCount(0);
+    await expect(page.getByTestId("export-page")).toHaveAttribute(
+      "data-open",
+      "false",
+    );
     await expect(page.getByTestId("editor-export-open")).toHaveText(
       "Eksporterer…",
     );
@@ -297,8 +303,11 @@ test.describe("eksportarket", () => {
 
     // Lukk og åpne igjen: kvitteringen står, ikke skjemaet under den — det
     // ville invitert til å eksportere den samme fila på nytt.
-    await page.getByTestId("export-close").click();
-    await expect(page.getByTestId("export-page")).toHaveCount(0);
+    await page.getByTestId("export-page-close").click();
+    await expect(page.getByTestId("export-page")).toHaveAttribute(
+      "data-open",
+      "false",
+    );
     await page.getByTestId("editor-export-open").click();
     await expect(page.getByTestId("editor-exported")).toBeVisible();
     await expect(page.getByTestId("editor-export")).toHaveCount(0);

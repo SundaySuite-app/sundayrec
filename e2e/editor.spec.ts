@@ -62,10 +62,7 @@ async function openEditor(page: Page, over: Fixtures = {}) {
       ).openEditorWithRecording(f),
     RECORDING_ID,
   );
-  await expect(page.getByTestId("editor")).toHaveAttribute(
-    "data-state",
-    "ready",
-  );
+  await expect(page.getByTestId("editor")).toHaveAttribute("data-open", "true");
   await expect(page.getByTestId("app-heading")).toContainText("Gudstjeneste");
 }
 
@@ -106,15 +103,18 @@ async function keepMiddle(page: Page) {
 async function goToExport(page: Page) {
   await page.getByTestId("editor-export-open").click();
   await expect(page.getByTestId("export-page")).toHaveAttribute(
-    "data-state",
-    "ready",
+    "data-open",
+    "true",
   );
 }
 
 /** Lukk eksportarket igjen (Escape), og la editoren stå. */
 async function closeExportSheet(page: Page) {
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("export-page")).toHaveCount(0);
+  await expect(page.getByTestId("export-page")).toHaveAttribute(
+    "data-open",
+    "false",
+  );
 }
 
 test.describe("editor", () => {
