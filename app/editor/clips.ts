@@ -8,20 +8,23 @@
 
 import { computed, signal } from "@preact/signals";
 
-import { nextMark, visibleMarks } from "./clip-core";
+import { nextMark, visibleMarks, type ClipRunRange } from "./clip-core";
 import { cuts, E, playheadSec } from "./model";
 import { seekTo } from "./playback";
 
-/** Merkene fra bakenden (sekunder), eller `null` før svaret er inne / når det ikke kan skannes. */
-export const clipMarksRaw = signal<number[] | null>(null);
+/** Klippeområdene fra bakenden (sekunder), eller `null` før svaret er inne / når det ikke kan skannes. */
+export const clipMarksRaw = signal<ClipRunRange[] | null>(null);
 
-/** Merkene som ikke ligger i et kutt. Tom liste til skannet er ferdig. */
+/** Merkene som vises: områdene begrenset til det som beholdes. Tom liste til skannet er ferdig. */
 export const clipMarks = computed(() =>
   visibleMarks(clipMarksRaw.value ?? [], cuts.value),
 );
 
 let scanFor = "";
 let retry = 0;
+/** Hvilket skann som er det siste bestilte: bare det kan sette svaret eller bestille på nytt, så
+ *  et avløst skann aldri legger et nytt oppå (ett skann i luften, ett ventende forsøk). */
+let scanGen = 0;
 /** Ventetid før et skann som bakenden avviste (opptak/eksport går) bestilles på nytt. */
 export const CLIP_SCAN_RETRY_MS = 4000;
 
@@ -33,22 +36,26 @@ export function ensureClipScan(): void {
   window.clearTimeout(retry);
   retry = 0;
   clipMarksRaw.value = null;
+  const gen = ++scanGen;
   void Promise.resolve(window.api.editorClipScan(token))
     .catch(() => null)
     .then((answer) => {
-      if (scanFor !== token) return;
+      if (gen !== scanGen || scanFor !== token) return;
       if (answer === "busy") {
         scanFor = "";
         retry = window.setTimeout(ensureClipScan, CLIP_SCAN_RETRY_MS);
         return;
       }
-      clipMarksRaw.value = answer ? answer.marksSec : null;
+      clipMarksRaw.value = answer
+        ? answer.runs.map((r) => ({ start: r.startSec, end: r.endSec }))
+        : null;
     });
 }
 
 /** Slipp skannet (fila lukkes). */
 export function resetClipScan(): void {
   scanFor = "";
+  scanGen++;
   window.clearTimeout(retry);
   retry = 0;
   clipMarksRaw.value = null;

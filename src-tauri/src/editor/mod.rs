@@ -1821,9 +1821,20 @@ fn level_plan_from(loud: &sundayrec_core::loudness::Loudness) -> LevelPlan {
 #[ts(export, export_to = "ClipScan.ts")]
 #[serde(rename_all = "camelCase")]
 pub struct ClipScan {
-    /// Seconds from the start of the source, ascending; hits closer than half a second are one
-    /// mark. Capped (`sundayrec_core::clip_scan::MAX_MARKS`).
-    pub marks_sec: Vec<f64>,
+    /// Runs of clipping, ascending; hits closer than half a second are one run (so a long
+    /// overload is one run from its first to its last hit). Capped
+    /// (`sundayrec_core::clip_scan::MAX_MARKS`). The page clamps them to the kept ranges.
+    pub runs: Vec<ClipRun>,
+}
+
+/// One run of clipping, seconds from the start of the source (`endSec == startSec` for a single
+/// hit).
+#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq)]
+#[ts(export, export_to = "ClipRun.ts")]
+#[serde(rename_all = "camelCase")]
+pub struct ClipRun {
+    pub start_sec: f64,
+    pub end_sec: f64,
 }
 
 /// Where the recording clips: one streamed decode of the whole source, no cuts and no chain
@@ -1842,9 +1853,15 @@ pub async fn clip_scan(input_path: &str) -> AppResult<ClipScan> {
         if !duration.is_finite() || duration <= 0.0 {
             return Err(AppError::Validation("invalid_duration".into()));
         }
-        let marks_sec =
-            pcm::scan_clips(&engine, input_path, duration, fmt, export_stall_ms()).await?;
-        Ok(ClipScan { marks_sec })
+        let runs = pcm::scan_clips(&engine, input_path, duration, fmt, export_stall_ms())
+            .await?
+            .into_iter()
+            .map(|r| ClipRun {
+                start_sec: r.start_sec,
+                end_sec: r.end_sec,
+            })
+            .collect();
+        Ok(ClipScan { runs })
     };
     until_superseded(clip_epoch(), work)
         .await
@@ -5532,12 +5549,14 @@ mod tests {
                 unsafe { std::env::remove_var("SUNDAYREC_FFMPEG") };
                 r.expect("the scan should run")
             };
-            assert_eq!(scan.marks_sec.len(), 1, "got {:?}", scan.marks_sec);
+            assert_eq!(scan.runs.len(), 1, "got {:?}", scan.runs);
             assert!(
-                (scan.marks_sec[0] - 1.0).abs() < 0.1,
+                (scan.runs[0].start_sec - 1.0).abs() < 0.1,
                 "got {:?}",
-                scan.marks_sec
+                scan.runs
             );
+            // The overdriven stretch is 1.0–1.2 s: the run reaches the end of it.
+            assert!(scan.runs[0].end_sec > 1.1, "got {:?}", scan.runs);
         }
 
         /// REAL peaks over a real 2 s source: 100 buckets/second means 200 peaks,

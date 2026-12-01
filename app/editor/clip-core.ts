@@ -1,8 +1,9 @@
 /**
  * Klippmerkene — ren logikk («Låst skjerm»).
  *
- * Bakenden (`editor_clip_scan`) sier hvor OPPTAKET selv nådde full utstyring. Her avgjøres hvilke
- * av dem som vises (ikke de som ligger i et kutt) og hvor «Klipper · N» hopper til.
+ * Bakenden (`editor_clip_scan`) sier hvor OPPTAKET selv nådde full utstyring, som områder
+ * (første til siste treff). Her avgjøres hva som vises (områdene begrenset til det som beholdes)
+ * og hvor «Klipper · N» hopper til.
  */
 
 export interface CutRange {
@@ -10,12 +11,40 @@ export interface CutRange {
   end: number;
 }
 
-/** Merkene som ikke ligger inne i et fjernet område. Stigende rekkefølge beholdes. */
+/** Et område der opptaket klipper (sekunder); `end === start` for ett enkelt treff. */
+export interface ClipRunRange {
+  start: number;
+  end: number;
+}
+
+/**
+ * Merkene som vises: hvert klippeområde BEGRENSET til det som beholdes. Et område som starter
+ * i et kutt og fortsetter inn i lyd som blir med, viser et merke der den beholdte biten starter
+ * (kuttets slutt); et område som er helt kuttet, viser ingenting. Stigende rekkefølge beholdes.
+ * Kuttets slutt hører ikke til kuttet (halvåpent), som ellers i redigeringen.
+ */
 export function visibleMarks(
-  marks: readonly number[],
+  runs: readonly ClipRunRange[],
   cuts: readonly CutRange[],
 ): number[] {
-  return marks.filter((m) => !cuts.some((c) => m >= c.start && m < c.end));
+  const sorted = [...cuts].sort((a, b) => a.start - b.start);
+  const out: number[] = [];
+  for (const run of runs) {
+    let at = run.start; // starten på den beholdte biten vi er i
+    let open = true;
+    for (const c of sorted) {
+      if (c.end <= at) continue;
+      if (c.start > run.end) break;
+      if (c.start > at) out.push(at); // biten [at, c.start) beholdes
+      at = Math.max(at, c.end);
+      if (at > run.end) {
+        open = false;
+        break;
+      }
+    }
+    if (open) out.push(at);
+  }
+  return out;
 }
 
 /** Margen mot spillehodet: et merke man står på regnes ikke som «neste». */

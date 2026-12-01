@@ -340,7 +340,7 @@ test.describe("klippmerker", () => {
   test("et opptak som ikke klipper har ingen merker og en rolig lampe", async ({
     page,
   }) => {
-    await openEditor(page, { editor_clip_scan: { marksSec: [] } });
+    await openEditor(page, { editor_clip_scan: { runs: [] } });
     await expect(page.getByTestId("editor-clip-mark")).toHaveCount(0);
     await expect(page.getByTestId("editor-clip-lamp")).toContainText(
       "Ingen klipping",

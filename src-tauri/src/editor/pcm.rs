@@ -694,7 +694,7 @@ pub(super) async fn scan_clips(
     source_duration: f64,
     fmt: PcmFormat,
     stall_ms: u64,
-) -> AppResult<Vec<f64>> {
+) -> AppResult<Vec<sundayrec_core::clip_scan::ClipRun>> {
     let keeps = sundayrec_core::editor::build_keeps(&[], source_duration);
     let program = Program::new(source, &keeps, source_duration, fmt);
     let total_frames = program.frames();

@@ -1645,8 +1645,8 @@ const api: Record<string, unknown> = {
         : null;
     }
   },
-  /** Where the recording itself clips: seconds from the start of the file, hits within half a
-   *  second merged (one streamed pass, no cuts). `"busy"` while a recording or export runs
+  /** Where the recording itself clips: runs (first to last hit, seconds from the start of the
+   *  file), hits within half a second merged (one streamed pass, no cuts). `"busy"` while a recording or export runs
    *  (`clip_scan_busy` / `clip_scan_superseded`: try again later), `null` when it cannot be
    *  scanned — both QUIETLY, no toast. */
   editorClipScan: async (
@@ -1654,7 +1654,7 @@ const api: Record<string, unknown> = {
   ): Promise<ClipScan | "busy" | null> => {
     try {
       const scan = await invoke<ClipScan>("editor_clip_scan", { sourceToken });
-      return scan && Array.isArray(scan.marksSec) ? scan : null;
+      return scan && Array.isArray(scan.runs) ? scan : null;
     } catch (e) {
       const text = ipcErrText(e);
       return text.includes("clip_scan_busy") ||

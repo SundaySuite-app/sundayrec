@@ -102,7 +102,7 @@ export function editorFixtures(over: Fixtures = {}): Fixtures {
     // vil se «bakenden kan ikke» overstyrer med `null`.
     editor_level_plan: LEVEL_PLAN,
     // Klippmerker: tre steder opptaket selv klipper (sekunder). En spec uten merker overstyrer med
-    // `{ marksSec: [] }`.
+    // `{ runs: [] }`.
     editor_clip_scan: CLIP_SCAN,
     editor_playback_set_gain: fn(`(args) => {
       (window.__E2E_GAINS__ ||= []).push(args.db);
@@ -120,7 +120,10 @@ export function editorFixtures(over: Fixtures = {}): Fixtures {
 
 /** `editor_clip_scan` — typed as the generated `ClipScan` binding. */
 export const CLIP_SCAN: ClipScan = {
-  marksSec: [0.2 * DURATION, 0.5 * DURATION, 0.8 * DURATION],
+  runs: [0.2, 0.5, 0.8].map((f) => ({
+    startSec: f * DURATION,
+    endSec: f * DURATION + 0.3,
+  })),
 };
 
 /** `editor_level_plan` — typed as the generated `LevelPlan` binding. */

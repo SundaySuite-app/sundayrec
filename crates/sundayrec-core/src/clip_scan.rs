@@ -13,14 +13,23 @@ pub const MERGE_SECS: f64 = 0.5;
 /// The most marks one scan keeps: a recording that clips this often needs no more flags.
 pub const MAX_MARKS: usize = 5_000;
 
+/// One mark: a run of clipping, seconds from the start of the source. `end_sec == start_sec`
+/// for a single hit.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClipRun {
+    pub start_sec: f64,
+    pub end_sec: f64,
+}
+
 /// Streaming clip scanner: feed planar blocks in order, then [`finish`](Self::finish).
 #[derive(Debug, Clone)]
 pub struct ClipScanner {
     rate: f64,
     merge_frames: u64,
     frame: u64,
-    last_hit: Option<u64>,
-    marks: Vec<f64>,
+    /// The run being built: first and last hit, in frames.
+    open: Option<(u64, u64)>,
+    runs: Vec<ClipRun>,
 }
 
 impl ClipScanner {
@@ -31,8 +40,19 @@ impl ClipScanner {
             rate,
             merge_frames: (MERGE_SECS * rate).round() as u64,
             frame: 0,
-            last_hit: None,
-            marks: Vec::new(),
+            open: None,
+            runs: Vec::new(),
+        }
+    }
+
+    fn close(&mut self) {
+        if let Some((start, end)) = self.open.take()
+            && self.runs.len() < MAX_MARKS
+        {
+            self.runs.push(ClipRun {
+                start_sec: start as f64 / self.rate,
+                end_sec: end as f64 / self.rate,
+            });
         }
     }
 
@@ -42,27 +62,34 @@ impl ClipScanner {
         for i in 0..frames {
             if planar.iter().any(|ch| ch[i].abs() >= CLIP_LEVEL) {
                 let at = self.frame + i as u64;
-                let joins = self
-                    .last_hit
-                    .is_some_and(|last| at - last <= self.merge_frames);
-                if !joins && self.marks.len() < MAX_MARKS {
-                    self.marks.push(at as f64 / self.rate);
+                match self.open {
+                    Some((start, last)) if at - last <= self.merge_frames => {
+                        self.open = Some((start, at));
+                    }
+                    _ => {
+                        self.close();
+                        self.open = Some((at, at));
+                    }
                 }
-                self.last_hit = Some(at);
             }
         }
         self.frame += frames as u64;
     }
 
-    /// The marks, seconds from the start of the source, ascending.
-    pub fn finish(self) -> Vec<f64> {
-        self.marks
+    /// The runs, seconds from the start of the source, ascending.
+    pub fn finish(mut self) -> Vec<ClipRun> {
+        self.close();
+        self.runs
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn starts(runs: Vec<ClipRun>) -> Vec<f64> {
+        runs.iter().map(|r| r.start_sec).collect()
+    }
 
     fn block(rate: usize, secs: f64, hits: &[f64]) -> Vec<Vec<f32>> {
         let n = (secs * rate as f64) as usize;
@@ -84,7 +111,7 @@ mod tests {
     fn hits_become_marks_at_their_time() {
         let mut s = ClipScanner::new(1000);
         s.feed(&block(1000, 10.0, &[1.0, 5.25]));
-        assert_eq!(s.finish(), vec![1.0, 5.25]);
+        assert_eq!(starts(s.finish()), vec![1.0, 5.25]);
     }
 
     #[test]
@@ -92,7 +119,11 @@ mod tests {
         let mut s = ClipScanner::new(1000);
         // 2.0, 2.4 and 2.8 chain (each within 0.5 s of the one before), 4.0 is apart.
         s.feed(&block(1000, 10.0, &[2.0, 2.4, 2.8, 4.0]));
-        assert_eq!(s.finish(), vec![2.0, 4.0]);
+        let runs = s.finish();
+        assert_eq!(starts(runs.clone()), vec![2.0, 4.0]);
+        // The chained hits are ONE run that ends at its last hit.
+        assert_eq!(runs[0].end_sec, 2.8);
+        assert_eq!(runs[1].end_sec, 4.0);
     }
 
     #[test]
@@ -101,7 +132,7 @@ mod tests {
         s.feed(&block(1000, 1.0, &[0.999]));
         s.feed(&block(1000, 1.0, &[0.1]));
         // Block two starts at 1.0 s: the hit at 1.1 s is 0.2 s after the one at 0.999.
-        assert_eq!(s.finish(), vec![0.999]);
+        assert_eq!(starts(s.finish()), vec![0.999]);
     }
 
     #[test]
@@ -110,7 +141,7 @@ mod tests {
         let mut b = block(1000, 2.0, &[]);
         b[1][500] = -1.0;
         s.feed(&b);
-        assert_eq!(s.finish(), vec![0.5]);
+        assert_eq!(starts(s.finish()), vec![0.5]);
     }
 
     #[test]
