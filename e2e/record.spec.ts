@@ -873,6 +873,7 @@ test.describe("bakendens egne advarsler (backend://warning)", () => {
         params: {},
       }),
     ).toBeGreaterThan(0);
+    // Ett varsel: det står i linja.
     await expect(page.getByTestId("banner-backend-preroll-dead")).toContainText(
       "«Ta med lyd fra før Start» virker ikke akkurat nå",
     );
@@ -883,21 +884,12 @@ test.describe("bakendens egne advarsler (backend://warning)", () => {
       severity: "warn",
       params: { file: "2026-08-16.flac" },
     });
-    const recovery = page.getByTestId("banner-backend-recovery-skipped");
-    // Innsettingen skjer i SIDEN, av `params` — køen bærer fakta, ikke setninger.
-    await expect(recovery).toContainText("2026-08-16.flac");
-
     await emit(page, "backend-warning", {
       code: "disk_low",
       msg: null,
       severity: "warn",
       params: { freeBytes: "3221225472" },
     });
-    // 3 221 225 472 B = 3,0 GiB — regnet ut her, ikke gjettet av bakenden.
-    await expect(page.getByTestId("banner-backend-disk-low")).toContainText(
-      "3.0 GB",
-    );
-
     // …og enheten, som er `error` i Rust og derfor `role="alert"`.
     await emit(page, "backend-warning", {
       code: "device_missing",
@@ -905,23 +897,44 @@ test.describe("bakendens egne advarsler (backend://warning)", () => {
       severity: "error",
       params: { device: "Behringer X32" },
     });
+
+    // Varsellinja er ÉN linje («Låst skjerm»): alarmen (`role="alert"`) tar den, og de tre
+    // andre venter bak en ekte «+3»-knapp som åpner alle i et gardin.
     const device = page.getByTestId("banner-backend-device-missing");
     await expect(device).toContainText("Behringer X32");
     await expect(device).toHaveAttribute("data-tone", "bad");
+    await expect(page.getByTestId("banner-backend-preroll-dead")).toHaveCount(
+      0,
+    );
+    const more = page.getByTestId("record-notices-more");
+    await expect(more).toHaveText("+3");
+    await more.click();
 
-    // Fire koder, fire varsler — ingen som erstattet en annen. Varsellinja er
-    // ÉN linje («Låst skjerm»): det første står der, de tre andre venter bak
-    // det (i treet, usynlige) og avvises ett etter ett.
-    const first = page.getByTestId("banner-backend-preroll-dead");
-    await expect(first).toBeVisible();
-    await expect(recovery).toBeAttached();
-    await expect(recovery).toBeHidden();
-    await first.getByRole("button").click();
-    await expect(first).toHaveCount(0);
-    await expect(recovery).toBeVisible();
+    // Fire koder, fire varsler — ingen som erstattet en annen, alle i full form.
+    const curtain = page.getByTestId("notices-curtain");
+    await expect(curtain).toHaveAttribute("data-open", "true");
+    await expect(
+      curtain.getByTestId("banner-backend-preroll-dead"),
+    ).toBeVisible();
+    // Innsettingen skjer i SIDEN, av `params` — køen bærer fakta, ikke setninger.
+    await expect(
+      curtain.getByTestId("banner-backend-recovery-skipped"),
+    ).toContainText("2026-08-16.flac");
+    // 3 221 225 472 B = 3,0 GiB — regnet ut her, ikke gjettet av bakenden.
+    await expect(curtain.getByTestId("banner-backend-disk-low")).toContainText(
+      "3.0 GB",
+    );
+    await expect(
+      curtain.getByTestId("banner-backend-device-missing"),
+    ).toBeVisible();
 
-    await page.getByTestId("banner-backend-recovery-skipped-dismiss").click();
-    await page.getByTestId("banner-backend-disk-low-dismiss").click();
+    // Avvis dem ett etter ett fra gardinet; når ett er igjen, lukkes det og varselet står i linja.
+    await curtain.getByTestId("banner-backend-preroll-dead-dismiss").click();
+    await curtain
+      .getByTestId("banner-backend-recovery-skipped-dismiss")
+      .click();
+    await curtain.getByTestId("banner-backend-disk-low-dismiss").click();
+    await expect(curtain).toHaveAttribute("data-open", "false");
     await expect(device).toBeVisible();
     await page.getByTestId("banner-backend-device-missing-dismiss").click();
     await expect(device).toHaveCount(0);
