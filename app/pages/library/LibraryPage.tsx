@@ -75,6 +75,8 @@ import { openInEditor } from "../../editor/entry";
 import { openFile, pickAndOpen } from "../../editor/loader";
 import { locale, t, tf } from "../../i18n";
 import { navigate } from "../../router/router";
+import { activeDialog } from "../../ui/dialog";
+import { openCurtainId } from "../../ui/Curtain/curtain-core";
 import { currentOs } from "../../state/platform-core";
 import { forgetMovedPath as forgetFinishedRecording } from "../../state/recording";
 import { loadRecordingCount, recordings } from "../../state/recordings";
@@ -600,6 +602,15 @@ function Row({
  * Ingen dato i det hele tatt ⇒ filnavnet er tittelen. En rad som bare sier «—»
  * er en rad man ikke kan kjenne igjen.
  */
+/** Lukk detaljpanelet og gi fokus tilbake til raden som var valgt (knappen som åpnet det). */
+function closeDetails(close: () => void): void {
+  const row = document.querySelector<HTMLElement>(
+    '[data-testid="library-row"][data-selected="true"] [data-testid="library-row-select"]',
+  );
+  close();
+  requestAnimationFrame(() => row?.focus());
+}
+
 /**
  * Detaljpanelet til høyre (440 px, fast, som i skissen): hva opptaket er, og
  * de tre tingene man gjør med det — Rediger, vis i mappe, slett.
@@ -617,6 +628,24 @@ function Details({
   onClose: () => void;
   onDelete: () => void;
 }) {
+  const closeRef = useRef<HTMLButtonElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // Fokus inn når panelet åpnes (ikke når et annet valg bytter innholdet), og Esc lukker det —
+  // med fokus tilbake på raden som var valgt. Et spørsmål (sletting) eller et gardin over eier Esc.
+  useEffect(() => {
+    closeRef.current?.focus();
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (activeDialog.peek() !== null || openCurtainId() !== null) return;
+      event.preventDefault();
+      closeDetails(onCloseRef.current);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
   const canOpen = Boolean(row.entry.id);
   const lufs = formatLufs(row.loudnessLufs);
   const size = formatBytes(row.entry.fileSizeBytes ?? null, locale.value);
@@ -653,10 +682,11 @@ function Details({
         <button
           type="button"
           class={styles.iconBtn}
+          ref={closeRef}
           data-testid="library-details-close"
           aria-label={t("app.library.detailsClose")}
           title={t("app.library.detailsClose")}
-          onClick={onClose}
+          onClick={() => closeDetails(onClose)}
         >
           <Icon name="x" size={20} strokeWidth={2} />
         </button>
