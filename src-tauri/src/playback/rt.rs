@@ -140,6 +140,37 @@ pub struct Shared {
     pub gain_db_bits: AtomicU32,
     /// How long the last new chain took to warm up in its helper thread, milliseconds.
     pub warm_ms: AtomicU64,
+    /// The loudest output sample per channel (left, right) since the reporter last took it:
+    /// `f32::to_bits` of a non-negative magnitude, which orders like the float, so a plain
+    /// `fetch_max` keeps the maximum. Measured AFTER gain, limiter and fade: what reaches the
+    /// device. The reporter drains them with `swap(0)`.
+    pub peak_l_bits: AtomicU32,
+    pub peak_r_bits: AtomicU32,
+    /// Clip events on the output since the ring was made: runs of frames with a sample at or
+    /// above [`CLIP_LEVEL`], counted once per run.
+    pub clips: AtomicU64,
+}
+
+/// An output sample at or above this magnitude counts as clipping (−0.009 dBFS).
+pub const CLIP_LEVEL: f32 = 0.999;
+
+/// Peak tracking over one block, kept on the callback's stack: `(left, right, clip events)`.
+/// `in_clip` carries a clipping run across blocks so one long overload counts once.
+#[inline]
+fn block_peaks(block: &[f32], ch: usize, in_clip: &mut bool) -> (f32, f32, u64) {
+    let (mut pl, mut pr, mut clips) = (0.0f32, 0.0f32, 0u64);
+    for frame in block.chunks_exact(ch) {
+        let l = frame[0].abs();
+        let r = if ch > 1 { frame[1].abs() } else { l };
+        pl = pl.max(l);
+        pr = pr.max(r);
+        let hot = l >= CLIP_LEVEL || r >= CLIP_LEVEL;
+        if hot && !*in_clip {
+            clips += 1;
+        }
+        *in_clip = hot;
+    }
+    (pl, pr, clips)
 }
 
 /// Largest live offset either way, dB.
@@ -212,6 +243,8 @@ pub struct RtRenderer {
     lim_release: f32,
     /// Two-layer frames popped from the ring, before they are mixed. Allocated once.
     scratch: Vec<f32>,
+    /// The last frame handed to the device was clipping (see [`block_peaks`]).
+    in_clip: bool,
 }
 
 impl RtRenderer {
@@ -287,6 +320,7 @@ impl RtRenderer {
             } else {
                 Vec::new()
             },
+            in_clip: false,
         }
     }
 
@@ -461,6 +495,17 @@ impl RtRenderer {
                         for s in frame {
                             *s *= g;
                         }
+                    }
+                    let (pl, pr, clips) =
+                        block_peaks(&out[i * ch..(i + n) * ch], ch, &mut self.in_clip);
+                    self.shared
+                        .peak_l_bits
+                        .fetch_max(pl.to_bits(), Ordering::Relaxed);
+                    self.shared
+                        .peak_r_bits
+                        .fetch_max(pr.to_bits(), Ordering::Relaxed);
+                    if clips > 0 {
+                        self.shared.clips.fetch_add(clips, Ordering::Relaxed);
                     }
                     self.consumed += n as u64;
                     i += n;
@@ -1130,5 +1175,41 @@ pub(crate) mod tests {
         let _ = rig.run(8_000);
         let out = rig.run(2_000);
         assert!((out[1_999] - 0.1 * 10f32.powf(-6.0 / 20.0)).abs() < 1e-5);
+    }
+    /// The meter: peaks are measured on what is handed to the device, per channel, and a run
+    /// of hot frames is ONE clip event, however long.
+    #[test]
+    fn block_peaks_tracks_channels_and_counts_clip_runs() {
+        let mut in_clip = false;
+        // frames: (0.5, 0.1) (1.0, 0.2) (1.0, 0.0) (0.3, 0.9) (1.0, 1.0)
+        let b = [0.5, 0.1, -1.0, 0.2, 1.0, 0.0, 0.3, -0.9, 1.0, -1.0];
+        let (l, r, c) = block_peaks(&b, 2, &mut in_clip);
+        assert_eq!((l, r), (1.0, 1.0));
+        assert_eq!(c, 2, "frames 2-3 are one run, frame 5 another");
+        assert!(in_clip, "the run goes on into the next block");
+        let (_, _, c) = block_peaks(&[1.0, 1.0, 0.1, 0.1], 2, &mut in_clip);
+        assert_eq!(c, 0, "still the same overload");
+        let (l, r, c) = block_peaks(&[0.998, 0.5], 2, &mut in_clip);
+        assert_eq!(
+            (l, r, c),
+            (0.998, 0.5, 0),
+            "just under the line is not a clip"
+        );
+        let (l, r, _) = block_peaks(&[0.4], 1, &mut in_clip);
+        assert_eq!((l, r), (0.4, 0.4), "mono feeds both bars");
+    }
+
+    #[test]
+    fn the_callback_publishes_post_gain_peaks() {
+        let mut rig = Rig::new(2);
+        rig.start(1, 0);
+        rig.push(|_| 0.25, 4800);
+        rig.end(1);
+        rig.shared.set_gain_db(6.0); // 0.25 × 2 ≈ 0.5
+        let _ = rig.run(4800);
+        let l = f32::from_bits(rig.shared.peak_l_bits.swap(0, Ordering::Relaxed));
+        assert!(l > 0.45 && l < 0.55, "peak after gain, got {l}");
+        assert_eq!(rig.shared.peak_l_bits.load(Ordering::Relaxed), 0, "drained");
+        assert_eq!(rig.shared.clips.load(Ordering::Relaxed), 0);
     }
 }

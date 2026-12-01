@@ -79,6 +79,13 @@ pub enum PlaybackEvent {
     Xrun { total: u64 },
     /// The device failed (unplugged, taken) or the file could not be read.
     Error { message: String },
+    /// The loudest output sample per channel since the last meter event (linear, 0..), after
+    /// gain and limiter: what reaches the device. `clips` = clip events since the engine opened.
+    Meter {
+        peak_l: f32,
+        peak_r: f32,
+        clips: u64,
+    },
 }
 
 /// Counters for diagnosis and the runner.
@@ -453,7 +460,24 @@ fn report(
     let mut last_under = 0;
     let mut last_xrun = 0;
     let mut told_device = false;
+    let mut meter_was_live = false;
+    let mut last_clips = 0;
     loop {
+        let pl = f32::from_bits(shared.peak_l_bits.swap(0, Ordering::Relaxed));
+        let pr = f32::from_bits(shared.peak_r_bits.swap(0, Ordering::Relaxed));
+        let clips = shared.clips.load(Ordering::Relaxed);
+        let live = pl > 0.0 || pr > 0.0;
+        // Send while there is sound, once more when it stops (so the bars fall), and when the
+        // clip count moves.
+        if live || meter_was_live || clips != last_clips {
+            sink(PlaybackEvent::Meter {
+                peak_l: pl,
+                peak_r: pr,
+                clips,
+            });
+        }
+        meter_was_live = live;
+        last_clips = clips;
         let bits = shared.position_bits.load(Ordering::Acquire);
         let r#gen = shared.playing_gen.load(Ordering::Acquire);
         if r#gen != 0 && last_pos != Some((r#gen, bits)) {

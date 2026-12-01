@@ -71,6 +71,16 @@ pub enum EditorListenEvent {
     Xrun { total: u32 },
     /// The device or the file failed; the listening has stopped.
     Error { message: String },
+    /// What reaches the sound card, per channel (linear peak since the last event, after gain
+    /// and limiter) and how many times the output clipped since the session opened. ~30 a
+    /// second while there is sound.
+    Meter {
+        #[serde(rename = "peakL")]
+        peak_l: f32,
+        #[serde(rename = "peakR")]
+        peak_r: f32,
+        clips: u32,
+    },
     /// The processed copy is being prepared (the programme is measured through the chain):
     /// `pct` 0–100. Playing goes on «dry» meanwhile; the engine crossfades to the processed
     /// sound when `ChainReady` follows.
@@ -106,6 +116,15 @@ impl From<PlaybackEvent> for EditorListenEvent {
                 total: total as u32,
             },
             PlaybackEvent::Error { message } => Self::Error { message },
+            PlaybackEvent::Meter {
+                peak_l,
+                peak_r,
+                clips,
+            } => Self::Meter {
+                peak_l,
+                peak_r,
+                clips: clips as u32,
+            },
         }
     }
 }
