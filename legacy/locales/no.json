@@ -472,6 +472,11 @@
     "banner": {
       "errorTitle": "Opptaket ble avbrutt kl. {time}",
       "errorShow": "Vis opptaket",
+      "moreTitle": "Varsler",
+      "more": {
+        "one": "Vis {n} varsel til",
+        "other": "Vis {n} varsler til"
+      },
       "diskTitle": "Plass til {room}",
       "diskDesc": "Opptaket stopper når disken er full. Frigjør plass før søndag.",
       "diskFree": "Frigjør plass",

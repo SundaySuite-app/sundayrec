@@ -14,10 +14,9 @@
 }
 
 /*
- * Varsellinja: ÉN linje, fast høyde. Det første varselet står her kompakt; de
- * andre venter bak det (usynlige, ikke i tabrekkefølgen) og et «+N» teller dem.
- * Å avvise det første viser neste. `display: contents` flater ut
- * `RecordBanners`-beholderen slik at alle varsler er direkte barn.
+ * Varsellinja: ÉN linje, fast høyde. Det viktigste varselet står her kompakt
+ * (kvittering og alarmer først); finnes det flere, er «+N» en ekte knapp som
+ * åpner alle i et gardin (`notices.tsx`).
  */
 .notices {
   display: flex;
@@ -26,27 +25,36 @@
   gap: var(--sp-3);
   min-width: 0;
   padding: 0 var(--sp-6);
-  counter-reset: more;
 }
 
-.notices > :not(:first-child) {
-  position: absolute;
-  visibility: hidden;
-  width: 0;
-  height: 0;
-  overflow: hidden;
-  counter-increment: more;
+.noticeItem {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
 }
 
-.notices:has(> :nth-child(2))::after {
-  content: "+" counter(more);
+.noticeMore {
   flex: none;
+  min-height: 40px;
   padding: var(--sp-1) var(--sp-3);
+  border: 1px solid var(--line);
   border-radius: var(--r-pill);
   background: var(--raised);
   color: var(--ink-2);
+  font: inherit;
   font-size: var(--fs-sm);
   font-weight: 600;
+  cursor: pointer;
+}
+
+.noticeMore:hover {
+  color: var(--ink);
+}
+
+.noticeList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
 }
 
 .stage {

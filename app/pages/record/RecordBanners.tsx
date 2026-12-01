@@ -38,6 +38,7 @@ import {
   qualityReasonSuffix,
   spanOfMinutes,
 } from "./record-core";
+import type { Notice } from "./notices";
 import { spanText } from "./span-text";
 
 // ── Bannerne (canvas sett 7) ────────────────────────────────────────────────
@@ -48,7 +49,7 @@ import { spanText } from "./span-text";
  * Rekkefølgen er hvor mye det haster: noe som ER tapt først, så det som
  * stopper søndagen, så det som stoppet forrige søndag.
  */
-export function RecordBanners() {
+export function recordBannerNotices(): Notice[] {
   // BARE opptakssidens egne. Køen er delt, og P3 la til `update`, som ikke
   // hører til noen side og derfor rendres av skallet — over hvilken side som
   // enn står. Et filter og ikke en else-gren: en nøkkel som havnet her uten å
@@ -65,14 +66,16 @@ export function RecordBanners() {
   const state = nextRecording.value;
   const room = currentRoomMinutes();
   const lowDisk = room !== null && room < LOW_DISK_MINUTES;
+  const out: Notice[] = [];
 
-  return (
-    <>
-      {list.map((entry) =>
-        entry.key === "recording-error" ? (
+  for (const entry of list) {
+    if (entry.key === "recording-error") {
+      out.push({
+        key: entry.key,
+        kind: "alert",
+        render: (compact) => (
           <Banner
-            compact
-            key={entry.key}
+            compact={compact}
             tone="bad"
             testId="banner-recording-error"
             title={tf("app.banner.errorTitle", {
@@ -94,10 +97,15 @@ export function RecordBanners() {
               </Button>
             }
           />
-        ) : (
+        ),
+      });
+    } else {
+      out.push({
+        key: entry.key,
+        kind: "alert",
+        render: (compact) => (
           <Banner
-            compact
-            key={entry.key}
+            compact={compact}
             tone="bad"
             testId="banner-recording-quality"
             title={tf("recording.qualityAlarm", {
@@ -117,25 +125,36 @@ export function RecordBanners() {
             }
           />
         ),
-      )}
+      });
+    }
+  }
 
-      {warnings.map((entry) => (
+  for (const entry of warnings) {
+    out.push({
+      key: entry.key,
+      // Bakendens egen alvorlighetsgrad, ikke vår gjetning. `error` er
+      // `role="alert"`: en mikser som ikke er i huset en halvtime før et
+      // planlagt opptak SKAL avbryte det skjermleseren holder på med.
+      kind: entry.severity === "error" ? "alert" : "other",
+      render: (compact) => (
         <Banner
-          compact
-          key={entry.key}
-          // Bakendens egen alvorlighetsgrad, ikke vår gjetning. `error` er
-          // `role="alert"`: en mikser som ikke er i huset en halvtime før et
-          // planlagt opptak SKAL avbryte det skjermleseren holder på med.
+          compact={compact}
           tone={entry.severity === "error" ? "bad" : "warn"}
           testId={`banner-${entry.key}`}
           title={warningText(entry.code, entry.msg, entry.params)}
           onDismiss={() => dismissBanner(entry.key)}
         />
-      ))}
+      ),
+    });
+  }
 
-      {notificationsOff(planHealth.value) && !notifyBannerDismissed.value ? (
+  if (notificationsOff(planHealth.value) && !notifyBannerDismissed.value) {
+    out.push({
+      key: "notify-off",
+      kind: "other",
+      render: (compact) => (
         <Banner
-          compact
+          compact={compact}
           tone="warn"
           testId="banner-notify-off"
           title={t("app.banner.notifyOffTitle")}
@@ -158,11 +177,17 @@ export function RecordBanners() {
             </Button>
           }
         />
-      ) : null}
+      ),
+    });
+  }
 
-      {lowDisk ? (
+  if (lowDisk) {
+    out.push({
+      key: "low-disk",
+      kind: "other",
+      render: (compact) => (
         <Banner
-          compact
+          compact={compact}
           tone="warn"
           testId="banner-low-disk"
           title={tf("app.banner.diskTitle", {
@@ -181,11 +206,17 @@ export function RecordBanners() {
             </Button>
           }
         />
-      ) : null}
+      ),
+    });
+  }
 
-      {state.missed.length > 0 ? (
+  if (state.missed.length > 0) {
+    out.push({
+      key: "missed",
+      kind: "other",
+      render: (compact) => (
         <Banner
-          compact
+          compact={compact}
           tone="warn"
           testId="banner-missed"
           title={tf("app.banner.missedTitle", {
@@ -216,11 +247,17 @@ export function RecordBanners() {
             </Button>
           }
         />
-      ) : null}
+      ),
+    });
+  }
 
-      {state.preflight.length > 0 ? (
+  if (state.preflight.length > 0) {
+    out.push({
+      key: "preflight",
+      kind: "other",
+      render: (compact) => (
         <Banner
-          compact
+          compact={compact}
           tone="warn"
           testId="banner-preflight"
           title={preflightHeadline(state.preflight)}
@@ -231,9 +268,11 @@ export function RecordBanners() {
           detail={state.preflight.map(preflightText).join(DOT)}
           onDismiss={dismissPreflight}
         />
-      ) : null}
-    </>
-  );
+      ),
+    });
+  }
+
+  return out;
 }
 
 /** «{n} feil må rettes før opptaket» / «{n} ting å se på». Katalognøklene er

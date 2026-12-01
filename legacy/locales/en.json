@@ -472,6 +472,11 @@
     "banner": {
       "errorTitle": "The recording was interrupted at {time}",
       "errorShow": "Show recording",
+      "moreTitle": "Notices",
+      "more": {
+        "one": "Show {n} more notice",
+        "other": "Show {n} more notices"
+      },
       "diskTitle": "Room for {room}",
       "diskDesc": "The recording stops when the disk is full. Free up space before Sunday.",
       "diskFree": "Free up space",

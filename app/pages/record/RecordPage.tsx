@@ -71,8 +71,9 @@ import { useCameraToggle } from "./CameraControls";
 import { CameraStage } from "./CameraStage";
 import { FirstRunHints } from "./FirstRunHints";
 import { nativeErrorSuffixFromText, sourceState } from "./record-core";
-import { RecordBanners } from "./RecordBanners";
-import { Consent, Done } from "./RecordDone";
+import { NoticeLine } from "./notices";
+import { recordBannerNotices } from "./RecordBanners";
+import { useConsentNotice, useDoneNotice } from "./RecordDone";
 import styles from "./RecordPage.module.css";
 import { pickForSource } from "./source-pick";
 import { SourceControl } from "./SourceChip";
@@ -197,16 +198,20 @@ export function RecordPage() {
     }
   }, [armed, source.canStart, live]);
 
+  const consentNotice = useConsentNotice();
+  const doneNotice = useDoneNotice();
+  const notices = [
+    ...recordBannerNotices(),
+    ...(consentNotice ? [consentNotice] : []),
+    ...(doneNotice ? [doneNotice] : []),
+  ];
+
   const showMeter = !(live || starting);
   const sourceBlocked = source.kind === "no-source";
 
   return (
     <div class={styles.page} data-record-page>
-      <div data-testid="record-notices" class={styles.notices}>
-        <RecordBanners />
-        <Consent />
-        <Done />
-      </div>
+      <NoticeLine notices={notices} />
 
       <div class={styles.stage}>
         <div class={styles.listening}>

@@ -20,6 +20,7 @@ import { Button } from "../../ui/Button/Button";
 import { ConsentCard } from "../../ui/ConsentCard/ConsentCard";
 import { reveal, revealLabel } from "../../ui/reveal";
 import { showTelemetryPreview } from "../settings/gear/TelemetryRow";
+import type { Notice } from "./notices";
 import { basename, formatBytes, spanOfSeconds } from "./record-core";
 import styles from "./record.module.css";
 import { spanText } from "./span-text";
@@ -32,7 +33,7 @@ import { spanText } from "./span-text";
  * `needsPrompt` er bakendens svar, ikke vårt: den er sann når ingen har svart
  * ennå, OG igjen den dagen omfanget utvides — også for den som sa nei sist.
  */
-export function Consent() {
+export function useConsentNotice(): Notice | null {
   const [consent, setConsent] = useState<TelemetryConsent | null>(null);
 
   useEffect(() => {
@@ -45,14 +46,18 @@ export function Consent() {
   }, []);
 
   if (consent?.needsPrompt !== true) return null;
-  return (
-    <ConsentCard
-      compact
-      status={consent.status}
-      onExplain={() => void showTelemetryPreview()}
-      onAnswered={() => setConsent({ ...consent, needsPrompt: false })}
-    />
-  );
+  return {
+    key: "consent",
+    kind: "other",
+    render: (compact) => (
+      <ConsentCard
+        compact={compact}
+        status={consent.status}
+        onExplain={() => void showTelemetryPreview()}
+        onAnswered={() => setConsent({ ...consent, needsPrompt: false })}
+      />
+    ),
+  };
 }
 
 // ── Kvitteringen (2.6) ──────────────────────────────────────────────────────
@@ -110,7 +115,7 @@ function finishedRowId(
   return loaded?.path === finished.path ? (loaded.id ?? null) : null;
 }
 
-export function Done() {
+export function useDoneNotice(): Notice | null {
   const finished = finishedRecording.value;
   const rows = lastRecording.value;
 
@@ -145,63 +150,67 @@ export function Done() {
     .filter(Boolean)
     .join(DOT);
 
-  return (
-    <section
-      data-testid="record-done"
-      data-tone="good"
-      aria-label={t("app.done.title")}
-      class={styles.done}
-    >
-      <span class={styles.doneText}>
-        <span data-testid="record-done-title" class={styles.doneTitle}>
-          {t("app.done.title")}
-        </span>
-        <span data-testid="record-done-file" class={styles.doneFile}>
-          {row?.filename ?? basename(finished.path)}
-        </span>
-        {meta ? (
-          <span data-testid="record-done-description" class={styles.doneMeta}>
-            {meta}
+  return {
+    key: "done",
+    kind: "done",
+    render: (compact) => (
+      <section
+        data-testid="record-done"
+        data-tone="good"
+        aria-label={t("app.done.title")}
+        class={`${styles.done} ${compact ? "" : styles.doneFull}`}
+      >
+        <span class={styles.doneText}>
+          <span data-testid="record-done-title" class={styles.doneTitle}>
+            {t("app.done.title")}
           </span>
-        ) : null}
-      </span>
-      <div class={styles.doneActions}>
-        {/*
+          <span data-testid="record-done-file" class={styles.doneFile}>
+            {row?.filename ?? basename(finished.path)}
+          </span>
+          {meta ? (
+            <span data-testid="record-done-description" class={styles.doneMeta}>
+              {meta}
+            </span>
+          ) : null}
+        </span>
+        <div class={styles.doneActions}>
+          {/*
           Uten rad finnes ingenting å åpne eller vise, og knappene sier det
           (som i biblioteket) i stedet for å lukke seg uten et ord.
         */}
-        <Button
-          variant="primary"
-          disabled={!rowId}
-          disabledReason={t("app.done.revealFailed")}
-          testId="record-done-edit"
-          onClick={() =>
-            openInEditor(
-              rowId ?? undefined,
-              row?.startedAt ?? row?.timestamp ?? null,
-              basename(finished.path),
-            )
-          }
-        >
-          {t("editor.promptOpen")}
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={!rowId}
-          disabledReason={t("app.done.revealFailed")}
-          testId="record-done-reveal"
-          onClick={() => void reveal(rowId)}
-        >
-          {revealLabel()}
-        </Button>
-        <Button
-          variant="ghost"
-          testId="record-done-ok"
-          onClick={dismissFinishedRecording}
-        >
-          {t("app.done.ok")}
-        </Button>
-      </div>
-    </section>
-  );
+          <Button
+            variant="primary"
+            disabled={!rowId}
+            disabledReason={t("app.done.revealFailed")}
+            testId="record-done-edit"
+            onClick={() =>
+              openInEditor(
+                rowId ?? undefined,
+                row?.startedAt ?? row?.timestamp ?? null,
+                basename(finished.path),
+              )
+            }
+          >
+            {t("editor.promptOpen")}
+          </Button>
+          <Button
+            variant="secondary"
+            disabled={!rowId}
+            disabledReason={t("app.done.revealFailed")}
+            testId="record-done-reveal"
+            onClick={() => void reveal(rowId)}
+          >
+            {revealLabel()}
+          </Button>
+          <Button
+            variant="ghost"
+            testId="record-done-ok"
+            onClick={dismissFinishedRecording}
+          >
+            {t("app.done.ok")}
+          </Button>
+        </div>
+      </section>
+    ),
+  };
 }

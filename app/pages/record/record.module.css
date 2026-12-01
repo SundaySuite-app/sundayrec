@@ -162,3 +162,20 @@
   flex: none;
   gap: var(--sp-2);
 }
+
+/* Samme kvittering i varselgardinet: full form, tekst får brytes. */
+.doneFull {
+  flex-wrap: wrap;
+}
+
+.doneFull .doneText {
+  flex-wrap: wrap;
+  white-space: normal;
+}
+
+.doneFull .doneFile,
+.doneFull .doneMeta {
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}

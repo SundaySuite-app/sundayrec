@@ -794,6 +794,61 @@ test.describe("bannerne på opptakssiden", () => {
     );
     await expect(page.getByTestId("setup-folder")).toBeVisible();
   });
+
+  test("kvitteringen går foran lavt-disk-varselet, og «+N» åpner resten i gardinet", async ({
+    page,
+  }) => {
+    await spyEvents(page);
+    await boot(page, {
+      fixtures: {
+        ...FIXTURES,
+        get_disk_space: { freeBytes: 200_000_000, totalBytes: 500e9 },
+        recordings_list: [
+          recordingRow({
+            file_path: "/Users/test/Opptak/2026-08-23.mp3",
+            duration_ms: 3_734_000,
+            byte_size: 112_000_000,
+          }),
+        ],
+      },
+      settings: { ...CHOSEN, saveFolder: "/Users/test/Opptak" },
+      goto: "record",
+    });
+    await expect(page.getByTestId("banner-low-disk")).toBeVisible();
+    await page.getByTestId("record-start").click();
+    await expect(page.getByTestId("recording-overlay")).toBeVisible();
+    await emit(page, "recording-finished", {
+      path: "/Users/test/Opptak/2026-08-23.mp3",
+      file_path: "/Users/test/Opptak/2026-08-23.mp3",
+      has_video: false,
+    });
+
+    // Kvitteringen er først: synlig, fokusert og klikkbar — ikke bak en usynlig
+    // «+1».
+    const done = page.getByTestId("record-done");
+    await expect(done).toBeVisible();
+    await expect(done).toBeFocused();
+    await expect(page.getByTestId("record-done-edit")).toBeEnabled();
+    await expect(page.getByTestId("banner-low-disk")).toHaveCount(0);
+
+    // «+1» er en ekte knapp med navn, og åpner begge i gardinet.
+    const more = page.getByTestId("record-notices-more");
+    await expect(more).toHaveText("+1");
+    await expect(more).toHaveAccessibleName("Vis 1 varsel til");
+    await more.click();
+    const curtain = page.getByTestId("notices-curtain");
+    await expect(curtain).toHaveAttribute("data-open", "true");
+    await expect(curtain.getByTestId("banner-low-disk")).toBeVisible();
+    await expect(curtain.getByTestId("banner-low-disk-free")).toBeVisible();
+    await expect(curtain.getByTestId("record-done")).toBeVisible();
+
+    // Handlingene virker fra gardinet.
+    await curtain.getByTestId("banner-low-disk-free").click();
+    await expect(page.getByTestId("main")).toHaveAttribute(
+      "data-panel",
+      "source-more",
+    );
+  });
 });
 
 test.describe("bakendens egne advarsler (backend://warning)", () => {
