@@ -186,6 +186,8 @@
  */
 .main[data-editor="true"] {
   padding-inline: var(--pad-editor-x);
+  /* «Låst skjerm»: redigeringen fyller høyden, så luften over og under er knappere. */
+  padding-block: var(--editor-pad-y);
 }
 
 .main[data-editor="true"] > * {

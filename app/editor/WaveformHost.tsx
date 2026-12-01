@@ -59,6 +59,7 @@ import {
   selection,
   viewport,
 } from "./model";
+import { clipMarks } from "./clips";
 import { gainLinear } from "./level-core";
 import { effectiveGain, listenSide } from "./sound";
 import { spanLabel } from "./span";
@@ -81,7 +82,7 @@ const HANDLE_KEYS = new Set([
   "End",
 ]);
 
-export function WaveformHost({ compact = false }: { compact?: boolean }) {
+export function WaveformHost() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
   const waveRef = useRef<HTMLDivElement | null>(null);
@@ -159,11 +160,7 @@ export function WaveformHost({ compact = false }: { compact?: boolean }) {
 
   return (
     <div class={styles.waveWrap}>
-      <div
-        ref={waveRef}
-        class={`${styles.wave} ${compact ? styles.waveCompact : styles.waveTall}`}
-        data-testid="editor-wave"
-      >
+      <div ref={waveRef} class={styles.wave} data-testid="editor-wave">
         <canvas
           ref={canvasRef}
           // Bølgeformen er en tegning av lyd. Den tilgjengelige utgaven av det
@@ -178,6 +175,7 @@ export function WaveformHost({ compact = false }: { compact?: boolean }) {
         />
         <CutRegions />
         <SilenceRegions />
+        <ClipMarks />
         <KeepWindow />
         <canvas
           ref={minimapRef}
@@ -196,6 +194,36 @@ export function WaveformHost({ compact = false }: { compact?: boolean }) {
 function syncBoth(canvas: HTMLCanvasElement, minimap: HTMLCanvasElement): void {
   syncCanvasSize(canvas);
   syncCanvasSize(minimap);
+}
+
+// ── Klippmerkene ────────────────────────────────────────────────────────────
+
+/**
+ * Små røde merker øverst på bølgeformen der OPPTAKET selv klipper (`editor_clip_scan`). Merker
+ * i et kutt vises ikke (`clipMarks`), og merker utenfor utsnittet tegnes ikke.
+ */
+function ClipMarks() {
+  const marks = clipMarks.value;
+  const view = viewport.value;
+  const visible = view.end - view.start;
+  if (marks.length === 0 || visible <= 0) return null;
+  return (
+    <>
+      {marks.map((sec) => {
+        const at = ((sec - view.start) / visible) * 100;
+        if (at < 0 || at > 100) return null;
+        return (
+          <span
+            key={sec}
+            class={styles.clipMark}
+            data-testid="editor-clip-mark"
+            title={t("app.editor.clipMark")}
+            style={{ left: `${at}%` }}
+          />
+        );
+      })}
+    </>
+  );
 }
 
 // ── Gullvinduet ─────────────────────────────────────────────────────────────

@@ -21,6 +21,8 @@ import {
   snapDb,
   TRIM_MAX_DB,
   TRIM_MIN_DB,
+  formatLevelNumber,
+  measuredAfter,
 } from "./level-core";
 
 describe("valget", () => {
@@ -119,5 +121,33 @@ describe("trengs det en kjede for «Etter»?", () => {
   });
   it("nei når «Etter» er lik «Før»", () => {
     expect(needsChain(false, off, 0)).toBe(false);
+  });
+});
+
+describe("«Målt»: programmet etter nivåtrinnet", () => {
+  const plan = {
+    integratedLufs: -25.5,
+    truePeakDb: -8,
+    measurable: true,
+  };
+  it("legger gevinsten på lydstyrke og topp", () => {
+    const m = measuredAfter(plan, 9.5);
+    expect(m?.lufs).toBeCloseTo(-16);
+    expect(m?.peakDbtp).toBe(-1);
+    expect(m?.limited).toBe(true);
+  });
+  it("uten begrenser når toppen holder seg under −1 dBTP", () => {
+    const m = measuredAfter({ ...plan, truePeakDb: -20 }, 9.5);
+    expect(m?.peakDbtp).toBeCloseTo(-10.5);
+    expect(m?.limited).toBe(false);
+  });
+  it("stille opptak har ingen tall", () => {
+    expect(measuredAfter({ ...plan, measurable: false }, 0)).toBeNull();
+  });
+  it("tallformat: komma og ekte minus", () => {
+    expect(formatLevelNumber(-25.54)).toBe("−25,5");
+    expect(formatLevelNumber(-16, ".")).toBe("−16.0");
+    expect(formatLevelNumber(3)).toBe("3,0");
+    expect(formatLevelNumber(Number.NaN)).toBe("");
   });
 });

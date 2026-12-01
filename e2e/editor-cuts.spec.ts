@@ -3,6 +3,10 @@ import { test, expect, type Page } from "@playwright/test";
 import { boot, fn, SETTLED_SETTINGS, type Fixtures } from "./harness";
 import { DURATION, editorFixtures, RECORDING_ID } from "./editor-fixtures";
 
+// Den romslige formen (1440×900): Juster og «Podkastklar» står i verktøyraden. Den komprimerte
+// formen (1280×720) har `e2e/editor-locked.spec.ts`.
+test.use({ viewport: { width: 1440, height: 900 } });
+
 // REDIGER (E7) — klipp i bølgeformen, stillhetsforslag og bildet.
 //
 // Det dette nivået beviser er SKJØTEN: at et drag over canvaset gir en markering
@@ -69,15 +73,16 @@ test.describe("klipp i bølgeformen", () => {
     await expect(page.getByTestId("editor-selection-length")).toHaveText(
       "1 min 0 s",
     );
-    await expect(page.getByTestId("editor-cut-row")).toHaveCount(0);
+    await expect(page.getByTestId("editor-cut-region")).toHaveCount(0);
     await expect(page.getByTestId("editor-cut-region")).toHaveCount(0);
 
     await page.getByTestId("editor-selection-cut").click();
 
     await expect(page.getByTestId("editor-selection")).toHaveCount(0);
-    await expect(page.getByTestId("editor-cut-row")).toHaveCount(1);
+    await expect(page.getByTestId("editor-cut-region")).toHaveCount(1);
     // Piksler runder: «0:02:59» og «0:03:00», «0:03:59» og «0:04:00» er det samme draget.
-    await expect(page.getByTestId("editor-cut-range")).toHaveText(
+    await expect(page.getByTestId("editor-cut-region")).toHaveAttribute(
+      "data-range",
       /^0:0(2:5\d|3:0\d) – 0:0(3:5\d|4:0\d)$/,
     );
     // Skravert område med en rund «angre»-knapp.
@@ -93,7 +98,7 @@ test.describe("klipp i bølgeformen", () => {
     await expect(page.getByTestId("editor-selection")).toBeVisible();
     await page.getByTestId("editor-selection-cancel").click();
     await expect(page.getByTestId("editor-selection")).toHaveCount(0);
-    await expect(page.getByTestId("editor-cut-row")).toHaveCount(0);
+    await expect(page.getByTestId("editor-cut-region")).toHaveCount(0);
   });
 
   test("den runde knappen på det skraverte området legger biten tilbake — og angre virker", async ({
@@ -106,12 +111,12 @@ test.describe("klipp i bølgeformen", () => {
 
     await page.getByTestId("editor-cut-restore").click();
     await expect(page.getByTestId("editor-cut-region")).toHaveCount(0);
-    await expect(page.getByTestId("editor-cut-row")).toHaveCount(0);
+    await expect(page.getByTestId("editor-cut-region")).toHaveCount(0);
 
     // Samme historikk som alt annet: «Angre» tar kuttet tilbake.
     await page.getByTestId("editor-undo").click();
     await expect(page.getByTestId("editor-cut-region")).toHaveCount(1);
-    await expect(page.getByTestId("editor-cut-row")).toHaveCount(1);
+    await expect(page.getByTestId("editor-cut-region")).toHaveCount(1);
   });
 
   test("Inn og Ut følger håndtakene", async ({ page }) => {
@@ -137,7 +142,7 @@ test.describe("stillhetsforslag", () => {
 
     await expect(page.getByTestId("editor-silence-region")).toHaveCount(2);
     await expect(page.getByTestId("editor-silence-all")).toContainText("(2)");
-    await expect(page.getByTestId("editor-cut-row")).toHaveCount(0);
+    await expect(page.getByTestId("editor-cut-region")).toHaveCount(0);
   });
 
   test("godta gjør ett forslag til et kutt, med 1 s stillhet igjen på hver side", async ({
@@ -148,8 +153,9 @@ test.describe("stillhetsforslag", () => {
     await page.getByTestId("editor-silence-accept").first().click();
 
     await expect(page.getByTestId("editor-silence-region")).toHaveCount(1);
-    await expect(page.getByTestId("editor-cut-row")).toHaveCount(1);
-    await expect(page.getByTestId("editor-cut-range")).toHaveText(
+    await expect(page.getByTestId("editor-cut-region")).toHaveCount(1);
+    await expect(page.getByTestId("editor-cut-region")).toHaveAttribute(
+      "data-range",
       "0:01:41 – 0:02:39",
     );
   });
@@ -160,7 +166,7 @@ test.describe("stillhetsforslag", () => {
     await page.getByTestId("editor-silence-dismiss").first().click();
 
     await expect(page.getByTestId("editor-silence-region")).toHaveCount(1);
-    await expect(page.getByTestId("editor-cut-row")).toHaveCount(0);
+    await expect(page.getByTestId("editor-cut-region")).toHaveCount(0);
   });
 
   test("«Godta alle» klipper alle i ETT angre-steg", async ({ page }) => {
@@ -170,10 +176,10 @@ test.describe("stillhetsforslag", () => {
 
     await expect(page.getByTestId("editor-silence-region")).toHaveCount(0);
     await expect(page.getByTestId("editor-silence-all")).toHaveCount(0);
-    await expect(page.getByTestId("editor-cut-row")).toHaveCount(2);
+    await expect(page.getByTestId("editor-cut-region")).toHaveCount(2);
 
     await page.getByTestId("editor-undo").click();
-    await expect(page.getByTestId("editor-cut-row")).toHaveCount(0);
+    await expect(page.getByTestId("editor-cut-region")).toHaveCount(0);
   });
 
   test("et opptak uten lange stillheter sier det i ord", async ({ page }) => {

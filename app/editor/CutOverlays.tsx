@@ -15,7 +15,7 @@
 import { t } from "../i18n";
 import { Icon } from "../ui/Icon/Icon";
 import { deleteCut } from "./cuts";
-import { exactSpan } from "./editor-core";
+import { exactSpan, timecode } from "./editor-core";
 import { byTestId, focusAfterRender } from "./focus";
 import { cuts, duration, selection, viewport } from "./model";
 import { clearSelection, cutSelection } from "./selection";
@@ -67,6 +67,8 @@ export function CutRegions() {
             key={`${cut.start}:${cut.end}`}
             class={styles.cutRegion}
             data-testid="editor-cut-region"
+            // Tidsrommet som tekst, for den som ikke ser skraveringen (og for prøvene).
+            data-range={`${timecode(cut.start)} – ${timecode(cut.end)}`}
             style={{ left: `${at.left}%`, width: `${at.width}%` }}
           >
             <button

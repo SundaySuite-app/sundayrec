@@ -20,6 +20,10 @@ import {
 } from "./editor-fixtures";
 import { emit, spyEvents } from "./events";
 
+// Den romslige formen (1440×900): Juster og «Podkastklar» står i verktøyraden. Den komprimerte
+// formen (1280×720) har `e2e/editor-locked.spec.ts`.
+test.use({ viewport: { width: 1440, height: 900 } });
+
 // EKSPORT som ARK inne i editoren (F5) — sett utenfra.
 //
 // Det som bare kan bevises i en ekte nettleser er at arket er en ekte modal
@@ -63,7 +67,10 @@ async function openEditorFile(page: Page, over: Fixtures = {}): Promise<void> {
       ).openEditorWithRecording(f),
     RECORDING_ID,
   );
-  await expect(page.getByTestId("editor")).toHaveAttribute("data-open", "true");
+  await expect(page.getByTestId("editor")).toHaveAttribute(
+    "data-state",
+    "ready",
+  );
 }
 
 /** Åpne editoren, og så eksportarket. */
@@ -87,7 +94,10 @@ async function openFromLibraryThenExport(
     goto: "recordings",
   });
   await page.getByTestId("library-row-edit").first().click();
-  await expect(page.getByTestId("editor")).toHaveAttribute("data-open", "true");
+  await expect(page.getByTestId("editor")).toHaveAttribute(
+    "data-state",
+    "ready",
+  );
   await page.getByTestId("editor-export-open").click();
   await expect(page.getByTestId("editor-export")).toBeVisible();
 }
@@ -176,10 +186,7 @@ test.describe("eksportarket", () => {
       "recordings",
     );
     // Lista, ikke arbeidsflaten: fila ble lukket på veien, og arket med den.
-    await expect(page.getByTestId("export-page")).toHaveAttribute(
-      "data-open",
-      "false",
-    );
+    await expect(page.getByTestId("export-page")).toHaveCount(0);
     await expect(page.getByTestId("editor")).toHaveCount(0);
     await expect(page.getByTestId("library-row")).toHaveCount(1);
   });

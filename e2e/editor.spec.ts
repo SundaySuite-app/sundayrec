@@ -19,6 +19,10 @@ import {
 } from "./editor-fixtures";
 import { emit, spyEvents } from "./events";
 
+// Den romslige formen (1440×900): Juster og «Podkastklar» står i verktøyraden. Den komprimerte
+// formen (1280×720) har `e2e/editor-locked.spec.ts`.
+test.use({ viewport: { width: 1440, height: 900 } });
+
 // REDIGER — alle tre stegene, sett utenfra.
 //
 // Titlene er ORDRETT legacys (`e2e/editor.spec.ts`) der de beskriver den
@@ -62,7 +66,10 @@ async function openEditor(page: Page, over: Fixtures = {}) {
       ).openEditorWithRecording(f),
     RECORDING_ID,
   );
-  await expect(page.getByTestId("editor")).toHaveAttribute("data-open", "true");
+  await expect(page.getByTestId("editor")).toHaveAttribute(
+    "data-state",
+    "ready",
+  );
   await expect(page.getByTestId("app-heading")).toContainText("Gudstjeneste");
 }
 
@@ -90,7 +97,23 @@ async function keepMiddle(page: Page) {
   await page.keyboard.up("PageDown");
   await expect(end).toHaveAttribute("aria-valuenow", "420");
   await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
-  await expect(page.getByTestId("editor-cut-row")).toHaveCount(2);
+  await expect(page.getByTestId("editor-tools")).toHaveAttribute(
+    "data-cuts",
+    "2",
+  );
+}
+
+/** Marker og klipp en bit i bølgeformen med «Klipp» i verktøyraden (andeler av bredden). */
+async function cutByDrag(page: Page, from: number, to: number) {
+  const box = await page.getByTestId("editor-canvas").boundingBox();
+  if (!box) throw new Error("ingen canvas");
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width * from, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * ((from + to) / 2), y, { steps: 4 });
+  await page.mouse.move(box.x + box.width * to, y, { steps: 4 });
+  await page.mouse.up();
+  await page.getByTestId("editor-cut").click();
 }
 
 /**
@@ -199,49 +222,49 @@ test.describe("editor", () => {
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
   });
 
-  test("a cut row shows its range and the ✕ really removes it", async ({
+  test("kuttene står i verktøyraden med tidsrom, og Angre tar dem bort", async ({
     page,
   }) => {
     // SMOKE-TEST §12.3 — kuttene tegnes ved drag eller med håndtakene;
-    // tastaturet på håndtakene er den deterministiske veien hit.
+    // tastaturet på håndtakene er den deterministiske veien hit. Lista over kutt er borte
+    // (flaten ruller aldri): hode og hale har håndtak, kutt midt i opptaket har en region med
+    // «legg tilbake»-knapp.
     await openEditor(page);
     await waitForEditor(page);
     await keepMiddle(page);
 
-    const rows = page.getByTestId("editor-cut-row");
-    await expect(rows).toHaveCount(2); // hodet og halen rundt 3:30–7:00
-    await expect(rows.first().getByTestId("editor-cut-range")).toHaveText(
-      "0:00:00 – 0:03:30",
+    const tools = page.getByTestId("editor-tools");
+    await expect(tools).toHaveAttribute(
+      "data-cut-ranges",
+      "0:00:00 – 0:03:30 | 0:07:00 – 0:10:00",
     );
 
-    // «Fjern kutt» på den første regionen: raden går, den andre står.
-    await rows.first().getByTestId("editor-cut-remove").click();
-    await expect(rows).toHaveCount(1);
-    await expect(rows.first().getByTestId("editor-cut-range")).toHaveText(
-      "0:07:00 – 0:10:00",
-    );
+    await page.getByTestId("editor-undo").click();
+    await expect(tools).toHaveAttribute("data-cuts", "1");
+    await expect(tools).toHaveAttribute("data-cut-ranges", "0:00:00 – 0:03:30");
   });
 
   test("fokus går ikke tapt når knappen man sto på forsvinner", async ({
     page,
   }) => {
-    // Audit 2026-11-11: kuttradenes «Fjern» tok fokuset med seg til <body>.
+    // Audit 2026-11-11: «legg tilbake» på et kutt tok fokuset med seg til <body>.
     // Tastaturet brukes her med vilje — Enter på knappen.
     await openEditor(page);
     await waitForEditor(page);
-    await keepMiddle(page);
+    await cutByDrag(page, 0.2, 0.3);
+    await cutByDrag(page, 0.5, 0.6);
 
-    const rows = page.getByTestId("editor-cut-row");
-    await expect(rows).toHaveCount(2);
-    // Første rad fjernes: fokus til den som nå står først.
-    await rows.first().getByTestId("editor-cut-remove").focus();
+    const restore = page.getByTestId("editor-cut-restore");
+    await expect(restore).toHaveCount(2);
+    // Første region legges tilbake: fokus til den som nå står først.
+    await restore.first().focus();
     await page.keyboard.press("Enter");
-    await expect(rows).toHaveCount(1);
-    await expect(rows.first().getByTestId("editor-cut-remove")).toBeFocused();
-    // Siste rad fjernes: fokus til «Fjern alle», som står igjen.
+    await expect(restore).toHaveCount(1);
+    await expect(restore.first()).toBeFocused();
+    // Siste region: fokus til «Stillhet», som står igjen.
     await page.keyboard.press("Enter");
-    await expect(rows).toHaveCount(0);
-    await expect(page.getByTestId("editor-clear-cuts")).toBeFocused();
+    await expect(restore).toHaveCount(0);
+    await expect(page.getByTestId("editor-silence")).toBeFocused();
   });
 
   test("unsaved cuts from a previous session come back on reopen", async ({
@@ -258,13 +281,9 @@ test.describe("editor", () => {
           : null`),
     });
 
-    const rows = page.getByTestId("editor-cut-row");
-    await expect(rows).toHaveCount(2);
-    await expect(rows.first().getByTestId("editor-cut-range")).toHaveText(
-      "0:01:00 – 0:01:30",
-    );
-    await expect(rows.nth(1).getByTestId("editor-cut-range")).toHaveText(
-      "0:05:00 – 0:05:30",
+    await expect(page.getByTestId("editor-tools")).toHaveAttribute(
+      "data-cut-ranges",
+      "0:01:00 – 0:01:30 | 0:05:00 – 0:05:30",
     );
   });
 
@@ -279,7 +298,10 @@ test.describe("editor", () => {
 
     const result = page.getByTestId("editor-result");
     await expect(result).toHaveText("Ferdig lengde: 10 min 0 s av 10 min 0 s");
-    await expect(page.getByTestId("editor-cut-row")).toHaveCount(0);
+    await expect(page.getByTestId("editor-tools")).toHaveAttribute(
+      "data-cuts",
+      "0",
+    );
     // Uten kutt står vinduet på hele opptaket.
     await expect(page.getByTestId("editor-handle-start")).toHaveAttribute(
       "aria-valuenow",
@@ -293,13 +315,19 @@ test.describe("editor", () => {
     await keepMiddle(page);
 
     // Kuttene er satt, og resultatlinja sier hva som blir igjen.
-    await expect(page.getByTestId("editor-cut-row")).toHaveCount(2);
+    await expect(page.getByTestId("editor-tools")).toHaveAttribute(
+      "data-cuts",
+      "2",
+    );
     await expect(result).toHaveText("Ferdig lengde: 3 min 30 s av 10 min 0 s");
 
     // …og Angre tar det tilbake, ett håndtak om gangen.
     await page.getByTestId("editor-undo").click();
     await page.getByTestId("editor-undo").click();
-    await expect(page.getByTestId("editor-cut-row")).toHaveCount(0);
+    await expect(page.getByTestId("editor-tools")).toHaveAttribute(
+      "data-cuts",
+      "0",
+    );
     await expect(result).toHaveText("Ferdig lengde: 10 min 0 s av 10 min 0 s");
   });
 
@@ -341,7 +369,10 @@ test.describe("editor", () => {
     await openEditor(page);
     await waitForEditor(page);
 
-    await expect(page.getByTestId("editor-cut-row")).toHaveCount(0);
+    await expect(page.getByTestId("editor-tools")).toHaveAttribute(
+      "data-cuts",
+      "0",
+    );
     await expect(page.getByTestId("editor-result")).toHaveText(
       "Ferdig lengde: 10 min 0 s av 10 min 0 s",
     );
@@ -653,8 +684,8 @@ test.describe("editor", () => {
     await page.keyboard.press(" ");
     await expect.poll(lastPlayPause).toEqual({ kind: "pause" });
 
-    // Fokus på «Fjern alle»: mellomrom spiller, og knappen trykkes IKKE.
-    await page.getByTestId("editor-clear-cuts").focus();
+    // Fokus på «Gjør om»: mellomrom spiller, og knappen trykkes IKKE.
+    await page.getByTestId("editor-silence").focus();
     await expect(page.getByTestId("editor-tools")).toBeVisible();
     await page.keyboard.press(" ");
     await expect.poll(lastPlayPause).toEqual({ kind: "play" });
@@ -685,16 +716,31 @@ test.describe("editor", () => {
     await waitForEditor(page);
 
     await keepMiddle(page);
-    await expect(page.getByTestId("editor-cut-row")).toHaveCount(2);
+    await expect(page.getByTestId("editor-tools")).toHaveAttribute(
+      "data-cuts",
+      "2",
+    );
 
     await page.keyboard.press("ControlOrMeta+z");
-    await expect(page.getByTestId("editor-cut-row")).toHaveCount(1);
+    await expect(page.getByTestId("editor-tools")).toHaveAttribute(
+      "data-cuts",
+      "1",
+    );
     await page.keyboard.press("ControlOrMeta+z");
-    await expect(page.getByTestId("editor-cut-row")).toHaveCount(0);
+    await expect(page.getByTestId("editor-tools")).toHaveAttribute(
+      "data-cuts",
+      "0",
+    );
     await page.keyboard.press("ControlOrMeta+Shift+z");
-    await expect(page.getByTestId("editor-cut-row")).toHaveCount(1);
+    await expect(page.getByTestId("editor-tools")).toHaveAttribute(
+      "data-cuts",
+      "1",
+    );
     await page.keyboard.press("ControlOrMeta+Shift+z");
-    await expect(page.getByTestId("editor-cut-row")).toHaveCount(2);
+    await expect(page.getByTestId("editor-tools")).toHaveAttribute(
+      "data-cuts",
+      "2",
+    );
   });
 
   test("varigheten kommer fra fila, ikke fra en gjetning", async ({ page }) => {
@@ -815,19 +861,20 @@ test.describe("editor", () => {
     await expect(page.getByTestId("editor-dead-channel")).toHaveCount(0);
   });
 
-  test("verktøyraden sier i tre ord hva «Tale» gjorde — og «rent» når ingenting", async ({
+  test("«Lyd»-gardinet sier i tre ord hva «Tale» gjorde — og «rent» når ingenting", async ({
     page,
   }) => {
     // B3b: bakenden sender koder, skjermen eier ordene.
     await openEditor(page, {
       editor_tale_said: { analysed: true, said: ["hum", "reverb"] },
     });
+    await page.getByTestId("editor-sound-open").click();
     await expect(page.getByTestId("editor-tale-said")).toHaveText(
       "Fjernet: brum, ekko",
     );
     await expect(page.getByTestId("editor-tale-said-noise")).toHaveCount(0);
 
-    await page.getByTestId("editor-podcast-toggle").click();
+    await page.getByTestId("editor-curtain-podcast-toggle").click();
     await expect(page.getByTestId("editor-tale-said")).toHaveCount(0);
   });
 
@@ -837,6 +884,7 @@ test.describe("editor", () => {
     await openEditor(page, {
       editor_tale_said: { analysed: true, said: [] },
     });
+    await page.getByTestId("editor-sound-open").click();
     await expect(page.getByTestId("editor-tale-said")).toHaveText(
       "Opptaket var rent.",
     );

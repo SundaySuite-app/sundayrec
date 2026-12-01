@@ -9,6 +9,8 @@
  *
  * Piltastene flytter 0,5 dB, og dobbeltklikk nullstiller. Tallet er det SAMME som
  * avspillingen, bølgeformen og eksporten bruker (`effectiveGain`).
+ *
+ * Brikken står i verktøyraden; glideren i raden (romslig vindu) og i «Lyd»-gardinet.
  */
 
 import type { JSX } from "preact";
@@ -54,56 +56,65 @@ export function autoLevelState(): string {
   });
 }
 
-export function LevelControl() {
+/** «Auto-nivå»-brikken i verktøyraden: bryteren, med tallet og målet ved siden av. */
+export function AutoLevelChip() {
   const auto = autoLevel.value;
   const state = autoLevelState();
+  return (
+    <button
+      type="button"
+      aria-pressed={auto ? "true" : "false"}
+      data-testid="editor-autolevel"
+      class={`${styles.autoBtn} ${auto ? styles.autoBtnOn : ""}`}
+      title={
+        state
+          ? `${state} — ${t("app.editor.autoLevelDesc")}`
+          : t("app.editor.autoLevelDesc")
+      }
+      onClick={() => setAutoLevel(!auto)}
+    >
+      <b>{t("app.editor.autoLevel")}</b>
+      {state ? (
+        <span data-testid="editor-autolevel-state" class={styles.autoState}>
+          {state}
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
+/**
+ * «Juster»-glideren. Står både i verktøyraden og i «Lyd»-gardinet, så id-ene tar et prefiks:
+ * to elementer med samme `id` ville gitt `aria-labelledby` feil svar.
+ */
+export function LevelSlider({ prefix = "editor" }: { prefix?: string }) {
+  const auto = autoLevel.value;
   const value = auto ? trimDb.value : gainDb.value;
   const sep = decimalSeparator();
-
   const set = (db: number): void => (auto ? setTrimDb(db) : setGainDb(db));
+  const labelId = `${prefix}-level-label`;
 
   return (
-    <div
-      class={styles.level}
-      data-testid="editor-level"
-      data-auto={auto ? "on" : "off"}
-    >
-      <button
-        type="button"
-        aria-pressed={auto ? "true" : "false"}
-        data-testid="editor-autolevel"
-        class={`${styles.autoBtn} ${auto ? styles.autoBtnOn : ""}`}
-        title={t("app.editor.autoLevelDesc")}
-        onClick={() => setAutoLevel(!auto)}
-      >
-        <b>{t("app.editor.autoLevel")}</b>
-        {state ? (
-          <span data-testid="editor-autolevel-state" class={styles.autoState}>
-            {state}
-          </span>
-        ) : null}
-      </button>
-      <label class={styles.trim}>
-        <span id="editor-level-label">{t("app.editor.levelAdjust")}</span>
-        <input
-          type="range"
-          class={styles.trimRange}
-          data-testid="editor-level-slider"
-          min={auto ? TRIM_MIN_DB : GAIN_MIN_DB}
-          max={auto ? TRIM_MAX_DB : GAIN_MAX_DB}
-          step={LEVEL_STEP_DB}
-          value={value}
-          aria-labelledby="editor-level-label"
-          aria-valuetext={formatDb(value, sep) || undefined}
-          onInput={(event: JSX.TargetedEvent<HTMLInputElement>) =>
-            set(Number(event.currentTarget.value))
-          }
-          onDblClick={() => set(0)}
-        />
-        <output data-testid="editor-level-value" class={styles.trimValue}>
-          {formatDb(value, sep)}
-        </output>
-      </label>
-    </div>
+    <label class={styles.trim}>
+      <span id={labelId}>{t("app.editor.levelAdjust")}</span>
+      <input
+        type="range"
+        class={styles.trimRange}
+        data-testid={`${prefix}-level-slider`}
+        min={auto ? TRIM_MIN_DB : GAIN_MIN_DB}
+        max={auto ? TRIM_MAX_DB : GAIN_MAX_DB}
+        step={LEVEL_STEP_DB}
+        value={value}
+        aria-labelledby={labelId}
+        aria-valuetext={formatDb(value, sep) || undefined}
+        onInput={(event: JSX.TargetedEvent<HTMLInputElement>) =>
+          set(Number(event.currentTarget.value))
+        }
+        onDblClick={() => set(0)}
+      />
+      <output data-testid={`${prefix}-level-value`} class={styles.trimValue}>
+        {formatDb(value, sep)}
+      </output>
+    </label>
   );
 }

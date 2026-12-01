@@ -8,38 +8,57 @@
  */
 
 /*
- * ⚠️ `flex: 1 0 auto` og IKKE `flex: 1` + `min-height: 0`.
+ * «Låst skjerm»: flaten fyller høyden og ruller aldri.
  *
- * Den gamle formen sa «voks for å fylle, og krymp så mye som helst». Andre
- * halvdel var feilen: `min-height: 0` lar en flex-boks bli KORTERE enn
- * innholdet sitt, og med `overflow: visible` blir resten stående og renne
- * utenfor boksen. Samtidig står handlingslinja (`ActionBar`) nederst med `margin-top: auto`,
- * altså festet til bunnen av DENNE boksen — så den havnet oppå innholdet som
- * hadde rent ut under den.
+ * `<main>` (PageShell) er en flex-kolonne med `overflow: hidden`; `.page` tar hele høyden den
+ * har (`flex: 1 1 0` + `min-height: 0`, så innholdet ikke kan presse den lenger), og
+ * `.workspace` er et rutenett med faste rader: topplinje, (bilde), måler, bølgeform, transport og
+ * verktøyrad. Bølgeformen (og bildet, når det er video) er de eneste radene som gir etter
+ * (`minmax(…, 1fr)`); resten har høyden sin. Radhøydene er tokens i `tokens.css` (romslig og
+ * komprimert), og verktøyraden og transporten står derfor alltid synlige nederst.
  *
- * To regler som hver for seg er riktige, uenige i skjøten: «fyll høyden» og
- * «knappen nederst». På main kolliderte de ikke, men bare fordi avspillings-
- * knappen tilfeldigvis lå 15 px under handlingslinja; D3s tetthetspass flyttet
- * innholdet 36 px opp, og da lå den under. Proben fant det, ikke øyet.
- *
- * `0` i midten (flex-shrink) er hele fiksen: boksen er ALDRI kortere enn
- * innholdet, så ingenting renner ut, og `<main>` ruller i stedet — som er
- * det den er satt opp til å gjøre.
+ * `minmax(0, …)` på radene som skal krympe: en grid-rad har `min-height: auto` som standard, og
+ * da vokser hele rutenettet forbi høyden så snart innholdet er høyere.
  */
 .page {
   display: flex;
   flex-direction: column;
-  gap: var(--gap-page);
-  flex: 1 0 auto;
+  flex: 1 1 0;
+  min-height: 0;
 }
 
-/* Arbeidsflaten: samme form som `.page`, så `inert` kan settes på ÉN boks
-   uten at handlingslinja mister bunnfestet sitt. */
+/* Arbeidsflaten: `inert` kan settes på ÉN boks (arkene står utenfor den). */
 .workspace {
+  display: grid;
+  grid-template-rows:
+    auto
+    var(--editor-meter-h)
+    minmax(var(--editor-wave-min), 1fr)
+    auto
+    var(--editor-tools-h);
+  gap: var(--editor-gap);
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+/* Med video kommer bildet mellom topplinja og måleren, og tar 1,25 deler mot bølgeformens 1. */
+.withVideo {
+  grid-template-rows:
+    auto
+    minmax(0, 1.25fr)
+    var(--editor-meter-h)
+    minmax(var(--editor-wave-min), 1fr)
+    auto
+    var(--editor-tools-h);
+}
+
+/* Topplinja og varslene under den er ÉN rad, så rutenettets rader ikke flytter seg når et
+   varsel kommer. */
+.top {
   display: flex;
   flex-direction: column;
-  gap: var(--gap-page);
-  flex: 1 0 auto;
+  gap: var(--editor-gap);
+  min-width: 0;
 }
 
 /* ── Topplinja ─────────────────────────────────────────────────────────── */
@@ -95,29 +114,17 @@
 /* ── Bølgeformen ───────────────────────────────────────────────────────── */
 
 /* Rammen rundt bølgeformen: boblen over en markering står i den, utenfor
-   `.wave`s `overflow: hidden`. */
+   `.wave`s `overflow: hidden`. Fyller raden i rutenettet. */
 .waveWrap {
   position: relative;
   display: flex;
   flex-direction: column;
-  flex: 1 0 auto;
-}
-
-/* Uten video er bølgeformen den store flaten; med video ligger den lavere,
-   under bildet (E7). */
-.waveTall {
-  min-height: 300px;
-}
-
-.waveCompact {
-  flex: none;
-  height: 150px;
-  min-height: 150px;
+  min-height: 0;
 }
 
 .wave {
   position: relative;
-  min-height: 190px;
+  min-height: 0;
   flex: 1;
   border-radius: var(--r);
   background: var(--surface);
@@ -316,15 +323,16 @@
 .stage {
   display: flex;
   justify-content: center;
+  min-height: 0;
 }
 
-/* Bildet dimensjoneres etter høyden som er til rådighet (vinduet minus topplinje,
-   bølgeform, transport og verktøyrad), ikke etter en fast bredde: på en høy
-   skjerm blir det stort, på en lav skjerm krymper det så bølgeformen under
-   fortsatt er innenfor. Aldri bredere enn kolonnen, aldri smalere enn 320 px. */
+/* Bildet dimensjoneres etter høyden raden gir (rutenettet fordeler den), ikke etter en fast
+   bredde: på en høy skjerm blir det stort, på en lav krymper det så bølgeformen under alltid
+   er innenfor. Aldri bredere enn kolonnen. */
 .video {
   position: relative;
-  width: min(100%, max(320px, calc((100vh - 420px) * 16 / 9)));
+  height: 100%;
+  max-width: 100%;
   aspect-ratio: 16 / 9;
   overflow: hidden;
   border: 1px solid var(--line);
@@ -397,7 +405,8 @@
 .transportWrap {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
+  gap: var(--sp-1);
+  min-width: 0;
 }
 
 /* Før | Etter står i enden av transportlinja. */
@@ -450,51 +459,15 @@
 
 .tools {
   display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-}
-
-.toolbar {
-  display: flex;
   align-items: center;
-  gap: var(--sp-3);
-  flex-wrap: wrap;
+  gap: var(--sp-2);
+  min-width: 0;
 }
 
 .hint {
   color: var(--ink-3);
   font-size: var(--fs-base);
   margin: 0;
-}
-
-.cutList {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.cutRow {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  background: var(--surface);
-}
-
-.cutRange {
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.cutSpan {
-  color: var(--ink-2);
-  font-size: var(--fs-base);
-  margin-right: auto;
 }
 
 /*
@@ -528,66 +501,50 @@
   margin: 0;
 }
 
-/* ── Eksportarkets kolonne ─────────────────────────────────────────────── */
-
-/*
- * Ett steg er en kolonne med samme avstand mellom alt. Canvasens 4.2 og 4.3
- * har ingen bølgeform å gi plass til, så innholdet står øverst og «neste»
- * nederst — `margin-top: auto` på siste raden, slik artboardet gjør det.
- */
-/* `flex: 1 0 auto` av samme grunn som `.page` over — se skjøt-notatet der. */
-.step {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-page);
-  flex: 1 0 auto;
-}
-
 /* ── Verktøyraden: kutt til venstre, lyd til høyre ─────────────────────── */
 
+/* Fast høyde (`--editor-tools-h`): raden står alltid nederst, og ingenting i den bryter. */
 .toolRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(300px, 420px);
-  gap: var(--sp-6);
-  align-items: start;
-}
-
-/* Under ~900 px brytes raden: kutt øverst, lyd under. */
-@media (max-width: 900px) {
-  .toolRow {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  min-width: 0;
+  padding: 0 var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
 }
 
 .soundTools {
   display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-  padding: var(--sp-4);
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  background: var(--surface);
+  align-items: center;
+  gap: var(--sp-4);
+  margin-left: auto;
+  min-width: 0;
 }
 
-.level {
+.levelRow {
   display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
+  align-items: center;
+  gap: var(--sp-4);
+  min-width: 0;
 }
 
 .autoBtn {
-  display: flex;
-  flex-wrap: wrap;
+  display: inline-flex;
   align-items: baseline;
-  gap: var(--sp-2) var(--sp-3);
-  padding: var(--sp-3) var(--sp-4);
+  gap: var(--sp-2);
+  min-height: 40px;
+  min-width: 0;
+  padding: var(--sp-2) var(--sp-4);
   border: 1px solid var(--line-2);
-  border-radius: var(--r);
+  border-radius: var(--r-sm);
   background: var(--raised);
   color: var(--ink-2);
   font: inherit;
-  font-size: var(--fs-md);
-  text-align: left;
+  font-size: var(--fs-base);
+  white-space: nowrap;
+  align-items: center;
   cursor: pointer;
 }
 
@@ -603,6 +560,10 @@
 }
 
 .autoState {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 30ch;
   color: var(--ink-2);
   font-size: var(--fs-base);
   font-variant-numeric: tabular-nums;
@@ -610,7 +571,7 @@
 
 .trim {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 8ch;
+  grid-template-columns: auto minmax(8ch, 140px) 8ch;
   align-items: center;
   gap: var(--sp-3);
   color: var(--ink-2);
@@ -631,12 +592,11 @@
 .podcastRow {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-4);
+  gap: var(--sp-3);
 }
 
 .podcastLabel {
-  font-size: var(--fs-md);
+  font-size: var(--fs-base);
   font-weight: 600;
   color: var(--ink);
 }
@@ -644,6 +604,266 @@
 /* B3b: «Fjernet: brum, støy» — rolig, én linje. */
 .said {
   margin: 0;
+  color: var(--ink);
+  font-size: var(--fs-md);
+}
+
+/* ── Nivåmåleren ───────────────────────────────────────────────────────── */
+
+.meter {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 0;
+  min-width: 0;
+}
+
+.meterChannels {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 22px;
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.meterBars {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+/* Grønn → gul → rød; grensene er `ZONE_POS` i `meter-core.ts` (70 % og 95 %). */
+.bar {
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: linear-gradient(
+    90deg,
+    var(--good) 0 70%,
+    var(--warn) 70% 95%,
+    var(--bad) 95% 100%
+  );
+}
+
+/* Den delen av stolpen som ikke er tent: dekker fra høyre. */
+.barCover {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  background: var(--raised);
+}
+
+.barHold {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  opacity: 0;
+  background: var(--good);
+}
+
+.barHold[data-zone="hot"] {
+  background: var(--warn);
+}
+
+.barHold[data-zone="over"] {
+  background: var(--bad);
+}
+
+.zoneLine {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 1px;
+  background: var(--bg);
+}
+
+.zoneYellow {
+  left: 70%;
+}
+
+.zoneRed {
+  left: 95%;
+}
+
+.meterReadout {
+  width: 54px;
+  color: var(--ink-2);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.meter[data-zone="over"] .meterReadout {
+  color: var(--bad);
+}
+
+.clipLamp {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 100%;
+  max-height: var(--editor-meter-h);
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink-3);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.clipLampOn {
+  border-color: var(--bad-line);
+  background: var(--bad-soft);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.clipLamp:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.clipDot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--line-2);
+}
+
+.clipLampOn .clipDot {
+  background: var(--bad);
+  box-shadow: 0 0 6px var(--bad);
+}
+
+/* Merket på bølgeformen der opptaket selv klipper: en liten rød tann i toppen. */
+.clipMark {
+  position: absolute;
+  top: 0;
+  width: 3px;
+  height: 8px;
+  margin-left: -1px;
+  border-radius: 0 0 2px 2px;
+  background: var(--bad);
+  pointer-events: none;
+}
+
+/* ── «Lyd»-gardinet ────────────────────────────────────────────────────── */
+
+/* Gardinets lag står fast mellom toppfeltet og bunnlinja (`Curtain`); her løftes bunnen over
+   verktøyraden, som blir stående. Egenskapen leses bare av gardinet inni. */
+.soundHost {
+  --bottombar-h: var(--bottombar-above-tools);
+}
+
+.soundNote {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  margin: 0;
   color: var(--ink-3);
   font-size: var(--fs-base);
+}
+
+.soundCols {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-4);
+}
+
+.soundCol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--raised);
+}
+
+.colHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+.colLabel {
+  font-size: var(--label-fs);
+  font-weight: var(--label-fw);
+  letter-spacing: var(--label-ls);
+  color: var(--ink-3);
+}
+
+.colHint {
+  color: var(--ink-3);
+  font-size: var(--fs-base);
+}
+
+.bigNumber {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-3);
+}
+
+.bigNumber b {
+  font-size: var(--fs-val);
+  font-variant-numeric: tabular-nums;
+}
+
+.bigNumber span {
+  color: var(--ink-2);
+  font-size: var(--fs-base);
+}
+
+.measureGrid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--sp-2) var(--sp-4);
+  font-size: var(--fs-base);
+  font-variant-numeric: tabular-nums;
+}
+
+.measureKey {
+  color: var(--ink-3);
+}
+
+.measureAfter {
+  color: var(--gold);
+}
+
+/* ── Komprimert vindu: strammere avstander (samme terskler som `layout-core.ts`) ── */
+
+@media (max-height: 759.98px), (max-width: 1299.98px) {
+  .toolRow,
+  .soundTools,
+  .levelRow {
+    gap: var(--sp-3);
+  }
+
+  .toolRow {
+    padding: 0 var(--sp-3);
+  }
+
+  .soundCol {
+    padding: var(--sp-3);
+    gap: var(--sp-2);
+  }
 }

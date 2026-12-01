@@ -37,6 +37,7 @@ import type { PruneSummary } from "../../legacy/bindings/PruneSummary";
 import type { TrashEntry } from "../../legacy/bindings/TrashEntry";
 import type { EditorListenAction } from "../../legacy/bindings/EditorListenAction";
 import type { EditorCutRegion } from "../../legacy/bindings/EditorCutRegion";
+import type { ClipScan } from "../../legacy/bindings/ClipScan";
 import type { LevelPlan } from "../../legacy/bindings/LevelPlan";
 import type { Settings } from "../../legacy/bindings/Settings";
 import type { TestWakeResult } from "../../legacy/bindings/TestWakeResult";
@@ -1640,6 +1641,24 @@ const api: Record<string, unknown> = {
       const text = ipcErrText(e);
       return text.includes("level_plan_busy") ||
         text.includes("level_plan_superseded")
+        ? "busy"
+        : null;
+    }
+  },
+  /** Where the recording itself clips: seconds from the start of the file, hits within half a
+   *  second merged (one streamed pass, no cuts). `"busy"` while a recording or export runs
+   *  (`clip_scan_busy` / `clip_scan_superseded`: try again later), `null` when it cannot be
+   *  scanned — both QUIETLY, no toast. */
+  editorClipScan: async (
+    sourceToken: string,
+  ): Promise<ClipScan | "busy" | null> => {
+    try {
+      const scan = await invoke<ClipScan>("editor_clip_scan", { sourceToken });
+      return scan && Array.isArray(scan.marksSec) ? scan : null;
+    } catch (e) {
+      const text = ipcErrText(e);
+      return text.includes("clip_scan_busy") ||
+        text.includes("clip_scan_superseded")
         ? "busy"
         : null;
     }

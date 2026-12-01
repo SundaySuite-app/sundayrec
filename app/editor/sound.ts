@@ -50,6 +50,7 @@ import type { EditorTaleSaid } from "@legacy/bindings/EditorTaleSaid";
 import { isRecording } from "../state/recording";
 import type { EditorListenEvent } from "@legacy/bindings/EditorListenEvent";
 import { resetChannelCheck } from "./channel-check";
+import { feedMeter, resetMeter } from "./meter-state";
 import { cuts, E } from "./model";
 import {
   DEFAULT_LEVEL,
@@ -317,6 +318,7 @@ export function stopListen(): void {
   listenStale.value = false;
   chainPct.value = null;
   lastSentGain = null;
+  resetMeter();
   // Feilen hørte til steget man forlot; den skal ikke stå igjen når man kommer tilbake.
   listenError.value = false;
   if (!had) return;
@@ -342,6 +344,10 @@ function onListenEvent(raw: unknown): void {
     case "error":
       listenError.value = true;
       break;
+    case "meter":
+      // Måleren tegner seg selv; ingen andre lytter på den.
+      feedMeter(e);
+      return;
     case "chainProgress":
       // Bare mens kjeden for det som er valgt nå ventes på; en eldre målings fremdrift er støy.
       if (listenStale.peek()) chainPct.value = Math.round(e.pct);

@@ -2,6 +2,7 @@ import { BOOT_FIXTURES, fn, type Fixtures } from "./harness";
 import type { EditorMediaInfo } from "../legacy/bindings/EditorMediaInfo";
 import type { EditorExportResult } from "../legacy/bindings/EditorExportResult";
 import type { OpenedRecording } from "../legacy/bindings/OpenedRecording";
+import type { ClipScan } from "../legacy/bindings/ClipScan";
 import type { LevelPlan } from "../legacy/bindings/LevelPlan";
 
 // The editor's fixtured recording — ONE recipe, read by both shells.
@@ -100,6 +101,9 @@ export function editorFixtures(over: Fixtures = {}): Fixtures {
     // Auto-nivå: målingen og live-gevinsten. Standardplanen løfter 9,5 dB mot −16 LUFS; en spec som
     // vil se «bakenden kan ikke» overstyrer med `null`.
     editor_level_plan: LEVEL_PLAN,
+    // Klippmerker: tre steder opptaket selv klipper (sekunder). En spec uten merker overstyrer med
+    // `{ marksSec: [] }`.
+    editor_clip_scan: CLIP_SCAN,
     editor_playback_set_gain: fn(`(args) => {
       (window.__E2E_GAINS__ ||= []).push(args.db);
       return null;
@@ -113,6 +117,11 @@ export function editorFixtures(over: Fixtures = {}): Fixtures {
     ...over,
   };
 }
+
+/** `editor_clip_scan` — typed as the generated `ClipScan` binding. */
+export const CLIP_SCAN: ClipScan = {
+  marksSec: [0.2 * DURATION, 0.5 * DURATION, 0.8 * DURATION],
+};
 
 /** `editor_level_plan` — typed as the generated `LevelPlan` binding. */
 export const LEVEL_PLAN: LevelPlan = {

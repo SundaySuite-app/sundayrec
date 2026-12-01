@@ -393,6 +393,8 @@ test.describe("treffflater", () => {
   });
 
   test("editoren: bryterne i verktøyraden", async ({ page }) => {
+    // «Podkastklar» står i raden bare i den romslige formen (komprimert: i «Lyd»-gardinet).
+    await page.setViewportSize({ width: 1440, height: 900 });
     await boot(page, {
       fixtures: editorFixtures(),
       settings: SETTLED_SETTINGS,
@@ -419,10 +421,10 @@ test.describe("treffflater", () => {
       );
       expect(t.boxH, `editor/${t.id}: boksen står stille`).toBe(22);
     }
-    // F1-UX1/W2: to — «Opptak» øverst og «Angre alle klipp» i verktøyraden (Klipp og Lyd er
-    // én flate, så begge står på samme skjerm).
+    // F1-UX1/W2: én — «Opptak» øverst («Angre alle klipp» ble borte med kuttlista da flaten ble
+    // låst).
     const ghosts = await measure(page, 'button[data-variant="ghost"]');
-    expect(ghosts.length).toBe(2);
+    expect(ghosts.length).toBe(1);
     for (const g of ghosts) {
       expect(g.hitH, `editor/${g.id}: treffhøyde`).toBeGreaterThanOrEqual(
         GHOST_FLOOR - PROBE_STEP,

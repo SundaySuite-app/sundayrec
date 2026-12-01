@@ -114,3 +114,45 @@ export function needsChain(
 ): boolean {
   return podcastAudio || choice.autoLevel || effectiveDb !== 0;
 }
+
+/** Taket på sann topp etter gevinst (dBTP): begrenseren holder toppene under det. */
+export const PEAK_CEILING_DBTP = -1;
+
+/** Det «Måling»-kolonnen i «Lyd»-gardinet viser: programmet etter nivåtrinnet. */
+export interface MeasuredAfter {
+  lufs: number;
+  /** Sann topp etter gevinst og begrenser, dBTP. */
+  peakDbtp: number;
+  /** Begrenseren må ta toppene (de ville gått over taket uten den). */
+  limited: boolean;
+}
+
+/**
+ * Hva programmet måler ETTER at gevinsten `gainDb` er lagt på målingen `plan` (integrert lydstyrke
+ * og sann topp FØR nivåtrinnet). Toppen holdes under `PEAK_CEILING_DBTP`; `limited` sier at
+ * begrenseren måtte gripe inn. Stille opptak (`measurable: false`) har ingen tall: `null`.
+ */
+export function measuredAfter(
+  plan: { integratedLufs: number; truePeakDb: number; measurable: boolean },
+  gainDb: number,
+): MeasuredAfter | null {
+  if (!plan.measurable) return null;
+  const raw = plan.truePeakDb + gainDb;
+  const limited = raw > PEAK_CEILING_DBTP;
+  return {
+    lufs: plan.integratedLufs + gainDb,
+    peakDbtp: limited ? PEAK_CEILING_DBTP : raw,
+    limited,
+  };
+}
+
+/** «−25,5» — ett desimal, ekte minustegn. */
+export function formatLevelNumber(
+  value: number,
+  decimalSeparator = ",",
+): string {
+  if (!Number.isFinite(value)) return "";
+  const rounded = Math.round(value * 10) / 10;
+  const body = Math.abs(rounded).toFixed(1).replace(".", decimalSeparator);
+  return `${rounded < 0 ? "−" : ""}${body}`;
+}
