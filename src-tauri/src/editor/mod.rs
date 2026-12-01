@@ -5518,7 +5518,11 @@ mod tests {
         /// elsewhere) gives ONE mark near 1.0 s.
         #[test]
         fn clip_scan_finds_an_overdriven_stretch_or_skips() {
-            let Some(ffmpeg) = sidecar_or_skip("ffmpeg") else {
+            // The scan probes the source first, so it needs ffprobe too (CI's
+            // test job has only ffmpeg: skip there, like the export smokes).
+            let (Some(ffmpeg), Some(ffprobe)) =
+                (sidecar_or_skip("ffmpeg"), sidecar_or_skip("ffprobe"))
+            else {
                 return;
             };
             let dir = tempfile::tempdir().unwrap();
@@ -5544,9 +5548,15 @@ mod tests {
             let scan = {
                 let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
                 // SAFETY: serialised by ENV_LOCK; removed before releasing it.
-                unsafe { std::env::set_var("SUNDAYREC_FFMPEG", &ffmpeg) };
+                unsafe {
+                    std::env::set_var("SUNDAYREC_FFMPEG", &ffmpeg);
+                    std::env::set_var("SUNDAYREC_FFPROBE", &ffprobe);
+                }
                 let r = rt.block_on(clip_scan(&src.to_string_lossy()));
-                unsafe { std::env::remove_var("SUNDAYREC_FFMPEG") };
+                unsafe {
+                    std::env::remove_var("SUNDAYREC_FFMPEG");
+                    std::env::remove_var("SUNDAYREC_FFPROBE");
+                }
                 r.expect("the scan should run")
             };
             assert_eq!(scan.runs.len(), 1, "got {:?}", scan.runs);
