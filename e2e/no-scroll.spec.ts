@@ -16,7 +16,7 @@ const MANY = Array.from({ length: 40 }, (_, i) =>
   }),
 );
 
-const SETTINGS = {
+const BASE_SETTINGS = {
   ...SETTLED_SETTINGS,
   deviceId: "x32",
   deviceName: "Behringer X32",
@@ -34,8 +34,12 @@ const SETTINGS = {
   ],
 };
 
-for (const size of LOCKED_VIEWPORTS) {
-  const at = `${size.width}×${size.height}`;
+// Norsk og engelsk: engelske tekster er lengre, og vakten skal holde i begge.
+for (const [lang, size] of LOCKED_VIEWPORTS.flatMap((v) =>
+  (["no", "en"] as const).map((l) => [l, v] as const),
+)) {
+  const at = `${size.width}×${size.height} ${lang}`;
+  const SETTINGS = { ...BASE_SETTINGS, language: lang };
   test.describe(`ingen rulling ved ${at}`, () => {
     test.use({ viewport: size });
 

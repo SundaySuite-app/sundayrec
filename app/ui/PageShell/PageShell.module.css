@@ -165,6 +165,15 @@
   position: relative;
 }
 
+/* `clip` er «hidden» uten å være en rullebeholder: fokus og `scrollIntoView`
+   kan ikke engang rulle innholdet (Chromium 90+, Safari 16+). Eldre WebViews
+   beholder `hidden` over. */
+@supports (overflow: clip) {
+  .main {
+    overflow: clip;
+  }
+}
+
 /*
  * Lesebredden: hvert barn av `<main>` (overskriften og sidens blokker) får
  * samme maks-bredde og sentreres, så en side på en bred skjerm ikke blir en
@@ -202,6 +211,19 @@
 
 .main[data-editor="true"] > * {
   max-width: none;
+}
+
+/* Redigeringen har ingen synlig sidetittel (flaten er arbeidsflaten): `<h1>`
+   blir i treet for skjermlesere og fokus, men tar ikke plass — og gapet
+   over bølgeformen forsvinner med den. */
+.main[data-editor="true"] > .h1 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .h1 {

@@ -16,6 +16,7 @@ import { expectNoPageScroll } from "./no-scroll";
 
 const WIDE = { width: 1440, height: 900 };
 const COMPACT = { width: 1280, height: 720 };
+const MINIMUM = { width: 960, height: 640 };
 
 const VIDEO: Fixtures = {
   editor_load_recording: {
@@ -28,10 +29,14 @@ const VIDEO: Fixtures = {
   },
 };
 
-async function openEditor(page: Page, over: Fixtures = {}): Promise<void> {
+async function openEditor(
+  page: Page,
+  over: Fixtures = {},
+  language: "no" | "en" = "no",
+): Promise<void> {
   await boot(page, {
     fixtures: editorFixtures(over),
-    settings: SETTLED_SETTINGS,
+    settings: { ...SETTLED_SETTINGS, language },
     goto: "recordings",
   });
   await page.evaluate(
@@ -89,6 +94,7 @@ async function expectLocked(page: Page, label: string): Promise<void> {
 for (const [name, size, compact] of [
   ["romslig 1440×900", WIDE, false],
   ["komprimert 1280×720", COMPACT, true],
+  ["minstestørrelse 960×640", MINIMUM, true],
 ] as const) {
   test.describe(`låst skjerm — ${name}`, () => {
     test.use({ viewport: size });
@@ -102,6 +108,10 @@ for (const [name, size, compact] of [
         compact ? "true" : "false",
       );
       await expectLocked(page, "lyd");
+      // Sidetittelen er i treet (skjermleser) men tar ikke plass.
+      const h1 = page.getByTestId("main").locator("> h1");
+      await expect(h1).toHaveCount(1);
+      expect((await h1.boundingBox())!.height).toBeLessThanOrEqual(1);
     });
 
     test("videoopptak: bildet gir etter for høyden, ingen rulling", async ({
@@ -160,6 +170,30 @@ for (const [name, size, compact] of [
       // «Lyd»-knappen lukker det igjen.
       await page.getByTestId("editor-sound-open").click();
       await expect(curtain).toHaveAttribute("data-open", "false");
+    });
+  });
+}
+
+// Engelsk: lengre tekster, samme vakt — i alle tre størrelsene, med lyd og video.
+for (const [name, size] of [
+  ["1440×900", WIDE],
+  ["1280×720", COMPACT],
+  ["960×640", MINIMUM],
+] as const) {
+  test.describe(`låst skjerm på engelsk — ${name}`, () => {
+    test.use({ viewport: size });
+
+    test("audio: no scrolling, tools and transport inside the window", async ({
+      page,
+    }) => {
+      await openEditor(page, {}, "en");
+      await expectLocked(page, `audio en ${name}`);
+    });
+
+    test("video: no scrolling", async ({ page }) => {
+      await openEditor(page, VIDEO, "en");
+      await expect(page.getByTestId("editor-video-box")).toBeVisible();
+      await expectLocked(page, `video en ${name}`);
     });
   });
 }

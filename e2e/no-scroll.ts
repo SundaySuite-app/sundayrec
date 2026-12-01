@@ -8,6 +8,8 @@ import { expect, type Page } from "@playwright/test";
 export const LOCKED_VIEWPORTS = [
   { width: 1440, height: 900 },
   { width: 1280, height: 720 },
+  // Minstestørrelsen (`minWidth`/`minHeight` i tauri.conf.json).
+  { width: 960, height: 640 },
 ] as const;
 
 export async function expectNoPageScroll(
