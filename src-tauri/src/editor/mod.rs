@@ -1816,6 +1816,54 @@ fn level_plan_from(loud: &sundayrec_core::loudness::Loudness) -> LevelPlan {
     }
 }
 
+/// What `editor_clip_scan` answers: where the RECORDING itself reached full scale.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq)]
+#[ts(export, export_to = "ClipScan.ts")]
+#[serde(rename_all = "camelCase")]
+pub struct ClipScan {
+    /// Seconds from the start of the source, ascending; hits closer than half a second are one
+    /// mark. Capped (`sundayrec_core::clip_scan::MAX_MARKS`).
+    pub marks_sec: Vec<f64>,
+}
+
+/// Where the recording clips: one streamed decode of the whole source, no cuts and no chain
+/// (the damage is in the file; the page hides marks inside removed regions). Superseded by a
+/// newer scan and by [`cancel_listen_prepare`], like [`level_plan`].
+#[cfg(feature = "editor")]
+pub async fn clip_scan(input_path: &str) -> AppResult<ClipScan> {
+    let work = async {
+        if !std::path::Path::new(input_path).exists() {
+            return Err(AppError::Validation("file_not_found".into()));
+        }
+        let engine = ExportEngine::new();
+        let info = load_recording(input_path).await?;
+        let fmt = pcm::pcm_format(info.sample_rate, info.channels);
+        let duration = info.duration_sec;
+        if !duration.is_finite() || duration <= 0.0 {
+            return Err(AppError::Validation("invalid_duration".into()));
+        }
+        let marks_sec =
+            pcm::scan_clips(&engine, input_path, duration, fmt, export_stall_ms()).await?;
+        Ok(ClipScan { marks_sec })
+    };
+    until_superseded(clip_epoch(), work)
+        .await
+        .unwrap_or_else(|| Err(AppError::Validation("clip_scan_superseded".into())))
+}
+
+/// No clip scan without the editor.
+#[cfg(not(feature = "editor"))]
+pub async fn clip_scan(_input_path: &str) -> AppResult<ClipScan> {
+    disabled("clipScan")
+}
+
+/// Which clip scan is the latest. Own epoch (see [`level_epoch`]).
+#[cfg(any(feature = "editor", test))]
+fn clip_epoch() -> &'static tokio::sync::watch::Sender<u64> {
+    static EPOCH: std::sync::OnceLock<tokio::sync::watch::Sender<u64>> = std::sync::OnceLock::new();
+    EPOCH.get_or_init(|| tokio::sync::watch::channel(0).0)
+}
+
 /// The level plan of a recording with the cuts and the clean-up choice of `req`. Shares the
 /// programme measure with the listening and the export plan ([`LOUD_BOOK`]), so it is one pass
 /// over the file per source + chain choice + cuts, streamed (no whole-file buffer).
@@ -1887,6 +1935,7 @@ pub fn cancel_listen_prepare() {
         prepare_epoch().send_modify(|v| *v += 1);
         tale_epoch().send_modify(|v| *v += 1);
         level_epoch().send_modify(|v| *v += 1);
+        clip_epoch().send_modify(|v| *v += 1);
     }
 }
 
@@ -5446,6 +5495,49 @@ mod tests {
                         .count()
                 })
                 .unwrap_or(0)
+        }
+
+        /// REAL clip scan: a 3 s tone that is overdriven between 1.0 s and 1.2 s (and clean
+        /// elsewhere) gives ONE mark near 1.0 s.
+        #[test]
+        fn clip_scan_finds_an_overdriven_stretch_or_skips() {
+            let Some(ffmpeg) = sidecar_or_skip("ffmpeg") else {
+                return;
+            };
+            let dir = tempfile::tempdir().unwrap();
+            let src = dir.path().join("clipped.wav");
+            let made = std::process::Command::new(&ffmpeg)
+                .args([
+                    "-hide_banner",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=frequency=440:sample_rate=48000:duration=3,volume=4,volume=volume=6:enable='between(t,1,1.2)'",
+                    "-ac",
+                    "2",
+                    "-c:a",
+                    "pcm_s16le",
+                    "-y",
+                ])
+                .arg(&src)
+                .output()
+                .expect("ffmpeg should run");
+            assert!(made.status.success());
+            let rt = tokio::runtime::Runtime::new().unwrap();
+            let scan = {
+                let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+                // SAFETY: serialised by ENV_LOCK; removed before releasing it.
+                unsafe { std::env::set_var("SUNDAYREC_FFMPEG", &ffmpeg) };
+                let r = rt.block_on(clip_scan(&src.to_string_lossy()));
+                unsafe { std::env::remove_var("SUNDAYREC_FFMPEG") };
+                r.expect("the scan should run")
+            };
+            assert_eq!(scan.marks_sec.len(), 1, "got {:?}", scan.marks_sec);
+            assert!(
+                (scan.marks_sec[0] - 1.0).abs() < 0.1,
+                "got {:?}",
+                scan.marks_sec
+            );
         }
 
         /// REAL peaks over a real 2 s source: 100 buckets/second means 200 peaks,

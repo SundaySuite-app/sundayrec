@@ -54,6 +54,7 @@ pub mod camera_monitor;
 pub mod camera_reconnect;
 pub mod capture;
 pub mod chain;
+pub mod clip_scan;
 pub mod device_match;
 pub mod editor;
 pub mod errors;

@@ -673,6 +673,44 @@ where
     Ok(loud)
 }
 
+/// Where the source itself clips: the whole file through the programme reader (no cuts, no
+/// chain), scanned block by block ([`sundayrec_core::clip_scan`]). Seconds from the start.
+pub(super) async fn scan_clips(
+    engine: &ExportEngine,
+    source: &str,
+    source_duration: f64,
+    fmt: PcmFormat,
+    stall_ms: u64,
+) -> AppResult<Vec<f64>> {
+    let keeps = sundayrec_core::editor::build_keeps(&[], source_duration);
+    let program = Program::new(source, &keeps, source_duration, fmt);
+    let total_frames = program.frames();
+    let rate = fmt.sample_rate;
+    let channels = fmt.channels;
+    super::count_analysis_decode(source, super::Decode::Programme);
+    run_blocking(
+        engine,
+        total_frames,
+        stall_ms,
+        (0.0, 100.0),
+        EXPORT_PHASE_MEASURING,
+        &|_: f32, _: &str| {},
+        move |done, abort| {
+            let mut r = program.reader(&abort);
+            let mut scan = sundayrec_core::clip_scan::ClipScanner::new(rate);
+            let mut frames = 0u64;
+            pcm_stream::for_each_block(&mut r, channels, |planar| {
+                scan.feed(planar);
+                frames += planar.first().map_or(0, Vec::len) as u64;
+                done.store(frames, Ordering::Relaxed);
+                Ok(())
+            })?;
+            Ok(scan.finish())
+        },
+    )
+    .await
+}
+
 /// The plan that leaves the level alone: no gain, no limiter.
 pub(super) fn unity_plan() -> GainPlan {
     GainPlan {
