@@ -61,7 +61,14 @@
       "trashBack": "Back to recordings",
       "emptiesSoon": "empties soon",
       "emptiesTomorrow": "empties tomorrow",
-      "emptiesInDays": "empties in {n} d"
+      "emptiesInDays": "empties in {n} d",
+      "detailsClose": "Close details",
+      "factFile": "File",
+      "factLength": "Length",
+      "factSize": "Size",
+      "factLoudness": "Loudness",
+      "factVideo": "Picture",
+      "factNote": "Note"
     },
     "record": {
       "noSource": "You haven’t chosen a sound source",
@@ -93,13 +100,13 @@
       "sourceChip": "Sound source",
       "sourceChipTitle": "Sound source, folder and recording options",
       "builtInShort": "This computer",
-      "planAria": "Plan recurring recordings",
       "format": {
         "mismatch": "The camera delivers {got} (selected {want})",
         "mismatchNoWant": "The camera delivers {got}, not what was selected",
         "reduced": "Preview reduced to protect the recording",
         "fpsDiffers": "The camera delivers {camera} fps, the file is written at {target}"
-      }
+      },
+      "noPicture": "No camera picture – audio only"
     },
     "setup": {
       "quality": {
@@ -333,6 +340,8 @@
       "loadFailedDesc": "The format may not be supported, or the file is damaged.",
       "loadNotFound": "Could not find the recording",
       "loadNotFoundDesc": "It may be in the trash.",
+      "restoreCut": "Undo cut {range}",
+      "restoreCutHint": "Period and comma jump between cuts, Enter puts it back",
       "loadNotFoundTrash": "Look in the trash",
       "keepLabel": "{name} · {span}",
       "kept": "Kept",
@@ -422,7 +431,29 @@
         "noise": "noise",
         "reverb": "echo",
         "clicks": "clicks"
-      }
+      },
+      "sound": "Sound",
+      "soundMore": "Sound …",
+      "soundNote": "What you hear with “After” is what gets exported",
+      "soundLevel": "Level",
+      "soundLevelTarget": "→ −16 LUFS, peaks under −1 dBTP",
+      "soundLevelRaw": "Fixed level, no Auto level",
+      "soundLevelHint": "Double-click the slider for 0. Arrow keys: 0.5 dB.",
+      "soundPodcast": "Podcast-ready",
+      "soundMeasured": "Measured",
+      "soundLimiter": "Limiter",
+      "soundLimiterYes": "Catches the highest peaks",
+      "soundLimiterNo": "Not needed",
+      "soundMeasuring": "Measuring …",
+      "soundNoLevel": "No measurement yet.",
+      "toolsAria": "Tools",
+      "meterLabel": "Level meter",
+      "meterPeak": "Highest peak",
+      "clipLamp": "Clipping · {n}",
+      "clipLampNone": "No clipping",
+      "clipLampAria": "The recording clips in {n} places. Press to jump to the next.",
+      "clipMark": "The recording clips here",
+      "noSelection": "Select a part of the waveform first."
     },
     "export": {
       "content": "Content",
@@ -433,8 +464,7 @@
       "contentDescription": "Description",
       "contentDescriptionPlaceholder": "Bible passage, theme or a line about the church",
       "contentHint": "All optional. If you write a title, the file is named after it — that is what SoundCloud and similar sites suggest when you upload.",
-      "title": "Export",
-      "close": "Close"
+      "title": "Export"
     },
     "span": {
       "hours": "{h} h",
@@ -444,6 +474,11 @@
     "banner": {
       "errorTitle": "The recording was interrupted at {time}",
       "errorShow": "Show recording",
+      "moreTitle": "Notices",
+      "more": {
+        "one": "Show {n} more notice",
+        "other": "Show {n} more notices"
+      },
       "diskTitle": "Room for {room}",
       "diskDesc": "The recording stops when the disk is full. Free up space before Sunday.",
       "diskFree": "Free up space",
@@ -649,7 +684,6 @@
     },
     "gear": {
       "title": "Settings",
-      "close": "Close",
       "language": "Language",
       "update": "Update",
       "updateIdle": "Check for updates",
@@ -666,7 +700,9 @@
       "lang": {
         "no": "Norsk",
         "en": "English"
-      }
+      },
+      "window": "Window",
+      "windowMax": "Open maximized when the app starts"
     }
   },
   "nav": {

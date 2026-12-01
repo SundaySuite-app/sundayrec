@@ -158,13 +158,20 @@
   flex-direction: column;
   gap: var(--gap-page);
   min-width: 0;
-  /* Rullingen skjer HER, ikke i dokumentet — det er det som holder de to
-     linjene stående mens en lang side ruller under dem. */
+  /* «Låst skjerm»: siden ruller ALDRI. Hver side deler høyden selv, og det
+     som er langt (lister, innhold i gardiner) ruller i sin egen boks. */
   min-height: 0;
-  overflow-y: auto;
-  /* Handlingslinja (`ActionBar`) er sticky nederst i `<main>`: fokus og
-     `scrollIntoView` skal stoppe over den, ikke bak den. */
-  scroll-padding-bottom: calc(var(--actionbar-h) + var(--sp-4));
+  overflow: hidden;
+  position: relative;
+}
+
+/* `clip` er «hidden» uten å være en rullebeholder: fokus og `scrollIntoView`
+   kan ikke engang rulle innholdet (Chromium 90+, Safari 16+). Eldre WebViews
+   beholder `hidden` over. */
+@supports (overflow: clip) {
+  .main {
+    overflow: clip;
+  }
 }
 
 /*
@@ -184,12 +191,39 @@
  * Redigeringen er åpen: bølgeformen og bildet får vinduets bredde, med et
  * sidegate som vokser litt med vinduet. Overskriften følger med, så kanten er den samme.
  */
+/*
+ * OPPTAK (biblioteket): full bredde, så lista og detaljpanelet deler flaten;
+ * litt mindre bunnluft, siden lista ruller i sin egen boks.
+ */
+.main[data-page="recordings"] {
+  padding-bottom: var(--sp-4);
+}
+
+.main[data-page="recordings"] > * {
+  max-width: none;
+}
+
 .main[data-editor="true"] {
   padding-inline: var(--pad-editor-x);
+  /* «Låst skjerm»: redigeringen fyller høyden og deler den selv, så luften over og under er knappere. */
+  padding-block: var(--editor-pad-y);
 }
 
 .main[data-editor="true"] > * {
   max-width: none;
+}
+
+/* Redigeringen har ingen synlig sidetittel (flaten er arbeidsflaten): `<h1>`
+   blir i treet for skjermlesere og fokus, men tar ikke plass — og gapet
+   over bølgeformen forsvinner med den. */
+.main[data-editor="true"] > .h1 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .h1 {
@@ -279,16 +313,19 @@
  * lesebredde, og overskriften er der for skjermlesere og fokus — ikke for
  * øynene (skissen har ingen sidetittel).
  */
-.main[data-page="record"] {
+.main[data-page="record"],
+.main:has([data-record-page]) {
   padding: 0;
   gap: 0;
 }
 
-.main[data-page="record"] > * {
+.main[data-page="record"] > *,
+.main:has([data-record-page]) > * {
   max-width: none;
 }
 
-.main[data-page="record"] > .h1 {
+.main[data-page="record"] > .h1,
+.main:has([data-record-page]) > .h1 {
   position: absolute;
   width: 1px;
   height: 1px;

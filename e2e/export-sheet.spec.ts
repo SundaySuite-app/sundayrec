@@ -20,6 +20,10 @@ import {
 } from "./editor-fixtures";
 import { emit, spyEvents } from "./events";
 
+// Den romslige formen (1440×900): Juster og «Podkastklar» står i verktøyraden. Den komprimerte
+// formen (1280×720) har `e2e/editor-locked.spec.ts`.
+test.use({ viewport: { width: 1440, height: 900 } });
+
 // EKSPORT som ARK inne i editoren (F5) — sett utenfra.
 //
 // Det som bare kan bevises i en ekte nettleser er at arket er en ekte modal
@@ -74,8 +78,8 @@ async function openThenExport(page: Page, over: Fixtures = {}): Promise<void> {
   await openEditorFile(page, over);
   await page.getByTestId("editor-export-open").click();
   await expect(page.getByTestId("export-page")).toHaveAttribute(
-    "data-state",
-    "ready",
+    "data-open",
+    "true",
   );
 }
 
@@ -103,8 +107,11 @@ test.describe("eksportarket", () => {
     page,
   }) => {
     await openEditorFile(page);
-    // Arket finnes ikke før noen ber om det.
-    await expect(page.getByTestId("export-page")).toHaveCount(0);
+    // Arket står lukket til noen ber om det.
+    await expect(page.getByTestId("export-page")).toHaveAttribute(
+      "data-open",
+      "false",
+    );
     await page.getByTestId("editor-export-open").click();
 
     const sheet = page.getByTestId("export-page");
@@ -124,7 +131,10 @@ test.describe("eksportarket", () => {
     );
 
     await page.keyboard.press("Escape");
-    await expect(page.getByTestId("export-page")).toHaveCount(0);
+    await expect(page.getByTestId("export-page")).toHaveAttribute(
+      "data-open",
+      "false",
+    );
     await expect(page.getByTestId("editor-workspace")).not.toHaveAttribute(
       "inert",
       "",
@@ -156,7 +166,7 @@ test.describe("eksportarket", () => {
     );
 
     // Editoren bak arket har fått med seg valget.
-    await page.getByTestId("export-close").click();
+    await page.getByTestId("export-page-close").click();
     await expect(page.getByTestId("editor-sound")).toHaveAttribute(
       "data-podcast",
       "off",
@@ -277,7 +287,10 @@ test.describe("eksportarket", () => {
     // Arket kan lukkes midt i en kjøring: eksporten går videre, og knappen i
     // editoren sier det.
     await page.keyboard.press("Escape");
-    await expect(page.getByTestId("export-page")).toHaveCount(0);
+    await expect(page.getByTestId("export-page")).toHaveAttribute(
+      "data-open",
+      "false",
+    );
     await expect(page.getByTestId("editor-export-open")).toHaveText(
       "Eksporterer…",
     );
@@ -297,8 +310,11 @@ test.describe("eksportarket", () => {
 
     // Lukk og åpne igjen: kvitteringen står, ikke skjemaet under den — det
     // ville invitert til å eksportere den samme fila på nytt.
-    await page.getByTestId("export-close").click();
-    await expect(page.getByTestId("export-page")).toHaveCount(0);
+    await page.getByTestId("export-page-close").click();
+    await expect(page.getByTestId("export-page")).toHaveAttribute(
+      "data-open",
+      "false",
+    );
     await page.getByTestId("editor-export-open").click();
     await expect(page.getByTestId("editor-exported")).toBeVisible();
     await expect(page.getByTestId("editor-export")).toHaveCount(0);

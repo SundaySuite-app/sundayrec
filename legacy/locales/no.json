@@ -61,7 +61,14 @@
       "trashBack": "Tilbake til opptak",
       "emptiesSoon": "tømmes snart",
       "emptiesTomorrow": "tømmes i morgen",
-      "emptiesInDays": "tømmes om {n} d"
+      "emptiesInDays": "tømmes om {n} d",
+      "detailsClose": "Lukk detaljer",
+      "factFile": "Fil",
+      "factLength": "Lengde",
+      "factSize": "Størrelse",
+      "factLoudness": "Lydstyrke",
+      "factVideo": "Bilde",
+      "factNote": "Notat"
     },
     "record": {
       "noSource": "Du har ikke valgt lydkilde",
@@ -93,13 +100,13 @@
       "sourceChip": "Lydkilde",
       "sourceChipTitle": "Lydkilde, mappe og opptaksvalg",
       "builtInShort": "Maskinen",
-      "planAria": "Planlegg faste opptak",
       "format": {
         "mismatch": "Kameraet gir {got} (valgt {want})",
         "mismatchNoWant": "Kameraet gir {got}, ikke det som ble valgt",
         "reduced": "Forhåndsvisningen er redusert for å skåne opptaket",
         "fpsDiffers": "Kameraet gir {camera} bilder/s, filen skrives med {target}"
-      }
+      },
+      "noPicture": "Ingen kamerabilde – bare lyd"
     },
     "setup": {
       "quality": {
@@ -333,6 +340,8 @@
       "loadFailedDesc": "Formatet støttes kanskje ikke, eller fila er skadet.",
       "loadNotFound": "Fant ikke fila",
       "loadNotFoundDesc": "Den kan ligge i papirkurven.",
+      "restoreCut": "Angre klipp {range}",
+      "restoreCutHint": "Punktum og komma hopper mellom klipp, Enter legger tilbake",
       "loadNotFoundTrash": "Se i papirkurven",
       "keepLabel": "{name} · {span}",
       "kept": "Beholdes",
@@ -422,7 +431,29 @@
         "noise": "støy",
         "reverb": "ekko",
         "clicks": "klikk"
-      }
+      },
+      "sound": "Lyd",
+      "soundMore": "Lyd …",
+      "soundNote": "Det du hører med «Etter» er det som blir eksportert",
+      "soundLevel": "Nivå",
+      "soundLevelTarget": "→ −16 LUFS, topper under −1 dBTP",
+      "soundLevelRaw": "Fast nivå, ingen Auto-nivå",
+      "soundLevelHint": "Dobbeltklikk på glideren for 0. Piltaster: 0,5 dB.",
+      "soundPodcast": "Podkastklar",
+      "soundMeasured": "Målt",
+      "soundLimiter": "Begrenser",
+      "soundLimiterYes": "Tar de høyeste toppene",
+      "soundLimiterNo": "Trengs ikke",
+      "soundMeasuring": "Måler …",
+      "soundNoLevel": "Ingen måling ennå.",
+      "toolsAria": "Verktøy",
+      "meterLabel": "Nivåmåler",
+      "meterPeak": "Høyeste topp",
+      "clipLamp": "Klipper · {n}",
+      "clipLampNone": "Ingen klipping",
+      "clipLampAria": "Opptaket klipper {n} steder. Trykk for å hoppe til neste.",
+      "clipMark": "Opptaket klipper her",
+      "noSelection": "Marker en bit i bølgeformen først."
     },
     "export": {
       "content": "Innhold",
@@ -433,8 +464,7 @@
       "contentDescription": "Beskrivelse",
       "contentDescriptionPlaceholder": "Bibeltekst, tema eller en linje om menigheten",
       "contentHint": "Alt er valgfritt. Skriver du en tittel, får fila den som navn — det er det SoundCloud og lignende foreslår når du laster opp.",
-      "title": "Eksporter",
-      "close": "Lukk"
+      "title": "Eksporter"
     },
     "span": {
       "hours": "{h} t",
@@ -444,6 +474,11 @@
     "banner": {
       "errorTitle": "Opptaket ble avbrutt kl. {time}",
       "errorShow": "Vis opptaket",
+      "moreTitle": "Varsler",
+      "more": {
+        "one": "Vis {n} varsel til",
+        "other": "Vis {n} varsler til"
+      },
       "diskTitle": "Plass til {room}",
       "diskDesc": "Opptaket stopper når disken er full. Frigjør plass før søndag.",
       "diskFree": "Frigjør plass",
@@ -649,7 +684,6 @@
     },
     "gear": {
       "title": "Innstillinger",
-      "close": "Lukk",
       "language": "Språk",
       "update": "Oppdatering",
       "updateIdle": "Se etter oppdatering",
@@ -666,7 +700,9 @@
       "lang": {
         "no": "Norsk",
         "en": "English"
-      }
+      },
+      "window": "Vindu",
+      "windowMax": "Åpne maksimert når appen starter"
     }
   },
   "nav": {

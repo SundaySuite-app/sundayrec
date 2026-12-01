@@ -114,16 +114,68 @@
   font-size: var(--fs-sm);
 }
 
-.banners {
-  display: grid;
-  gap: var(--gap-stack);
+/* «Opptaket er lagret»: én linje i varsellinja (kompakt kvittering). */
+.done {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--sp-1) var(--sp-4);
+  border-radius: var(--r);
+  border: 1px solid var(--good-line);
+  background: var(--surface);
 }
 
-/*
- * Uten bannere er raden tom, men den er fortsatt et rutenett-barn med
- * `--gap-page` på hver side: en usynlig rad som ga Opptak et større hull
- * mellom overskriften og undertittelen enn alle andre sider.
- */
-.banners:empty {
-  display: none;
+.doneText {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.doneTitle {
+  flex: none;
+  font-size: var(--fs-base);
+  font-weight: 600;
+}
+
+.doneFile {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--fs-sm);
+}
+
+.doneMeta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink-3);
+  font-size: var(--fs-sm);
+}
+
+.doneActions {
+  display: flex;
+  flex: none;
+  gap: var(--sp-2);
+}
+
+/* Samme kvittering i varselgardinet: full form, tekst får brytes. */
+.doneFull {
+  flex-wrap: wrap;
+}
+
+.doneFull .doneText {
+  flex-wrap: wrap;
+  white-space: normal;
+}
+
+.doneFull .doneFile,
+.doneFull .doneMeta {
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
 }

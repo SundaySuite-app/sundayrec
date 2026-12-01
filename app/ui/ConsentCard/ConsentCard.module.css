@@ -42,3 +42,36 @@
   flex-wrap: wrap;
   gap: var(--sp-2);
 }
+
+/* Kompakt: tittel og tekst på én linje, knappene til høyre. */
+.compact {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--sp-1) var(--sp-4);
+}
+
+.compact .title,
+.compact .description {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-sm);
+}
+
+.compact .title {
+  flex: none;
+  font-size: var(--fs-base);
+}
+
+.compact .description {
+  flex: 1;
+}
+
+.compact .actions {
+  flex: none;
+  flex-wrap: nowrap;
+}

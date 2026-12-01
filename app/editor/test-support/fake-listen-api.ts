@@ -74,6 +74,7 @@ export function fakeListen(): FakeListen {
       return Promise.resolve();
     },
     editorLevelPlan: () => Promise.resolve(plan),
+    editorClipScan: () => Promise.resolve(null),
     on: (channel: string, fn: (p: unknown) => void) => {
       if (channel !== "editor-listen") return () => {};
       handlers.push(fn);

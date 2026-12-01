@@ -57,7 +57,7 @@
  */
 
 import { signal } from "@preact/signals";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
 import { exactSpan, keptSeconds } from "./editor-core";
 import { profileLabel, resultLine } from "./summary";
@@ -70,8 +70,8 @@ import { ProgressBar } from "../ui/ProgressBar/ProgressBar";
 import { revealExport, revealLabel } from "../ui/reveal";
 import { TextArea } from "../ui/TextArea/TextArea";
 import { TextField } from "../ui/TextField/TextField";
+import { Curtain } from "../ui/Curtain/Curtain";
 import { Icon } from "../ui/Icon/Icon";
-import { useSheetBehavior } from "../ui/sheet-behavior";
 import { podcastAudio, setPodcastAudio } from "./sound";
 import {
   cancelExport,
@@ -126,15 +126,7 @@ import {
   jingleName,
   type JingleSlot,
 } from "./jingles-core";
-import {
-  cuts,
-  duration,
-  E,
-  fileName,
-  loadState,
-  mediaInfo,
-  startedAtMs,
-} from "./model";
+import { cuts, duration, E, fileName, mediaInfo, startedAtMs } from "./model";
 import { settings } from "../state/settings";
 import { spanLabel } from "./span";
 import { DOT } from "@lib/ui/dot";
@@ -161,102 +153,37 @@ function closeExportSheet(): void {
   exportSheetOpen.value = false;
 }
 
-/** Hvor lenge arket står i treet etter at det er lukket: glidet ut. */
-const SLIDE_MS = 450;
-
 /**
- * Arket. Alltid montert av arbeidsflaten; innholdet står i treet bare mens
- * arket er åpent (og glir ut), så en lukket editor ikke bærer et helt skjema.
+ * Arket: et høyre gardin (`app/ui/Curtain`). Alltid montert av arbeidsflaten; gardinet
+ * holder selv innholdet utenfor treet mens det er lukket, så en lukket editor ikke bærer et helt
+ * skjema.
  */
 export function ExportSheet({ open }: { open: boolean }) {
-  const [mounted, setMounted] = useState(open);
-  // Glidet inn trenger et frame med arket utenfor kanten først.
-  const [entered, setEntered] = useState(false);
-  useEffect(() => {
-    if (open) {
-      setMounted(true);
-      const id = requestAnimationFrame(() =>
-        requestAnimationFrame(() => setEntered(true)),
-      );
-      return () => cancelAnimationFrame(id);
-    }
-    setEntered(false);
-    const id = setTimeout(() => setMounted(false), SLIDE_MS);
-    return () => clearTimeout(id);
-  }, [open]);
-
-  const sheetRef = useRef<HTMLElement | null>(null);
-  const closeRef = useRef<HTMLButtonElement | null>(null);
-  // En åpen bekreftelsesdialog eier Escape selv.
-  useSheetBehavior({
-    open,
-    onClose: closeExportSheet,
-    sheet: sheetRef,
-    initialFocus: closeRef,
-    escapeBlocked: () => activeDialog.peek() !== null,
-    returnFocus: () =>
-      document.querySelector<HTMLElement>('[data-testid="editor-export-open"]'),
-  });
-
-  // Innholdet kommer i treet ETTER at arket er åpnet, så hooken over finner
-  // ikke lukkeknappen første gang: fokuset flyttes inn her.
-  useEffect(() => {
-    if (open && mounted) closeRef.current?.focus();
-  }, [open, mounted]);
-
-  if (!mounted) return null;
   return (
-    <>
-      <button
-        type="button"
-        class={`${styles.scrim} ${entered && open ? styles.scrimOn : ""}`}
-        data-testid="export-backdrop"
-        aria-label={t("app.export.close")}
-        tabIndex={-1}
-        onClick={closeExportSheet}
-      />
-      <section
-        ref={sheetRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="export-sheet-title"
-        data-testid="export-page"
-        data-state={loadState.value}
-        data-open={open ? "true" : "false"}
-        inert={!open}
-        class={`${styles.sheet} ${entered && open ? styles.sheetOpen : ""}`}
-      >
-        <header class={styles.sheetHead}>
-          <span class={styles.sheetTitle}>
-            <Icon name="download" size={20} />
-            <h2 id="export-sheet-title" class={styles.sheetH}>
-              {t("app.export.title")}
-            </h2>
-          </span>
-          <button
-            ref={closeRef}
-            type="button"
-            class={styles.sheetClose}
-            data-testid="export-close"
-            aria-label={t("app.export.close")}
-            title={t("app.export.close")}
-            onClick={closeExportSheet}
-          >
-            <Icon name="x" size={20} strokeWidth={2} />
-          </button>
-        </header>
-        <div class={styles.sheetBody}>
-          <Head />
-          {exportedPath.value ? (
-            <Receipt />
-          ) : exporting.value ? (
-            <Running />
-          ) : (
-            <Choices />
-          )}
-        </div>
-      </section>
-    </>
+    <Curtain
+      side="right"
+      open={open}
+      onClose={closeExportSheet}
+      title={t("app.export.title")}
+      icon="download"
+      testId="export-page"
+      // En åpen bekreftelsesdialog eier Escape selv.
+      escapeBlocked={() => activeDialog.peek() !== null}
+      returnFocus={() =>
+        document.querySelector<HTMLElement>(
+          '[data-testid="editor-export-open"]',
+        )
+      }
+    >
+      <Head />
+      {exportedPath.value ? (
+        <Receipt />
+      ) : exporting.value ? (
+        <Running />
+      ) : (
+        <Choices />
+      )}
+    </Curtain>
   );
 }
 

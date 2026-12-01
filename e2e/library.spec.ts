@@ -157,6 +157,33 @@ test.describe("bibliotek — lista", () => {
     );
   });
 
+  test("detaljpanelet tar fokus når det åpnes, og Esc lukker det med fokus tilbake på raden", async ({
+    page,
+  }) => {
+    await openLibrary(page, {
+      ...BOOT_FIXTURES,
+      recordings_list: ROWS,
+      trash_list: [],
+    });
+    const select = page.getByTestId("library-row-select").first();
+    await select.click();
+    const details = page.getByTestId("library-details");
+    await expect(details).toBeVisible();
+    // Fokus er flyttet inn i panelet (ikke igjen på raden bak).
+    await expect(page.getByTestId("library-details-close")).toBeFocused();
+
+    await page.keyboard.press("Escape");
+    await expect(details).toHaveCount(0);
+    await expect(select).toBeFocused();
+
+    // Samme vei ut med krysset.
+    await select.click();
+    await expect(details).toBeVisible();
+    await page.getByTestId("library-details-close").click();
+    await expect(details).toHaveCount(0);
+    await expect(select).toBeFocused();
+  });
+
   test("raden dateres på starttidspunktet, ikke på når raden ble skrevet", async ({
     page,
   }) => {

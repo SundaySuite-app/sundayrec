@@ -12,12 +12,14 @@
  * `addCuts`), så angre, gjør om og utkastet virker som før.
  */
 
-import { t } from "../i18n";
+import { t, tf } from "../i18n";
 import { Icon } from "../ui/Icon/Icon";
 import { deleteCut } from "./cuts";
-import { exactSpan } from "./editor-core";
+import { exactSpan, timecode } from "./editor-core";
 import { byTestId, focusAfterRender } from "./focus";
-import { cuts, duration, selection, viewport } from "./model";
+import { RESTORE_SELECTOR } from "./cut-nav";
+import { EDGE_SEC, stackedButtons } from "./cut-nav-core";
+import { cuts, duration, selection, viewport, waveWidthPx } from "./model";
 import { clearSelection, cutSelection } from "./selection";
 import {
   acceptSuggestion,
@@ -26,11 +28,6 @@ import {
 } from "./silence-suggest";
 import { spanLabel } from "./span";
 import styles from "./editor.module.css";
-
-/** Så nær filkanten (sekunder) regnes et kutt som hode eller hale. */
-const EDGE_SEC = 0.01;
-
-const RESTORE_SELECTOR = '[data-testid="editor-cut-restore"]';
 
 /** Et tidsspenn → `left`/`width` i prosent av utsnittet, eller `null` helt utenfor. */
 function place(
@@ -56,33 +53,67 @@ function place(
 export function CutRegions() {
   const view = viewport.value;
   const total = duration.value;
+  const wavePx = waveWidthPx.value;
+  const shown: Array<{
+    cut: { start: number; end: number };
+    index: number;
+    at: { left: number; width: number };
+  }> = [];
+  cuts.value.forEach((cut, index) => {
+    if (cut.start <= EDGE_SEC || cut.end >= total - EDGE_SEC) return;
+    const at = place(cut.start, cut.end, view);
+    if (at) shown.push({ cut, index, at });
+  });
+  // Smale kutt ved siden av hverandre: bare den første knappen er synlig (de andre er
+  // fortsatt i tabrekkefølgen og kommer fram ved fokus).
+  const order = shown
+    .map((x, i) => ({
+      i,
+      center: ((x.at.left + x.at.width / 2) / 100) * wavePx,
+    }))
+    .sort((a, b) => a.center - b.center);
+  // Bredden er 0 til første tegning: da vet vi ikke, og ingen skjules.
+  const stackedSorted =
+    wavePx > 0 ? stackedButtons(order.map((o) => o.center)) : [];
+  const stacked = new Set<number>();
+  order.forEach((o, k) => {
+    if (stackedSorted[k]) stacked.add(o.i);
+  });
   return (
     <>
-      {cuts.value.map((cut, index) => {
-        if (cut.start <= EDGE_SEC || cut.end >= total - EDGE_SEC) return null;
-        const at = place(cut.start, cut.end, view);
-        if (!at) return null;
+      {shown.map(({ cut, index, at }, i) => {
+        const range = `${timecode(cut.start)}–${timecode(cut.end)}`;
+        const label = tf("app.editor.restoreCut", { range });
         return (
           <div
             key={`${cut.start}:${cut.end}`}
             class={styles.cutRegion}
             data-testid="editor-cut-region"
+            // Tidsrommet som tekst, for den som ikke ser skraveringen (og for prøvene).
+            data-range={`${timecode(cut.start)} – ${timecode(cut.end)}`}
             style={{ left: `${at.left}%`, width: `${at.width}%` }}
           >
             <button
               type="button"
               class={styles.roundBtn}
               data-testid="editor-cut-restore"
-              aria-label={t("editor.deleteCut")}
-              title={t("editor.deleteCut")}
+              data-cut-index={index}
+              data-stacked={stacked.has(i) ? "true" : undefined}
+              aria-label={label}
+              aria-keyshortcuts="Enter"
+              title={`${label} — ${t("app.editor.restoreCutHint")}`}
               onClick={() => {
                 deleteCut(index);
+                // Samme plass etter at biten er lagt tilbake: neste kutt, ellers forrige.
                 focusAfterRender(
                   () =>
-                    document.querySelectorAll(RESTORE_SELECTOR)[index] ?? null,
+                    document.querySelector(
+                      `${RESTORE_SELECTOR}[data-cut-index="${index}"]`,
+                    ),
                   () =>
-                    document.querySelectorAll(RESTORE_SELECTOR)[index - 1] ??
-                    null,
+                    document.querySelector(
+                      `${RESTORE_SELECTOR}[data-cut-index="${index - 1}"]`,
+                    ),
                   byTestId('[data-testid="editor-silence"]'),
                 );
               }}

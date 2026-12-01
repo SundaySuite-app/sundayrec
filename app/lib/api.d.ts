@@ -36,6 +36,7 @@ import type { MasterPreviewParams } from "./pages/editor/export-params";
 import type { TrashEntry } from "../../legacy/bindings/TrashEntry";
 import type { EditorListenAction } from "../../legacy/bindings/EditorListenAction";
 import type { EditorCutRegion } from "../../legacy/bindings/EditorCutRegion";
+import type { ClipScan } from "../../legacy/bindings/ClipScan";
 import type { LevelPlan } from "../../legacy/bindings/LevelPlan";
 import type { TestWakeResult } from "../../legacy/bindings/TestWakeResult";
 import type { WakeFailureEntry } from "../../legacy/bindings/WakeFailureEntry";
@@ -385,6 +386,12 @@ declare global {
         podcastAudio: boolean,
         cuts?: { cutRegions: EditorCutRegion[]; fullLengthSec: number },
       ) => Promise<LevelPlan | "busy" | null>;
+      /** Where the RECORDING itself clips (see `editor_clip_scan`): seconds from the start,
+       *  hits within half a second merged. `"busy"` during a recording/export, `null` when it
+       *  cannot be scanned. */
+      editorClipScan: (
+        sourceToken: string,
+      ) => Promise<ClipScan | "busy" | null>;
       /** Live level OFFSET in dB on «Etter», relative to the chain's baked neutral point (trim with
        *  Auto-nivå, raw gain without). Never rejects. */
       editorPlaybackSetGain: (db: number) => Promise<void>;

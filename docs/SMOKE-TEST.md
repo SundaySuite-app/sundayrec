@@ -145,11 +145,11 @@ Expect both green before spending time on a rig.
 - VERIFIED-BY: src-tauri/src/editor/mod.rs::sidecars_answer_themselves_or_skips
 - VERIFIED-BY: src-tauri/src/editor/mod.rs::the_round_agrees_with_ffmpeg_itself_or_skips
 - VERIFIED-BY: src-tauri/src/editor/mod.rs::a_ninety_minute_recording_is_decoded_once_or_skips
-- VERIFIED-BY: e2e/editor.spec.ts::a cut row shows its range and the ✕ really removes it
+- VERIFIED-BY: e2e/editor.spec.ts::kuttene står i verktøyraden med tidsrom, og Angre tar dem bort
 - VERIFIED-BY: e2e/editor.spec.ts::wheel over the keep window pans, zooms and never scrolls the page
 - VERIFIED-BY: app/editor/wheel-gesture.test.ts::akselås: den andre aksen ignoreres resten av gesten
 - VERIFIED-BY: app/editor/viewport.test.ts::følgingen pauser når brukeren panorerer under avspilling
-- VERIFIED-BY: e2e/editor.spec.ts::verktøyraden sier i tre ord hva «Tale» gjorde — og «rent» når ingenting
+- VERIFIED-BY: e2e/editor.spec.ts::«Lyd»-gardinet sier i tre ord hva «Tale» gjorde — og «rent» når ingenting
 - VERIFIED-BY: e2e/editor.spec.ts::eksportsteget er ærlig om hvor filen havner
 - VERIFIED-BY: src-tauri/src/editor/mod.rs::a_cut_only_video_export_copies_the_picture_and_keeps_every_cut_in_sync_or_skips
 - VERIFIED-BY: src-tauri/src/editor/mod.rs::a_source_that_starts_late_is_copied_in_sync_too_or_skips
@@ -280,7 +280,7 @@ Expect both green before spending time on a rig.
 - [ ] The gear (top right) is a card over the page you came from: language (no/en), update (status; channel stable/beta; automatic), anonymous statistics (telemetry preview), and Om (log «Kopier siste logg», licenses). Esc closes it and focus returns to the gear.
 - [ ] Windows only: the database moves from Roaming to Local AppData on first launch after the update; a crash manifest from before the move is recovered.
 
-- VERIFIED-BY: e2e/gear.spec.ts::åpner et kort over siden man står på, med fire rader — og Esc lukker
+- VERIFIED-BY: e2e/gear.spec.ts::åpner et kort over siden man står på, med fem rader — og Esc lukker
 - VERIFIED-BY: e2e/settings-plan.spec.ts::opptaksformatet lagrer BÅDE format og bitrate, og seksjonen står der
 - VERIFIED-BY: e2e/settings-plan.spec.ts::?goto=settings:sound lander på Lyd og kanaler
 - VERIFIED-BY: e2e/settings-plan.spec.ts::«Endre» på kilden fører til Lyd og kanaler i Innstillinger

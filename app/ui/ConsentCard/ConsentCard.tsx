@@ -59,6 +59,8 @@ export interface ConsentCardProps {
   /** Svaret er lagret hos bakenden. Verten skjuler kortet. */
   onAnswered: () => void;
   testId?: string;
+  /** Én linje (varsellinja på TA OPP). */
+  compact?: boolean;
 }
 
 export function ConsentCard({
@@ -66,6 +68,7 @@ export function ConsentCard({
   onExplain,
   onAnswered,
   testId = "consent-card",
+  compact,
 }: ConsentCardProps) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -86,7 +89,10 @@ export function ConsentCard({
   }
 
   return (
-    <section data-testid={testId} class={styles.card}>
+    <section
+      data-testid={testId}
+      class={`${styles.card} ${compact ? styles.compact : ""}`}
+    >
       <h2 data-testid={`${testId}-title`} class={styles.title}>
         {t("app.consent.title")}
       </h2>

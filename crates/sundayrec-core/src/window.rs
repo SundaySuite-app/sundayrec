@@ -522,6 +522,30 @@ pub fn quit_notice(notice: QuitNotice, lang: Lang) -> (String, String) {
     )
 }
 
+/// How the main window should open («Låst skjerm»).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartWindow {
+    /// Keep what `tauri.conf.json` asks for: maximized.
+    Maximized,
+    /// Un-maximize and open a centered window of this logical size.
+    Windowed { width: u32, height: u32 },
+}
+
+/// The size of the centered window when «open maximized» is off.
+pub const WINDOWED_SIZE: (u32, u32) = (1320, 820);
+
+/// Decide how the window opens from the `startMaximized` setting.
+pub fn start_window(start_maximized: bool) -> StartWindow {
+    if start_maximized {
+        StartWindow::Maximized
+    } else {
+        StartWindow::Windowed {
+            width: WINDOWED_SIZE.0,
+            height: WINDOWED_SIZE.1,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1145,5 +1169,17 @@ mod tests {
                 "{state:?}: stopping without waiting is the old bug"
             );
         }
+    }
+
+    #[test]
+    fn start_window_follows_the_setting() {
+        assert_eq!(start_window(true), StartWindow::Maximized);
+        assert_eq!(
+            start_window(false),
+            StartWindow::Windowed {
+                width: 1320,
+                height: 820
+            }
+        );
     }
 }

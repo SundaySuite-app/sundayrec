@@ -18,12 +18,15 @@
  * modulnivå (`export.ts`, `model.ts`), så en eksport som går overlever at
  * arket lukkes. Editoren bak settes `inert` mens arket er åpent.
  *
- * ## Én flate
+ * ## Én flate, og den ruller aldri («Låst skjerm»)
  *
- * Klipp og Lyd er ÉN arbeidsflate, ikke to steg: bildet (hvis det er video), bølgeformen,
- * transporten med «Før | Etter», og under den verktøyraden — kuttverktøyene til venstre, lyden
- * (Auto-nivå, «Podkastklar lyd») til høyre. Det som spilles er alltid ferdig lyd, så ingenting
- * må «besøkes» før eksport, og det finnes ingen «Neste».
+ * Klipp og Lyd er ÉN arbeidsflate, ikke to steg. Flaten er et rutenett som fyller høyden:
+ * topplinje, bildet (hvis det er video), nivåmåleren, bølgeformen (tar resten), transporten med
+ * «Før | Etter», og nederst verktøyraden — Angre, Gjør om, Klipp, Stillhet og Ferdig lengde til
+ * venstre; Auto-nivå, Juster, Podkastklar og «Lyd» til høyre. Hvert verktøy har en fast plass, og
+ * ingenting skyves ned under kanten: i et lavt eller smalt vindu (`layout-core.ts`) går Juster,
+ * Podkastklar og Ferdig lengde ut av raden og bor i «Lyd»-gardinet (`SoundCurtain.tsx`). Det som
+ * spilles er alltid ferdig lyd, så ingenting må «besøkes» før eksport, og det finnes ingen «Neste».
  *
  * ## Bredden
  *
@@ -51,18 +54,20 @@ import { spanText } from "../pages/record/span-text";
 import { Banner } from "../ui/Banner/Banner";
 import { Button } from "../ui/Button/Button";
 import { Icon } from "../ui/Icon/Icon";
-import { Toggle } from "../ui/Toggle/Toggle";
+import { ensureClipScan, resetClipScan } from "./clips";
+import { compactLayout, watchCompact } from "./compact";
+import { Meter } from "./Meter";
 import {
-  canRedo,
-  canUndo,
-  clearCuts,
-  deleteCut,
-  redoCut,
-  undoCut,
-} from "./cuts";
+  ResultLine,
+  SoundCurtain,
+  openSoundCurtain,
+  soundCurtainOpen,
+} from "./SoundCurtain";
+import { Toggle } from "../ui/Toggle/Toggle";
+import { canRedo, canUndo, redoCut, undoCut } from "./cuts";
+import { timecode } from "./editor-core";
 import { deadChannel } from "./channel-check";
 import { confirmDiscard } from "./discard";
-import { exactSpan, keptSeconds, timecode } from "./editor-core";
 import { exporting } from "./export";
 import { ExportSheet, exportSheetOpen, openExportSheet } from "./ExportSheet";
 import { Loading, LoadFailed } from "./LoadStates";
@@ -75,9 +80,11 @@ import {
   loadError,
   loadState,
   playbackSource,
+  selection,
   startedAtMs,
 } from "./model";
 import { byTestId, focusAfterRender } from "./focus";
+import { cutSelection } from "./selection";
 import { teardownPlayback } from "./playback";
 import {
   REDO_KEYS_ARIA,
@@ -91,16 +98,14 @@ import {
   suggestionsEmpty,
   suggestSilences,
 } from "./silence-suggest";
-import { LevelControl } from "./LevelControl";
+import { AutoLevelChip, LevelSlider } from "./LevelControl";
 import {
   ensureSoundAnalysis,
+  autoLevel,
   podcastAudio,
   setPodcastAudio,
-  taleSaid,
   watchListenPrepare,
 } from "./sound";
-import { taleSaidKeys } from "./sound-recipe";
-import { spanLabel } from "./span";
 import { Transport, VideoStage, hasVideo } from "./Transport";
 import { WaveformHost } from "./WaveformHost";
 import { longDateTitle } from "@lib/ui/date-title";
@@ -162,16 +167,28 @@ export function EditorPage() {
 function Workspace() {
   const sheet = exportSheetOpen.value;
   const video = hasVideo();
+  const compact = compactLayout.value;
 
   // Arket lever bare så lenge fila er åpen: lukkes fila, rives hele
   // arbeidsflaten (og arket med den), og signalet må ikke stå sant til neste
   // fil.
-  useEffect(() => () => void (exportSheetOpen.value = false), []);
+  useEffect(
+    () => () => {
+      exportSheetOpen.value = false;
+      soundCurtainOpen.value = false;
+    },
+    [],
+  );
+
+  // Flaten har to former (romslig og komprimert) etter vinduets størrelse.
+  useEffect(() => watchCompact(), []);
 
   useEffect(() => {
     // «Tale»-analysen er memoisert per fil. Den startes HER og ikke ved filåpning: der
     // konkurrerer topputtrekket og segmentanalysen allerede om den samme fila.
     void ensureSoundAnalysis();
+    // Klippmerkene: ett skann av fila, uavhengig av kutt og lydvalg.
+    ensureClipScan();
     // Gjør «Etter» klar i bakgrunnen: programmet og nivået måles nå, og på nytt når valget
     // eller kuttene endres, så første trykk på spill som regel finner målingen ferdig.
     const unwatch = watchListenPrepare();
@@ -180,6 +197,7 @@ function Workspace() {
     // formen for feil som ikke ser ut som en feil.
     return () => {
       unwatch();
+      resetClipScan();
       teardownPlayback();
     };
   }, []);
@@ -187,32 +205,43 @@ function Workspace() {
   return (
     <>
       <div
-        class={styles.workspace}
+        class={`${styles.workspace} ${video ? styles.withVideo : ""}`}
         data-testid="editor-workspace"
+        data-compact={compact ? "true" : "false"}
         // `inert` bak arket: fokus og klikk kommer ikke ut av det.
         inert={sheet}
       >
-        <Head />
-        <DeadChannelNotice />
-        <PlaybackNotice />
+        <div class={styles.top}>
+          <Head />
+          <DeadChannelNotice />
+          <PlaybackNotice />
+        </div>
         {video ? <VideoStage /> : null}
-        <WaveformHost compact={video} />
+        <Meter />
+        <WaveformHost />
         <Transport />
-        <div class={styles.toolRow} data-testid="editor-toolrow">
-          <CutTools />
-          <SoundTools />
+        <div
+          class={styles.toolRow}
+          data-testid="editor-toolrow"
+          role="group"
+          aria-label={t("app.editor.toolsAria")}
+        >
+          <CutTools compact={compact} />
+          <SoundTools compact={compact} />
         </div>
       </div>
       <ExportSheet open={sheet} />
+      <SoundCurtain />
     </>
   );
 }
 
 /**
- * Lyden, til høyre i verktøyraden: Auto-nivå med glider, «Podkastklar lyd», og en linje om
- * hva som ble fjernet. Verdiene er de samme som eksportarket og avspillingen leser.
+ * Lyden, til høyre i verktøyraden: Auto-nivå, Juster og «Podkastklar» (de to siste bare i et
+ * romslig vindu) og «Lyd», som åpner gardinet med resten. Verdiene er de samme som eksportarket
+ * og avspillingen leser.
  */
-function SoundTools() {
+function SoundTools({ compact }: { compact: boolean }) {
   const on = podcastAudio.value;
   return (
     <div
@@ -220,52 +249,37 @@ function SoundTools() {
       data-testid="editor-sound"
       data-podcast={on ? "on" : "off"}
     >
-      <LevelControl />
-      <div class={styles.podcastRow}>
-        <b id="editor-podcast-label" class={styles.podcastLabel}>
-          {t("app.editor.podcastAudio")}
-        </b>
-        <Toggle
-          testId="editor-podcast-toggle"
-          checked={on}
-          labelId="editor-podcast-label"
-          onChange={setPodcastAudio}
-        />
+      <div
+        class={styles.levelRow}
+        data-testid="editor-level"
+        data-auto={autoLevel.value ? "on" : "off"}
+      >
+        <AutoLevelChip />
+        {compact ? null : <LevelSlider />}
       </div>
-      <TaleSaid />
+      {compact ? null : (
+        <div class={styles.podcastRow}>
+          <b id="editor-podcast-label" class={styles.podcastLabel}>
+            {t("app.editor.soundPodcast")}
+          </b>
+          <Toggle
+            testId="editor-podcast-toggle"
+            checked={on}
+            labelId="editor-podcast-label"
+            onChange={setPodcastAudio}
+          />
+        </div>
+      )}
+      <Button
+        variant="secondary"
+        testId="editor-sound-open"
+        expanded={soundCurtainOpen.value}
+        icon={<Icon name="chevron-up" size={16} strokeWidth={2} />}
+        onClick={openSoundCurtain}
+      >
+        {compact ? t("app.editor.soundMore") : t("app.editor.sound")}
+      </Button>
     </div>
-  );
-}
-
-/**
- * «Fjernet: brum, støy» — hva «Podkastklar lyd» gjorde med akkurat dette opptaket (B3b).
- *
- * Én kort linje, uten fagord: «brum», «ekko», «klikk», ikke «dehum» eller «RT60». Ble
- * ingenting gjort, står den rolige «Opptaket var rent.» — og ikke noe som helst før analysen
- * har svart, for den som ikke fikk lese fila (`taleSaidKeys`).
- */
-function TaleSaid() {
-  const keys = taleSaidKeys(podcastAudio.value, taleSaid.value);
-  if (keys.length === 0) return null;
-  if (keys[0] === "clean") {
-    return (
-      <p data-testid="editor-tale-said" class={styles.said}>
-        <span data-testid="editor-tale-said-clean">
-          {t("app.editor.saidClean")}
-        </span>
-      </p>
-    );
-  }
-  return (
-    <p data-testid="editor-tale-said" class={styles.said}>
-      {t("app.editor.saidPrefix")}{" "}
-      {keys.map((k, i) => (
-        <span key={k} data-testid={`editor-tale-said-${k}`}>
-          {tDyn("app.editor.saidWord", k)}
-          {i < keys.length - 1 ? ", " : ""}
-        </span>
-      ))}
-    </p>
   );
 }
 
@@ -305,6 +319,11 @@ function Head() {
       >
         {t("app.editor.toLibrary")}
       </Button>
+      {/* Låst skjerm: sidens <h1> er visuelt skjult over editoren, så navnet
+          står synlig her i hoderaden. Skjult for skjermleser (h1 sier det). */}
+      <p class={styles.title} data-testid="editor-title" aria-hidden="true">
+        {editorHeading()}
+      </p>
       <p data-testid="editor-sub" class={styles.sub}>
         <span>{sub}</span>
         {dirty.value ? (
@@ -368,131 +387,86 @@ function PlaybackNotice() {
   );
 }
 
-const REMOVE_SELECTOR = '[data-testid="editor-cut-remove"]';
-
-/** «Ferdig lengde: 28 min av 1 t 20 min» — resultatet av kuttene. */
-function ResultLine() {
-  const total = duration.value;
-  const kept = keptSeconds(cuts.value, total);
-  return (
-    <span data-testid="editor-result" class={styles.result}>
-      {tf("app.editor.result", {
-        kept: spanLabel(exactSpan(kept)),
-        total: spanLabel(exactSpan(total)),
-      })}
-    </span>
-  );
-}
-
-/** Kuttverktøyene: angre, gjør om, fjern alle, og lista over kutt. */
-function CutTools() {
-  const list = cuts.value;
+/**
+ * Kuttverktøyene, til venstre i verktøyraden: Angre, Gjør om, Klipp (markeringen), Stillhet og —
+ * når det finnes forslag — «Godta alle». «Ferdig lengde» står til slutt i et romslig vindu.
+ * Kuttene fjernes på bølgeformen (rundknappen i hvert kutt), ikke i en liste: en liste kan vokse,
+ * og raden har en fast høyde.
+ */
+function CutTools({ compact }: { compact: boolean }) {
   const suggested = suggestions.value;
   const emptyResult = suggestionsEmpty.value;
+  const marked = selection.value !== null;
 
   return (
-    <div data-testid="editor-tools" class={styles.tools}>
-      <p class={styles.hint}>{t("editor.dragHint")}</p>
-      <ResultLine />
-      <div class={styles.toolbar}>
+    <div
+      data-testid="editor-tools"
+      class={styles.tools}
+      // Kuttene som fakta for prøvene og hjelpemidler: antallet og tidsrommene (hode og hale har
+      // ingen skravert region, bare håndtak).
+      data-cuts={cuts.value.length}
+      data-cut-ranges={cuts.value
+        .map((c) => `${timecode(c.start)} – ${timecode(c.end)}`)
+        .join(" | ")}
+    >
+      <Button
+        variant="secondary"
+        testId="editor-undo"
+        disabled={!canUndo.value}
+        disabledReason={t("app.editor.nothingToUndo")}
+        shortcutHint={undoShortcutHint()}
+        keyShortcuts={UNDO_KEYS_ARIA}
+        onClick={undoCut}
+      >
+        {t("trash.undo")}
+      </Button>
+      <Button
+        variant="secondary"
+        testId="editor-redo"
+        disabled={!canRedo.value}
+        disabledReason={t("app.editor.nothingToRedo")}
+        shortcutHint={redoShortcutHint()}
+        keyShortcuts={REDO_KEYS_ARIA}
+        onClick={redoCut}
+      >
+        {t("app.editor.redo")}
+      </Button>
+      <Button
+        variant={marked ? "primary" : "secondary"}
+        testId="editor-cut"
+        icon={<Icon name="scissors" size={18} />}
+        disabled={!marked}
+        disabledReason={t("app.editor.noSelection")}
+        onClick={cutSelection}
+      >
+        {t("app.editor.cutSelection")}
+      </Button>
+      <Button
+        variant="secondary"
+        testId="editor-silence"
+        icon={<Icon name="wand" size={18} />}
+        onClick={suggestSilences}
+      >
+        {t("app.editor.silence")}
+      </Button>
+      {suggested.length > 0 ? (
         <Button
-          variant="secondary"
-          testId="editor-undo"
-          disabled={!canUndo.value}
-          disabledReason={t("app.editor.nothingToUndo")}
-          shortcutHint={undoShortcutHint()}
-          keyShortcuts={UNDO_KEYS_ARIA}
-          onClick={undoCut}
+          variant="primary"
+          testId="editor-silence-all"
+          onClick={() => {
+            acceptAllSuggestions();
+            focusAfterRender(byTestId('[data-testid="editor-silence"]'));
+          }}
         >
-          {t("trash.undo")}
+          {tf("app.editor.silenceAll", { n: suggested.length })}
         </Button>
-        <Button
-          variant="secondary"
-          testId="editor-redo"
-          disabled={!canRedo.value}
-          disabledReason={t("app.editor.nothingToRedo")}
-          shortcutHint={redoShortcutHint()}
-          keyShortcuts={REDO_KEYS_ARIA}
-          onClick={redoCut}
-        >
-          {t("app.editor.redo")}
-        </Button>
-        <Button
-          variant="secondary"
-          testId="editor-silence"
-          icon={<Icon name="wand" size={18} />}
-          onClick={suggestSilences}
-        >
-          {t("app.editor.silence")}
-        </Button>
-        {suggested.length > 0 ? (
-          <Button
-            variant="primary"
-            testId="editor-silence-all"
-            onClick={() => {
-              acceptAllSuggestions();
-              focusAfterRender(byTestId('[data-testid="editor-silence"]'));
-            }}
-          >
-            {tf("app.editor.silenceAll", { n: suggested.length })}
-          </Button>
-        ) : null}
-        <Button
-          variant="ghost"
-          testId="editor-clear-cuts"
-          disabled={list.length === 0}
-          disabledReason={t("app.editor.nothingToUndo")}
-          onClick={clearCuts}
-        >
-          {t("editor.cutsNone")}
-        </Button>
-      </div>
-      {suggested.length === 0 && emptyResult ? (
-        <p data-testid="editor-silence-none" class={styles.hint}>
-          {t("app.editor.silenceNone")}
-        </p>
       ) : null}
-      {list.length === 0 ? null : (
-        <>
-          <span class={styles.label}>{t("editor.cutsTitle")}</span>
-          <ul data-testid="editor-cut-list" class={styles.cutList}>
-            {list.map((cut, index) => (
-              <li
-                key={`${cut.start}:${cut.end}`}
-                data-testid="editor-cut-row"
-                class={styles.cutRow}
-              >
-                <span data-testid="editor-cut-range" class={styles.cutRange}>
-                  {`${timecode(cut.start)} – ${timecode(cut.end)}`}
-                </span>
-                <span class={styles.cutSpan}>
-                  {spanLabel(exactSpan(cut.end - cut.start))}
-                </span>
-                <Button
-                  variant="ghost"
-                  testId="editor-cut-remove"
-                  onClick={() => {
-                    deleteCut(index);
-                    // Raden er borte: neste rads «Fjern», ellers forrige,
-                    // ellers «Fjern alle» — aldri `<body>`.
-                    focusAfterRender(
-                      () =>
-                        document.querySelectorAll(REMOVE_SELECTOR)[index] ??
-                        null,
-                      () =>
-                        document.querySelectorAll(REMOVE_SELECTOR)[index - 1] ??
-                        null,
-                      byTestId('[data-testid="editor-clear-cuts"]'),
-                    );
-                  }}
-                >
-                  {t("editor.deleteCut")}
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
+      {suggested.length === 0 && emptyResult ? (
+        <span data-testid="editor-silence-none" class={styles.hint}>
+          {t("app.editor.silenceNone")}
+        </span>
+      ) : null}
+      {compact ? null : <ResultLine />}
     </div>
   );
 }

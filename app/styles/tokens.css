@@ -189,6 +189,8 @@
 
   /* ── Lag — legacy-skalaen, uendret ────────────────────────────────────── */
   --z-page: 1;
+  /* Gardinene: over siden, UNDER hintboblene (40) og toppfeltets popovere. */
+  --z-curtain: 30;
   --z-header: 50;
   /*
    * Opptaksoverlegget. UNDER `--z-modal` med vilje: stopp-bekreftelsen er en
@@ -252,6 +254,17 @@
   /* Lesebredden: innholdet på en side blir ikke bredere enn dette, og
      sentreres i vinduet. Unntak: redigeringens bølgeform. */
   --measure: 1040px;
+  /* «Låst skjerm»: gardinene. */
+  --curtain-w: 440px;
+  --curtain-bottom-h: 78%;
+  /* Opptaksflaten: varsellinja, ukelista og scenens faste mål. */
+  --notice-h: 52px;
+  --strip-h: 92px;
+  --stage-bar-h: 44px;
+  --stage-chrome: 76px;
+  --surface-deep: #0a0e18;
+  --stage-col-w: 380px;
+  --stage-gap: 64px;
 
   /* Sidens egen luft: `<main>`s padding og avstanden mellom blokkene i den. */
   --pad-page-y: 32px;
@@ -269,4 +282,33 @@
   /* Mellom rader i en slik stabel, og mellom kolonnene i et rutenett. */
   --gap-stack: 8px;
   --gap-grid: 16px;
+
+  /*
+   * ── Redigeringen: låst skjerm ─────────────────────────────────────────
+   *
+   * Flaten ruller aldri; hver rad har en fast høyde (bølgeformen tar resten) og hvert verktøy
+   * har en fast plass. Romslig størrelse (1440×900) her, komprimert (1280×720) i `@media`
+   * under — tersklene er `COMPACT_BELOW_*` i `app/editor/layout-core.ts`.
+   */
+  --editor-gap: 12px;
+  --editor-pad-y: 16px;
+  --editor-meter-h: 22px;
+  --editor-tools-h: 64px;
+  --editor-wave-min: 140px;
+  --editor-sound-h: 330px;
+  /* Der gardinet «Lyd» slutter nedenfra: over verktøyraden, som står igjen. */
+  --bottombar-above-tools: calc(
+    var(--bottombar-h) + var(--editor-pad-y) + var(--editor-tools-h) +
+      var(--editor-gap)
+  );
+}
+
+@media (max-height: 759.98px), (max-width: 1299.98px) {
+  :root {
+    --editor-gap: 8px;
+    --editor-pad-y: 12px;
+    --editor-meter-h: 18px;
+    --editor-tools-h: 56px;
+    --editor-wave-min: 120px;
+  }
 }

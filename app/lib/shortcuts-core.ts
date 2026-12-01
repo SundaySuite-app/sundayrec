@@ -81,6 +81,8 @@ export type ShortcutAction =
   | "seekEnd"
   | "undo"
   | "redo"
+  | "nextCut"
+  | "prevCut"
   | null;
 
 /**
@@ -160,6 +162,8 @@ export function decideShortcut(input: ShortcutInput): ShortcutAction {
  *     tillegg. Bare skrivefelt (der mellomrom er et tegn) slipper den.
  *   - **⌘Z / Ctrl+Z angrer, ⇧⌘Z / Ctrl+Shift+Z / Ctrl+Y gjør om** — kuttene.
  *     Ikke i et skrivefelt: der eier feltet sin egen angre.
+ *   - **. / , hopper til neste / forrige kutt** — utsnittet sentreres og «angre»-knappen får
+ *     fokus, så Enter legger biten tilbake. Gir tastaturet de samme kuttene som listen ga.
  *   - **←/→ flytter spillehodet 1 s (Shift: 5 s), Home/End til start/slutt** —
  *     bare i Klipp (Lyd har ingen tidslinje), og aldri når fokus står på noe
  *     som bruker piltastene selv (vindushåndtakene er `role=slider`).
@@ -196,6 +200,11 @@ function decideEditor(input: ShortcutInput, lower: string): ShortcutAction {
     if (shift || repeat) return null;
     return "togglePlay";
   }
+
+  // Punktum/komma hopper mellom kuttene (se `editor/cut-nav-core.ts`). Ikke piltaster, så de
+  // virker også når et vindushåndtak har fokus.
+  if (!shift && !repeat && key === ".") return "nextCut";
+  if (!shift && !repeat && key === ",") return "prevCut";
 
   if (targetIsSlider) return null;
   switch (key) {

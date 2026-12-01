@@ -52,6 +52,9 @@ export interface BannerProps {
   /** Lukkekryss. Utelates når stripen ikke skal kunne avvises. */
   onDismiss?: () => void;
   testId?: string;
+  /** Én linje, fast høyde (varsellinja på TA OPP): tittel og detalj etter
+   *  hverandre, klippet med «…»; hele teksten står i verktøytipset. */
+  compact?: boolean;
 }
 
 export function Banner({
@@ -61,17 +64,20 @@ export function Banner({
   actions,
   onDismiss,
   testId,
+  compact,
 }: BannerProps) {
   return (
     <div
       role={tone === "bad" ? "alert" : "status"}
       data-tone={tone}
       data-testid={testId}
-      class={`${styles.banner} ${tone === "bad" ? styles.bad : styles.warn}`}
+      class={`${styles.banner} ${tone === "bad" ? styles.bad : styles.warn} ${compact ? styles.compact : ""}`}
     >
-      <div class={styles.text}>
+      <div class={styles.text} title={compact && detail ? detail : undefined}>
         <div class={styles.title}>{title}</div>
-        {detail ? <BannerDetail text={detail} testId={testId} /> : null}
+        {detail ? (
+          <BannerDetail text={detail} testId={testId} compact={compact} />
+        ) : null}
       </div>
       <div class={styles.actions}>
         {actions}
@@ -91,7 +97,15 @@ export function Banner({
 
 /** `detail`, klippet til 5 linjer med en «Vis mer» når det er noe å vise mer
  *  av. Se filhodet over for hvorfor målt og ikke gjettet. */
-function BannerDetail({ text, testId }: { text: string; testId?: string }) {
+function BannerDetail({
+  text,
+  testId,
+  compact,
+}: {
+  text: string;
+  testId?: string;
+  compact?: boolean;
+}) {
   const bodyId = useId();
   const ref = useRef<HTMLDivElement | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -113,11 +127,11 @@ function BannerDetail({ text, testId }: { text: string; testId?: string }) {
         ref={ref}
         id={bodyId}
         data-testid={testId ? `${testId}-detail` : undefined}
-        class={`${styles.detail} ${!expanded ? styles.detailClamped : ""}`}
+        class={`${styles.detail} ${!expanded && !compact ? styles.detailClamped : ""}`}
       >
         {text}
       </div>
-      {clampable ? (
+      {clampable && !compact ? (
         <Button
           variant="ghost"
           size="md"

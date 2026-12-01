@@ -261,6 +261,22 @@ describe("decideShortcut — Redigering (spill/pause, hopp, angre)", () => {
     expect(decideShortcut({ ...EDITOR, ...override })).toBe(expected);
   });
 
+  it.each<[string, Partial<ShortcutInput>, string | null]>([
+    [". hopper til neste kutt", { key: "." }, "nextCut"],
+    [", hopper til forrige kutt", { key: "," }, "prevCut"],
+    [
+      ". virker også på et vindushåndtak",
+      { key: ".", targetIsSlider: true },
+      "nextCut",
+    ],
+    [". i et tekstfelt", { key: ".", targetIsEditable: true }, null],
+    [". med Cmd", { key: ".", meta: true }, null],
+    [". med Shift", { key: ".", shift: true }, null],
+    [". på Opptak-siden", { key: ".", page: "record" }, null],
+  ])("%s", (_label, override, expected) => {
+    expect(decideShortcut({ ...EDITOR, ...override })).toBe(expected);
+  });
+
   it.each<[string, Partial<ShortcutInput>]>([
     [
       "på et preken-håndtak (håndtaket eier piltastene)",

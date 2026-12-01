@@ -977,6 +977,24 @@ pub async fn editor_level_plan(
     editor::level_plan(&request, &source, &|_, _| {}).await
 }
 
+/// Where the recording itself clips (samples at or above −0,01 dBFS; hits within half a second
+/// are one mark), seconds from the start of the file. One streamed decode, no cuts and no chain,
+/// so the page can hide the marks that fall inside removed regions. A newer scan or an export
+/// supersedes it (`clip_scan_superseded`).
+#[tauri::command]
+pub async fn editor_clip_scan(
+    export: State<'_, ExportEngine>,
+    recorder: State<'_, crate::recorder::engine::RecorderEngine>,
+    chosen: State<'_, ChosenPaths>,
+    source_token: String,
+) -> AppResult<editor::ClipScan> {
+    if export_blocked_by_recording(recorder.current_state()) || export.is_exporting() {
+        return Err(AppError::Validation("clip_scan_busy".into()));
+    }
+    let source = resolve_source(&chosen, &source_token).await?;
+    editor::clip_scan(&source).await
+}
+
 /// The live level, dB, on «Etter» (the processed sound) of the open listening session: the trim
 /// slider with «Auto-nivå» on, the raw gain with it off. Heard within ~10 ms through a smoothed
 /// ramp; nothing is re-rendered, «Før» is untouched, and a boost past full scale is clipped

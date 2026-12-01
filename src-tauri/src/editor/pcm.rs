@@ -197,6 +197,17 @@ where
     Ok(result)
 }
 
+/// Sets the abort flag when dropped. A caller that drops the export future (a superseded clip
+/// scan, level plan or listen preparation) would otherwise leave the blocking decode running to
+/// the end of the file: `drive` only raises `abort` itself on a stall or a cancel.
+struct AbortOnDrop(Arc<AtomicBool>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
 /// Run `job` on a blocking thread under [`drive`]'s watch (no ffmpeg of its own: the dry runs).
 /// `job` gets the frame counter and the abort flag.
 #[allow(clippy::too_many_arguments)]
@@ -217,6 +228,7 @@ where
     bail_if_cancelled(engine)?;
     let frames = Arc::new(AtomicU64::new(0));
     let abort = Arc::new(AtomicBool::new(false));
+    let _abort_on_drop = AbortOnDrop(abort.clone());
     let handle = {
         let (f, a) = (frames.clone(), abort.clone());
         tokio::task::spawn_blocking(move || job(f, a))
@@ -276,6 +288,7 @@ where
 
     let frames = Arc::new(AtomicU64::new(0));
     let abort = Arc::new(AtomicBool::new(false));
+    let _abort_on_drop = AbortOnDrop(abort.clone());
     let handle = {
         let (f, a) = (frames.clone(), abort.clone());
         let rt = tokio::runtime::Handle::current();
@@ -673,6 +686,44 @@ where
     Ok(loud)
 }
 
+/// Where the source itself clips: the whole file through the programme reader (no cuts, no
+/// chain), scanned block by block ([`sundayrec_core::clip_scan`]). Seconds from the start.
+pub(super) async fn scan_clips(
+    engine: &ExportEngine,
+    source: &str,
+    source_duration: f64,
+    fmt: PcmFormat,
+    stall_ms: u64,
+) -> AppResult<Vec<sundayrec_core::clip_scan::ClipRun>> {
+    let keeps = sundayrec_core::editor::build_keeps(&[], source_duration);
+    let program = Program::new(source, &keeps, source_duration, fmt);
+    let total_frames = program.frames();
+    let rate = fmt.sample_rate;
+    let channels = fmt.channels;
+    super::count_analysis_decode(source, super::Decode::Programme);
+    run_blocking(
+        engine,
+        total_frames,
+        stall_ms,
+        (0.0, 100.0),
+        EXPORT_PHASE_MEASURING,
+        &|_: f32, _: &str| {},
+        move |done, abort| {
+            let mut r = program.reader(&abort);
+            let mut scan = sundayrec_core::clip_scan::ClipScanner::new(rate);
+            let mut frames = 0u64;
+            pcm_stream::for_each_block(&mut r, channels, |planar| {
+                scan.feed(planar);
+                frames += planar.first().map_or(0, Vec::len) as u64;
+                done.store(frames, Ordering::Relaxed);
+                Ok(())
+            })?;
+            Ok(scan.finish())
+        },
+    )
+    .await
+}
+
 /// The plan that leaves the level alone: no gain, no limiter.
 pub(super) fn unity_plan() -> GainPlan {
     GainPlan {
@@ -691,6 +742,42 @@ const STAGING_MARGIN_BYTES: u64 = 256 * 1_000_000;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn dropping_a_blocking_run_aborts_the_job() {
+        let engine = ExportEngine::new();
+        let (tx, rx) = std::sync::mpsc::channel::<Arc<AtomicBool>>();
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        let run = run_blocking(
+            &engine,
+            0,
+            60_000,
+            (0.0, 1.0),
+            "test",
+            &|_, _| {},
+            move |_frames, abort| {
+                tx.send(abort.clone()).ok();
+                // A decode that only ends when told to.
+                while !abort.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                done_tx.send(()).ok();
+                Ok(())
+            },
+        );
+        // Let the job start, then drop the future the way `until_superseded` does.
+        let _ = tokio::time::timeout(Duration::from_millis(300), run).await;
+        let abort = rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("job started");
+        assert!(
+            abort.load(Ordering::Relaxed),
+            "dropping the future sets abort"
+        );
+        done_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("the blocking job saw the flag and stopped");
+    }
 
     #[test]
     fn pcm_format_keeps_mono_and_the_source_rate() {

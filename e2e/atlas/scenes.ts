@@ -596,7 +596,7 @@ export const SCENES: Scene[] = [
     id: "strip--pille",
     page: "Ukestripa",
     state:
-      "Uten faste tider: bare den lille kalenderknappen nede til venstre, med gullplussen",
+      "Uten faste tider: den faste ukelista med «Ingen faste opptak» og Ukeplan-knappen",
     recipe: "`slots: []`",
     boot: {
       fixtures: { ...BASE, ...DEVICES },
@@ -1158,7 +1158,7 @@ export const SCENES: Scene[] = [
     id: "redigering--klipp",
     page: "Opptak og redigering",
     state:
-      "Redigering, én flate (lydopptak) — bølgeform med to håndtak, transport med Før/Etter, kutt til venstre og lyd (Auto-nivå, Podkastklar lyd) til høyre",
+      "Redigering, låst skjerm (lydopptak) — nivåmåler og klippmerker, bølgeform med to håndtak, transport med Før/Etter, og verktøyraden nederst: kutt til venstre, lyd (Auto-nivå, Juster, Podkastklar, Lyd) til høyre",
     recipe: "`openEditorWithRecording` på det fikstursydde opptaket",
     boot: { fixtures: editorScene(), settings: CHOSEN, goto: "recordings" },
     act: async (page) => {
@@ -1167,6 +1167,39 @@ export const SCENES: Scene[] = [
     },
     full: true,
     narrow: true,
+  },
+  {
+    id: "redigering--lyd",
+    page: "Opptak og redigering",
+    state:
+      "«Lyd»-gardinet nedenfra, over verktøyraden — NIVÅ, PODKASTKLAR (Fjernet: …) og MÅLT (før/etter, begrenser)",
+    recipe: "åpne opptaket, så klikk `editor-sound-open`",
+    boot: { fixtures: editorScene(), settings: CHOSEN, goto: "recordings" },
+    act: async (page) => {
+      await openEditor(page);
+      await page.getByTestId("editor-sound-open").click();
+      await expect(page.getByTestId("editor-sound-curtain")).toHaveAttribute(
+        "data-open",
+        "true",
+      );
+      await expect(page.getByTestId("editor-measured-after")).toBeVisible();
+    },
+  },
+  {
+    id: "redigering--komprimert",
+    page: "Opptak og redigering",
+    state:
+      "Redigering i et lavt vindu (1280×720) — strammere avstander; Juster, Podkastklar og Ferdig lengde bor i «Lyd …»-gardinet",
+    recipe: "vinduet settes til 1280×720, så åpnes opptaket",
+    boot: { fixtures: editorScene(), settings: CHOSEN, goto: "recordings" },
+    act: async (page) => {
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await openEditor(page);
+      await expect(page.getByTestId("editor-workspace")).toHaveAttribute(
+        "data-compact",
+        "true",
+      );
+    },
   },
   {
     id: "redigering--markering",
@@ -1204,7 +1237,7 @@ export const SCENES: Scene[] = [
       await page.mouse.move(box.x + box.width * 0.4, y, { steps: 4 });
       await page.mouse.up();
       await page.getByTestId("editor-selection-cut").click();
-      await expect(page.getByTestId("editor-cut-list")).toBeVisible();
+      await expect(page.getByTestId("editor-cut-region")).toBeVisible();
       await page.mouse.move(2, 2);
     },
     full: true,

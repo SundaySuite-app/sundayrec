@@ -7,13 +7,25 @@
  * datoen ER tittelen, og resten er fakta under den.
  */
 
-.page {
+/*
+ * «Låst skjerm»: siden deler høyden. Hodet (tittel, søk, åpne fil, papirkurv) og
+ * bunnlinja står fast; BARE lista ruller, i sin egen boks. Velges en rad, åpnes
+ * detaljpanelet (440 px) til høyre — lista smalner, siden flytter seg ikke.
+ */
+.layout {
   display: grid;
-  gap: var(--gap-page);
-  align-content: start;
-  /* Bunnlinja skal ligge nederst også når lista er kort. */
-  min-height: 100%;
-  grid-template-rows: auto auto 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  flex: 1;
+  min-height: 0;
+  gap: var(--sp-5);
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+  min-height: 0;
 }
 
 /* Tellelinja til venstre, søkefeltet til høyre. */
@@ -50,6 +62,7 @@
  */
 .dropzone {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   flex: 1;
   min-height: 0;
@@ -80,6 +93,10 @@
   display: grid;
   gap: var(--gap-stack);
   align-content: start;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: var(--sp-1);
 }
 
 /*
@@ -111,7 +128,7 @@
   flex: 1;
   min-width: 0;
   gap: var(--sp-5);
-  padding: 0 var(--sp-3) 0 var(--sp-5);
+  padding: 0 var(--sp-3) 0 var(--sp-4);
   border: 0;
   border-radius: var(--r-lg);
   background: transparent;
@@ -127,13 +144,18 @@
 }
 
 .open:focus-visible,
+.play:focus-visible,
 .iconBtn:focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 2px;
 }
 
-/* Den runde avspillingsknappen — et mål, ikke en kontroll: raden er knappen. */
+/* Den runde spill-knappen åpner opptaket i redigeringen. */
 .play {
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  margin-left: var(--sp-3);
   display: grid;
   place-items: center;
   width: 44px;
@@ -315,4 +337,127 @@
 /* En papirkurv-rad er ikke en knapp: ingenting åpnes ved å trykke på den. */
 div.open {
   cursor: default;
+}
+
+.row[data-selected="true"] {
+  border-color: var(--gold-line);
+  background:
+    linear-gradient(0deg, var(--gold-soft), var(--gold-soft)), var(--surface);
+}
+
+/* ── Detaljpanelet ─────────────────────────────────────────────────────── */
+
+.details {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: var(--curtain-w);
+  min-height: 0;
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  animation: rise var(--dur) var(--ease-out);
+}
+
+.detailsHead {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-5);
+  border-bottom: 1px solid var(--line);
+}
+
+.detailsTitle {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.detailsBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-height: 0;
+  padding: var(--sp-5);
+  overflow-y: auto;
+}
+
+.preview {
+  display: grid;
+  place-items: center;
+  flex: none;
+  aspect-ratio: 16 / 9;
+  padding: 0 var(--sp-4);
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface-deep);
+}
+
+.preview .wave {
+  width: 100%;
+}
+
+.facts {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0;
+  font-size: var(--fs-base);
+}
+
+.fact {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: var(--sp-3);
+}
+
+.fact dt {
+  color: var(--ink-3);
+}
+
+.fact dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.detailsFoot {
+  display: flex;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-5);
+  border-top: 1px solid var(--line);
+}
+
+.detailsFoot > :first-child {
+  flex: 1;
+}
+
+.roundBtn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-pill);
+  background: var(--raised);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.roundBtn:hover {
+  filter: brightness(1.1);
+}
+
+.roundBtn[aria-disabled="true"],
+.roundBtn[data-busy="true"] {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.roundBtn:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
 }

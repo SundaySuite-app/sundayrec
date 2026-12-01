@@ -4,6 +4,10 @@ import { emit, spyEvents } from "./events";
 import { boot, fn, SETTLED_SETTINGS, type Fixtures } from "./harness";
 import { DURATION, editorFixtures, RECORDING_ID } from "./editor-fixtures";
 
+// Den romslige formen (1440×900): Juster og «Podkastklar» står i verktøyraden. Den komprimerte
+// formen (1280×720) har `e2e/editor-locked.spec.ts`.
+test.use({ viewport: { width: 1440, height: 900 } });
+
 // REDIGER — Auto-nivå og bredden.
 //
 // Auto-nivå er en bryter med et tall («+6 dB → −16 LUFS») og en glider. Det dette nivået
@@ -317,16 +321,7 @@ test.describe("bredden", () => {
     );
   });
 
-  test("verktøyraden brytes under ~900 px: kutt over lyd", async ({ page }) => {
-    await page.setViewportSize({ width: 800, height: 1000 });
-    await openEditor(page);
-    const cut = await page.getByTestId("editor-tools").boundingBox();
-    const sound = await page.getByTestId("editor-sound").boundingBox();
-    if (!cut || !sound) throw new Error("ingen boks");
-    expect(sound.y).toBeGreaterThan(cut.y + cut.height - 1);
-  });
-
-  test("bred og med høyde: raden står side om side, kutt til venstre", async ({
+  test("raden står side om side, kutt til venstre og lyd til høyre", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1600, height: 1000 });

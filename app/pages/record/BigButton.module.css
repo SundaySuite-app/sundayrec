@@ -1,8 +1,8 @@
 .wrap {
   position: relative;
   display: inline-block;
-  width: 232px;
-  height: 232px;
+  width: var(--big-size, 232px);
+  height: var(--big-size, 232px);
 }
 
 .small {

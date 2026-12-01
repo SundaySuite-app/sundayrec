@@ -43,6 +43,7 @@ import { locale, t, tf, tn } from "../../i18n";
 import { navigate, panel } from "../../router/router";
 import { nextRecording } from "../../state/next-recording";
 import { settings } from "../../state/settings";
+import { Curtain } from "../../ui/Curtain/Curtain";
 import { Icon, type IconName } from "../../ui/Icon/Icon";
 import {
   nextKey,
@@ -57,9 +58,6 @@ import { hintSpot } from "./first-run-hint";
 import { PlanHealthDot } from "./PlanHealth";
 import { StripTiles } from "./StripTiles";
 import styles from "./WeekStrip.module.css";
-
-/** Høyden på lukket stripe — CameraStage lar bildet slutte over den. */
-export const STRIP_CLOSED_PX = 112;
 
 export function WeekStrip() {
   const expanded = panel.value === "strip";
@@ -76,55 +74,7 @@ export function WeekStrip() {
     return () => clearInterval(id);
   }, []);
 
-  // Innholdet bor i treet mens stripa er åpen — og mens den glir ned.
-  const [mounted, setMounted] = useState(expanded);
-  useEffect(() => {
-    if (expanded) {
-      setMounted(true);
-      return;
-    }
-    const id = setTimeout(() => setMounted(false), 450);
-    return () => clearTimeout(id);
-  }, [expanded]);
-
-  useEffect(() => {
-    if (!expanded) return;
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      e.preventDefault();
-      navigate("record");
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [expanded]);
-
-  const open = () => navigate("record", { panel: "strip" });
   const toggle = () => navigate("record", expanded ? {} : { panel: "strip" });
-
-  // Bare kalenderknappen når uka er TOM. Står tidene der men «Auto» er av, er
-  // stripa fortsatt synlig (dempet, med «Automatisk opptak er av») — ellers
-  // ville «av» og «ingen plan» sett nøyaktig likt ut.
-  const hasSlots = (s.slots ?? []).length > 0;
-  if (!hasSlots && !expanded) {
-    return (
-      <div data-testid="record-next-none" class={styles.dock}>
-        <button
-          type="button"
-          data-testid="record-next-plan"
-          aria-label={t("app.record.planAria")}
-          title={t("app.record.planAria")}
-          data-spot={spot}
-          class={styles.pill}
-          onClick={open}
-        >
-          <Icon name="calendar" size={24} />
-          <span aria-hidden="true" class={styles.plus}>
-            <Icon name="plus" size={12} strokeWidth={3} />
-          </span>
-        </button>
-      </div>
-    );
-  }
 
   const slots = s.slots ?? [];
   const next = state.next;
@@ -182,22 +132,12 @@ export function WeekStrip() {
 
   return (
     <>
-      {expanded ? (
-        <button
-          type="button"
-          data-testid="strip-scrim"
-          aria-label={t("app.sheet.close")}
-          tabIndex={-1}
-          class={styles.scrim}
-          onClick={() => navigate("record")}
-        />
-      ) : null}
       <section
         data-testid={planOn ? "record-next-auto" : "record-next-none"}
         data-expanded={expanded ? "true" : "false"}
         aria-label={t("app.strip.title")}
         data-auto={planOn ? "on" : "off"}
-        class={`${styles.strip} ${expanded ? styles.open : ""}`}
+        class={styles.strip}
       >
         <button
           type="button"
@@ -218,7 +158,11 @@ export function WeekStrip() {
               {sub}
             </span>
             {planOn && wake ? (
-              <span data-testid="record-next-auto-wake" class={styles.wake}>
+              <span
+                data-testid="record-next-auto-wake"
+                class={styles.wake}
+                title={wake}
+              >
                 {wake}
               </span>
             ) : null}
@@ -240,26 +184,34 @@ export function WeekStrip() {
                 <Icon name={x.icon} size={16} strokeWidth={2} />
               </span>
             ))}
-            <span
-              aria-hidden="true"
-              class={`${styles.chev} ${expanded ? styles.chevOpen : ""}`}
-            >
-              <Icon name="chevron-up" size={22} strokeWidth={2} />
-            </span>
+          </span>
+          <span aria-hidden="true" class={styles.open}>
+            {t("app.strip.title")}
+            <Icon name="chevron-up" size={14} strokeWidth={2} />
           </span>
         </button>
 
         <PlanHealthDot planOn={planOn} />
-
-        <div id="strip-body" class={styles.body} hidden={!expanded && !mounted}>
-          {mounted ? (
-            <>
-              <StripTiles />
-              <WeekView />
-            </>
-          ) : null}
-        </div>
       </section>
+
+      {/* Åpen: ukeplanen som bunngardin. Lukker med Esc, sløret eller krysset;
+          Esc fra en dra-gest eller et popover tas av dem først. */}
+      <Curtain
+        side="bottom"
+        fill
+        open={expanded}
+        onClose={() => navigate("record")}
+        title={t("app.strip.title")}
+        icon="calendar"
+        scrimTestId="strip-scrim"
+        closeTestId="strip-close"
+        testId="strip-curtain"
+      >
+        <div id="strip-body" class={styles.body}>
+          <StripTiles />
+          <WeekView />
+        </div>
+      </Curtain>
     </>
   );
 }

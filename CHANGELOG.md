@@ -3,6 +3,29 @@
 Merkbare endringer for deg som bruker SundayRec. Eldre utgivelser enn v0.9.0 er
 dokumentert i [utgivelsene på GitHub](https://github.com/SundaySuite-app/sundayrec/releases).
 
+## v0.36.0 — låst skjerm: alt har fast plass, og appen åpner stort
+
+Du måtte rulle for å finne verktøyene, og vinduet åpnet halvstort. Nå er hver
+skjerm låst: siden ruller aldri, og det du ikke trenger hele tida ligger i gardiner.
+
+- **Åpner maksimert.** Kan slås av i Innstillinger («Åpne maksimert når appen
+  starter»); da åpner vinduet i vanlig størrelse midt på skjermen.
+- **Opptak.** Kamerabildet har fast plass til venstre, startknappen og lydmåleren
+  til høyre. Varsler står i én fast linje øverst; flere varsler samles bak «+N».
+  Ukeplanen er en list nederst som dras opp som gardin, og kildene kommer fra høyre.
+- **Redigering.** Video og bølgeform deler høyden; avspilling og verktøyraden står
+  alltid nederst. Ny «Klipp»-knapp. «Lyd» åpner en gardin med nivå, Podkastklar og
+  målt lydnivå før og etter. Eksport er en gardin fra høyre. I et lite vindu blir
+  alt tettere, og «Juster» og «Podkastklar» flytter inn i «Lyd …».
+- **Nivåmåler og klipp.** En tynn L/R-måler viser det du hører (Før eller Etter),
+  med toppmerke og tall. Røde merker i bølgeformen viser hvor opptaket klipper, og
+  «Klipper · N» hopper til neste sted.
+- **Klipp angres i bølgeformen.** Lista over klipp og «Angre alle klipp» er borte;
+  hvert klipp har sin egen angre-knapp, og punktum/komma hopper mellom klippene.
+- **Bibliotek.** Overskrift og søk står fast, bare lista ruller, og valgt opptak
+  vises i et panel til høyre med «Rediger».
+- **Innstillinger** er en gardin fra høyre i stedet for et kort midt på skjermen.
+
 ## v0.35.0 — én redigeringsflate med Auto-nivå, rett til stabil
 
 Redigeringen var to trinn i en smal spalte, og du hørte råopptaket mens du klippet.

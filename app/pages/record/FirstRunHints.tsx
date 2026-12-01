@@ -142,13 +142,11 @@ function place(id: FirstRunStepId, box: Box | null): string {
     // Målet er ikke i treet ennå (lydarket glir inn): midt øverst, som skissen.
     return "top:92px;left:50%;transform:translateX(-50%)";
   }
-  const cx = (box.left + box.right) / 2;
   const cy = (box.top + box.bottom) / 2;
-  if (id === "source") {
-    const x = Math.min(Math.max(cx, 176), vw - 176);
-    return `top:${box.bottom + GAP}px;left:${x}px;transform:translateX(-50%)`;
-  }
-  if (id === "folder") {
+  if (id === "folder" || id === "source") {
+    // Kilde-brikka står øverst i høyrekolonnen over Start-knappen; boblen
+    // legges til VENSTRE for den (over kameraplassen), ikke under — der ville
+    // den dekket knappen.
     const maxW = Math.max(box.left - GAP - 12, 200);
     return `top:${cy}px;right:${vw - box.left + GAP}px;max-width:${maxW}px;transform:translateY(-50%)`;
   }

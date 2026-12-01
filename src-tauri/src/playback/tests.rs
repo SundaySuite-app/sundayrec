@@ -743,3 +743,39 @@ fn switching_under_a_real_time_device_does_not_underrun() {
     assert_eq!(s.underruns, 0, "underruns while switching");
     assert!(d.p.position_secs() > 3.5);
 }
+
+/// The meter events carry what reached the "device": a 0.4-amplitude sine peaks near 0.4 (−8 dBFS)
+/// on every channel, and silence afterwards drains to a final zero so the bars can fall.
+#[test]
+fn the_reporter_sends_the_output_peak() {
+    let rate = 48_000;
+    let plan = CutPlan::whole(4.0, rate);
+    let synth = Synth {
+        f: sine300,
+        rate,
+        len: 4 * u64::from(rate),
+    };
+    let mut d = headless(synth, plan, Chain::default(), rate, 2);
+    d.p.play();
+    d.until_playing(1);
+    d.play_paced(24_000);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let (l, r, clips) = loop {
+        let hit = d.events.try_iter().find_map(|e| match e {
+            PlaybackEvent::Meter {
+                peak_l,
+                peak_r,
+                clips,
+            } if peak_l > 0.1 => Some((peak_l, peak_r, clips)),
+            _ => None,
+        });
+        if let Some(m) = hit {
+            break m;
+        }
+        assert!(Instant::now() < deadline, "no meter event with sound in it");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert!(l > 0.3 && l <= 0.41, "left peak {l}");
+    assert!(r > 0.3 && r <= 0.41, "right peak {r}");
+    assert_eq!(clips, 0, "0.4 never clips");
+}
