@@ -243,6 +243,16 @@
   pointer-events: auto;
 }
 
+/* Stablet under en nabo (smale kutt): ikke synlig, men i tabrekkefølgen og synlig ved fokus. */
+.roundBtn[data-stacked="true"]:not(:focus-visible) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.roundBtn:focus-visible {
+  z-index: 2;
+}
+
 .roundBtn:hover {
   border-color: var(--gold);
 }

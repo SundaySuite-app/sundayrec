@@ -160,6 +160,8 @@ export const dirty = signal(false);
 export const playing = signal(false);
 export const playheadSec = signal(0);
 export const viewport = signal<Range>({ start: 0, end: 0 });
+/** Bølgeformens bredde i CSS-piksler — overleggene bruker den til å hindre at knapper stables. */
+export const waveWidthPx = signal(0);
 export const loadState = signal<LoadState>("idle");
 /** Hva lastingen holder på med akkurat nå, som en katalognøkkel-suffiks. */
 export const loadPhase = signal<string | null>(null);

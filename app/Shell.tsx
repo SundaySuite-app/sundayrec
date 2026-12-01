@@ -76,6 +76,7 @@ import {
 } from "@lib/shortcuts-core";
 
 import { canRedo, canUndo, redoCut, undoCut } from "./editor/cuts";
+import { jumpToCut } from "./editor/cut-nav";
 import { EditorPage, editorHeading } from "./editor/EditorPage";
 import { loadState } from "./editor/model";
 import { seekBy, seekToEdge, togglePlay } from "./editor/playback";
@@ -380,6 +381,10 @@ function useGlobalShortcuts(): void {
           return undoCut();
         case "redo":
           return redoCut();
+        case "nextCut":
+          return jumpToCut(1);
+        case "prevCut":
+          return jumpToCut(-1);
       }
     }
 

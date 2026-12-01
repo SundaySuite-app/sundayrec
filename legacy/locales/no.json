@@ -340,6 +340,8 @@
       "loadFailedDesc": "Formatet støttes kanskje ikke, eller fila er skadet.",
       "loadNotFound": "Fant ikke fila",
       "loadNotFoundDesc": "Den kan ligge i papirkurven.",
+      "restoreCut": "Angre klipp {range}",
+      "restoreCutHint": "Punktum og komma hopper mellom klipp, Enter legger tilbake",
       "loadNotFoundTrash": "Se i papirkurven",
       "keepLabel": "{name} · {span}",
       "kept": "Beholdes",

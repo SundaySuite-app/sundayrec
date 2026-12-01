@@ -119,6 +119,90 @@ test.describe("klipp i bølgeformen", () => {
     await expect(page.getByTestId("editor-cut-region")).toHaveCount(1);
   });
 
+  test("tastaturet når hvert kutt: punktum hopper, knappen har tidsrommet i navnet, Enter legger tilbake", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    for (const [from, to] of [
+      [0.2, 0.25],
+      [0.7, 0.75],
+    ] as const) {
+      await dragWave(page, from, to);
+      await page.getByTestId("editor-selection-cut").click();
+    }
+    await expect(page.getByTestId("editor-cut-region")).toHaveCount(2);
+    // Navnet bærer tidsrommet (120 s = 2:00 …).
+    const names = await page
+      .getByTestId("editor-cut-restore")
+      .evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+    expect(names[0]).toMatch(/^Angre klipp [\d:]+–[\d:]+$/);
+    expect(names[0]).not.toEqual(names[1]);
+
+    // Punktum: første kutt får fokus.
+    await page.getByTestId("editor-canvas").focus();
+    await page.keyboard.press(".");
+    await expect(page.getByTestId("editor-cut-restore").first()).toBeFocused();
+    // … og neste.
+    await page.keyboard.press(".");
+    await expect(page.getByTestId("editor-cut-restore").nth(1)).toBeFocused();
+    // Komma går tilbake.
+    await page.keyboard.press(",");
+    await expect(page.getByTestId("editor-cut-restore").first()).toBeFocused();
+    // Enter legger biten tilbake.
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("editor-cut-region")).toHaveCount(1);
+  });
+
+  test("et kutt utenfor utsnittet nås med punktum: utsnittet flytter seg til det", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    await dragWave(page, 0.85, 0.9);
+    await page.getByTestId("editor-selection-cut").click();
+    await expect(page.getByTestId("editor-cut-region")).toHaveCount(1);
+    // Zoom inn mot starten, så kuttet står utenfor.
+    const box = (await page.getByTestId("editor-canvas").boundingBox())!;
+    await page.mouse.move(box.x + 4, box.y + box.height / 2);
+    await page.keyboard.down("Control");
+    for (let i = 0; i < 6; i++) {
+      await page.mouse.wheel(0, -200);
+      await page.waitForTimeout(200);
+    }
+    await page.keyboard.up("Control");
+    await expect(page.getByTestId("editor-cut-region")).toHaveCount(0);
+
+    await page.keyboard.press(".");
+    await expect(page.getByTestId("editor-cut-restore")).toBeFocused();
+  });
+
+  test("smale kutt tett i tett stabler ikke knappene: bare den første kan treffes", async ({
+    page,
+  }) => {
+    // Tre kutt à 6 s med 4 s mellom (utkast fra forrige økt): midtpunktene ligger 10 s fra
+    // hverandre, godt under 34 px mellom seg over en 600 s lang bølgeform.
+    await openEditor(page, {
+      editor_read_sidecar: fn(`(args) =>
+        args.sidecar === "cutsDraft"
+          ? { cuts: [ { start: 200, end: 206 }, { start: 210, end: 216 }, { start: 220, end: 226 } ], ts: Date.now() }
+          : null`),
+    });
+    await expect(page.getByTestId("editor-cut-restore")).toHaveCount(3);
+    const stacked = await page
+      .getByTestId("editor-cut-restore")
+      .evaluateAll((els) => els.map((e) => e.getAttribute("data-stacked")));
+    // Den midterste ligger oppå den første; den tredje er langt nok unna den første VISTE.
+    expect(stacked).toEqual([null, "true", null]);
+    // De skjulte er fortsatt nåbare med tastaturet.
+    await page.getByTestId("editor-canvas").focus();
+    await page.keyboard.press(".");
+    await page.keyboard.press(".");
+    await expect(page.getByTestId("editor-cut-restore").nth(1)).toBeFocused();
+    await expect(page.getByTestId("editor-cut-restore").nth(1)).toHaveCSS(
+      "opacity",
+      "1",
+    );
+  });
+
   test("Inn og Ut følger håndtakene", async ({ page }) => {
     await openEditor(page);
     await expect(page.getByTestId("editor-in")).toHaveText("0:00:00");

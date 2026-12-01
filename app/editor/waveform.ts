@@ -25,7 +25,7 @@
  * lesninger uansett hvor dypt i kallstakken de skjer.
  */
 
-import { E } from "./model";
+import { E, waveWidthPx } from "./model";
 import { secToX } from "./geometry";
 import { scaledBar } from "./level-core";
 
@@ -50,6 +50,9 @@ function palette(canvas: HTMLCanvasElement): (name: string) => string {
  */
 export function syncCanvasSize(canvas: HTMLCanvasElement): void {
   const dpr = window.devicePixelRatio || 1;
+  if (waveWidthPx.peek() !== canvas.clientWidth) {
+    waveWidthPx.value = canvas.clientWidth;
+  }
   const w = Math.round(canvas.clientWidth * dpr);
   const h = Math.round(canvas.clientHeight * dpr);
   if (w <= 0 || h <= 0) return;

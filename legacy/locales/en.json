@@ -340,6 +340,8 @@
       "loadFailedDesc": "The format may not be supported, or the file is damaged.",
       "loadNotFound": "Could not find the recording",
       "loadNotFoundDesc": "It may be in the trash.",
+      "restoreCut": "Undo cut {range}",
+      "restoreCutHint": "Period and comma jump between cuts, Enter puts it back",
       "loadNotFoundTrash": "Look in the trash",
       "keepLabel": "{name} · {span}",
       "kept": "Kept",
