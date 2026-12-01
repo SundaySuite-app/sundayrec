@@ -1,0 +1,137 @@
+/*
+ * Gardinlaget dekker flaten MELLOM toppfeltet og bunnlinja. `pointer-events:
+ * none` når lukket: laget skal ikke stjele trykk fra siden under.
+ */
+.layer {
+  position: fixed;
+  top: var(--topbar-h);
+  bottom: var(--bottombar-h);
+  left: 0;
+  right: 0;
+  z-index: var(--z-header);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.layerOpen {
+  pointer-events: auto;
+}
+
+.scrim {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  padding: 0;
+  background: var(--scrim-sheet);
+  cursor: default;
+  animation: fadein var(--dur) var(--ease-out);
+}
+
+.sheet {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  transition: transform var(--dur-slow) var(--ease-out);
+}
+
+.right {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--curtain-w);
+  max-width: 100%;
+  border-left: 1px solid var(--line-2);
+  box-shadow: -24px 0 60px var(--scrim-sheet);
+  transform: translateX(110%);
+}
+
+.bottom {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--curtain-bottom-h);
+  max-height: 100%;
+  border-top: 1px solid var(--line-2);
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  box-shadow: 0 -24px 60px var(--scrim-sheet);
+  transform: translateY(110%);
+}
+
+.open {
+  transform: none;
+}
+
+.handle {
+  align-self: center;
+  flex: none;
+  width: 44px;
+  height: 4px;
+  margin-top: var(--sp-2);
+  border-radius: var(--r-pill);
+  background: var(--line-2);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  height: 64px;
+  padding: 0 var(--sp-4) 0 var(--sp-6);
+}
+
+.title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  color: var(--gold);
+}
+
+.titleText {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+
+.close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.close:hover {
+  background: var(--raised);
+  color: var(--ink);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--sp-6) var(--sp-6);
+}
+
+/* Innholdet ruller; det krymper aldri for å få plass. */
+.body > * {
+  flex-shrink: 0;
+}
+
+.footer {
+  flex: none;
+  padding: var(--sp-4) var(--sp-6);
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
