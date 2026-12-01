@@ -91,6 +91,34 @@ test.describe("tannhjulet", () => {
     await expect(page.getByTestId("nav-settings")).toBeFocused();
   });
 
+  test("tannhjulet åpnet mens ukegardinet står, blir stående (gardinbyttet lukker ikke tannhjulet)", async ({
+    page,
+  }) => {
+    await boot(page, {
+      fixtures: BOOT_FIXTURES,
+      settings: SETTLED_SETTINGS,
+      goto: "record",
+    });
+    await page.getByTestId("record-next-plan").click();
+    await expect(page.getByTestId("strip-curtain")).toHaveAttribute(
+      "data-open",
+      "true",
+    );
+
+    await page.getByTestId("nav-settings").click();
+    const dialog = page.getByTestId("gear-dialog");
+    await expect(dialog).toHaveAttribute("data-open", "true");
+    // Ukegardinet lukkes av byttet — og må ikke ta tannhjulet med seg.
+    await expect(page.getByTestId("strip-curtain")).toHaveAttribute(
+      "data-open",
+      "false",
+    );
+    await page.waitForTimeout(700);
+    await expect(dialog).toHaveAttribute("data-open", "true");
+    // Fokus ligger i tannhjulet, ikke bak det.
+    await expect(page.getByTestId("gear-close")).toBeFocused();
+  });
+
   test("sløret og kryss lukker; Tab holder seg inne i kortet", async ({
     page,
   }) => {

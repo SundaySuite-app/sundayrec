@@ -21,6 +21,7 @@ import { useEffect, useId, useRef, useState } from "preact/hooks";
 
 import { t } from "../../i18n";
 import { Icon, type IconName } from "../Icon/Icon";
+import { activeDialog } from "../dialog";
 import { useSheetBehavior } from "../sheet-behavior";
 import { claimCurtain, releaseCurtain } from "./curtain-core";
 import styles from "./Curtain.module.css";
@@ -46,7 +47,7 @@ export interface CurtainProps {
   scrimTestId?: string;
   /** Hvor fokus lander når gardinet lukkes, om det ikke er det som åpnet det. */
   returnFocus?: () => HTMLElement | null;
-  /** Noe annet (en dialog) eier Esc akkurat nå. */
+  /** Noe annet enn en dialog (den er alltid dekket) eier Esc akkurat nå. */
   escapeBlocked?: () => boolean;
   children?: ComponentChildren;
 }
@@ -92,7 +93,9 @@ export function Curtain({
     onClose,
     sheet,
     initialFocus: closeBtn,
-    escapeBlocked,
+    // En bekreftelsesdialog over gardinet eier Esc, alltid.
+    escapeBlocked: () =>
+      activeDialog.peek() !== null || (escapeBlocked?.() ?? false),
     returnFocus,
   });
 

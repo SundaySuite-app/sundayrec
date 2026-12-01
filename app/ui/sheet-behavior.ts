@@ -19,6 +19,8 @@
 import type { RefObject } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 
+import { openCurtainId } from "./Curtain/curtain-core";
+
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -95,7 +97,12 @@ export function useSheetBehavior({
       // Etter at gjengivelsen er ferdig: siden bak arket kan fortsatt være
       // `inert` i dette øyeblikket, og en inert knapp tar ikke imot fokus.
       const back = opener.current;
-      setTimeout(() => (returnFocus?.() ?? back)?.focus?.(), 0);
+      // Byttet vi bare til et annet gardin, eier det fokus nå: å gi fokus
+      // tilbake til siden bak ville lagt det BAK det nye gardinet.
+      setTimeout(() => {
+        if (openCurtainId() !== null) return;
+        (returnFocus?.() ?? back)?.focus?.();
+      }, 0);
     };
     // `onClose`/`escapeBlocked` leses ferskt av håndtereren hver gang; arket
     // skal ikke miste fokus fordi en callback fikk ny identitet.
