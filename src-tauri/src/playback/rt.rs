@@ -566,6 +566,9 @@ impl RtRenderer {
         self.r#gen = want;
         self.start = start;
         self.ramp = 0;
+        // A new generation (start or seek) is a new run: an overload that was cut off by the
+        // seek must not swallow the first clip after it.
+        self.in_clip = false;
         self.shared.playing_gen.store(want, Ordering::Release);
         self.publish_position();
         true
@@ -1211,5 +1214,23 @@ pub(crate) mod tests {
         assert!(l > 0.45 && l < 0.55, "peak after gain, got {l}");
         assert_eq!(rig.shared.peak_l_bits.load(Ordering::Relaxed), 0, "drained");
         assert_eq!(rig.shared.clips.load(Ordering::Relaxed), 0);
+    }
+
+    /// A seek mid-overload starts a new run: the first clip of the new generation counts.
+    #[test]
+    fn a_new_generation_starts_a_new_clip_run() {
+        let mut rig = Rig::new(2);
+        rig.start(1, 0);
+        rig.push(|_| 1.0, 12_000);
+        let _ = rig.run(6_000);
+        let first = rig.shared.clips.load(Ordering::Relaxed);
+        assert!(first >= 1, "the overload counted, got {first}");
+        rig.start(2, 0);
+        rig.push(|_| 1.0, 12_000);
+        let _ = rig.run(10_000);
+        assert!(
+            rig.shared.clips.load(Ordering::Relaxed) > first,
+            "the overload after the seek is a run of its own"
+        );
     }
 }
