@@ -1,6 +1,6 @@
 # Plan — SundayRec etter «rent bord»
 
-_Sist gått gjennom: 2026-12-01. **v0.36.0 «låst skjerm»**: appen åpner maksimert, ingen side ruller, gardiner fra høyre og bunnen, nivåmåler og klipp-merker i redigeringen. Før det: v0.35.0 «én redigeringsflate» (2026-11-30). Første ekte gudstjeneste på v0.36.0 er helseporten (RELEASE-CHECKLIST §6a)._
+_Sist gått gjennom: 2026-12-01. **v0.36.1** (ingen blink ved oppstart, klarstatus i varsellinja) på **v0.36.0 «låst skjerm»**: appen åpner maksimert, ingen side ruller, gardiner fra høyre og bunnen, nivåmåler og klipp-merker i redigeringen. Før det: v0.35.0 «én redigeringsflate» (2026-11-30). Første ekte gudstjeneste på v0.36.0 er helseporten (RELEASE-CHECKLIST §6a)._
 
 Én side som svarer på «hva er SundayRec nå, hva er bevisst fjernet, og hva er ikke
 gjort?». Et punkt som ikke står her, er ikke planlagt. Kartet over alle
@@ -96,7 +96,7 @@ Ingenting av dette kan bevises i den headless gaten. Gå gjennom det på
 - [ ] **v0.35 oppsettet i WebView2 (Windows):** én flate på full bredde (data-editor), verktøyraden bryter under ~900 px, og bølgeformen tegner gevinsten med advarselskant.
 - [ ] **v0.35 gammel redigeringstilstand fra v0.34:** åpne et opptak med kutt/valg lagret i v0.34 og se at det leses uten feil (ingen Klipp/Lyd-steg, Auto-nivå på som standard).
 - [ ] **v0.35 forhåndslyttingen kan klippe hardt:** skyves den live gevinsten forbi begrenseren som er bakt i kjeden, kan lyttingen klippe; eksporten er eksakt (begrenser etter planen). Lytt og sammenlign med en eksportert fil.
-- [ ] **v0.36 maksimert oppstart:** Mac og Windows (WebView2, skalering 100/125/150 %) åpner maksimert; med «Åpne maksimert» av åpner 1320×820 midt på skjermen. Planlagt skjult oppstart (`--scheduled`) skal ikke vise vinduet. Kjent: vinduet kan blinke maksimert før det krymper når innstillingen er av.
+- [ ] **v0.36 maksimert oppstart:** Mac og Windows (WebView2, skalering 100/125/150 %) åpner maksimert; med «Åpne maksimert» av åpner 1320×820 midt på skjermen. Planlagt skjult oppstart (`--scheduled`) skal ikke vise vinduet. v0.36.1: vinduet starter skjult og vises først når størrelsen er satt — sjekk at det ikke blinker, og at det faktisk vises (Mac og Windows).
 - [ ] **v0.36 låst skjerm på 13-tommer og 960×640:** ingen side ruller på Opptak, Bibliotek, Redigering og Innstillinger, også med engelsk tekst og flere varsler samtidig («+N» åpner dem).
 - [ ] **v0.36 nivåmåleren på ekte lydkort:** måleren følger det du hører (Før/Etter), toppmerket står ~1,5 s, og måleren faller til ro i stillhet. «Klipper · N» på et opptak som faktisk klipper, og at merkene stemmer med der det høres.
 - [ ] **v0.36 klippeskanning på en 90 minutter lang fil:** tid og minne for `editor_clip_scan`, og at den avbrytes når et opptak starter.

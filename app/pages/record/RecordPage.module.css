@@ -51,6 +51,28 @@
   color: var(--ink);
 }
 
+/* Klarstatusen når ingen varsler står ute: en liten, rolig pille. */
+.idleStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: var(--sp-1) var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: var(--fs-sm);
+}
+
+.idleDot {
+  flex: none;
+  width: var(--sp-2);
+  height: var(--sp-2);
+  border-radius: 50%;
+  background: var(--good);
+}
+
 .noticeList {
   display: flex;
   flex-direction: column;

@@ -473,30 +473,25 @@ pub fn run() {
             app.state::<scheduler::SchedulerEngine>()
                 .start(app.handle().clone());
 
-            // «Låst skjerm»: the window opens maximized (tauri.conf.json); the
-            // setting «Åpne maksimert» off opens a centered 1320×820 instead.
-            // BEFORE the `--scheduled` hide below, and skipped for a scheduled
-            // start: un-maximizing a hidden window is a resize the user never
-            // sees, and on some platforms it re-shows it. The tray restore then
-            // shows the window as the config declares it.
-            // (The brief maximized→windowed flash on a windowed start stays: the
-            // window is shown by Tauri itself from the config, and nothing else
-            // shows it explicitly, so `visible: false` would need a new show path.)
+            // «Låst skjerm»: the window is created HIDDEN (tauri.conf.json
+            // `visible: false`) and maximized. Its size is settled here, while
+            // nobody sees it, and only then is it shown — so the setting «Åpne
+            // maksimert» off gives a centered 1320×820 window with no
+            // maximized→windowed flash first.
+            // A3: launched by the Windows wake task (`--scheduled`) with the app
+            // not running: it stays hidden and comes up in the tray, not in
+            // front of the sound desk. The tray restore shows it.
             let scheduled =
                 std::env::args().any(|a| a == sundayrec_core::wake_layout::SCHEDULED_ARG);
-            if !scheduled && let Some(db) = app.try_state::<db::Db>() {
-                let maximized = tauri::async_runtime::block_on(settings::load(&db.pool))
-                    .map_or(true, |s| s.start_maximized);
-                window::apply_start_window(app.handle(), maximized);
-            }
-
-            // A3: launched by the Windows wake task (`--scheduled`) with the app
-            // not running: come up in the tray, not in front of the sound desk.
             if scheduled {
-                tracing::info!("started by the wake task — hiding the window");
-                if let Some(w) = app.get_webview_window(window::MAIN_LABEL) {
-                    let _ = w.hide();
-                }
+                tracing::info!("started by the wake task — keeping the window hidden");
+            } else {
+                let maximized = app.try_state::<db::Db>().is_none_or(|db| {
+                    tauri::async_runtime::block_on(settings::load(&db.pool))
+                        .map_or(true, |s| s.start_maximized)
+                });
+                window::apply_start_window(app.handle(), maximized);
+                window::show_main(app.handle());
             }
 
             // A2: read the login item back — a plan with no app to run it after a

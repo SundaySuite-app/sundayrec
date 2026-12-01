@@ -106,7 +106,10 @@
         "reduced": "Forhåndsvisningen er redusert for å skåne opptaket",
         "fpsDiffers": "Kameraet gir {camera} bilder/s, filen skrives med {target}"
       },
-      "noPicture": "Ingen kamerabilde – bare lyd"
+      "noPicture": "Ingen kamerabilde – bare lyd",
+      "idleReady": "Klar til opptak",
+      "idleReadyRoom": "Klar til opptak · plass til {span}",
+      "idleReadyPlenty": "Klar til opptak · god plass"
     },
     "setup": {
       "quality": {
