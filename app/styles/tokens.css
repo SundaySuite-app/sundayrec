@@ -252,6 +252,9 @@
   /* Lesebredden: innholdet på en side blir ikke bredere enn dette, og
      sentreres i vinduet. Unntak: redigeringens bølgeform. */
   --measure: 1040px;
+  /* «Låst skjerm»: gardinene. */
+  --curtain-w: 440px;
+  --curtain-bottom-h: 78%;
 
   /* Sidens egen luft: `<main>`s padding og avstanden mellom blokkene i den. */
   --pad-page-y: 32px;
