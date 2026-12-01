@@ -64,6 +64,20 @@ describe("nivåmåler: stolpe og toppmarkør", () => {
     expect(hold.db).toBe(-30);
   });
 
+  it("stops when idle: silence never re-arms the hold", () => {
+    let hold = holdStep(NO_HOLD, -10, 1000);
+    // Silent while the marker is still held: unchanged.
+    hold = holdStep(hold, -Infinity, 1000 + PEAK_HOLD_MS - 1);
+    expect(hold).toEqual({ db: -10, at: 1000 });
+    // Expired and silent: cleared, but `at` stays — so `now - at` keeps growing.
+    hold = holdStep(hold, -Infinity, 1000 + PEAK_HOLD_MS + 1);
+    expect(hold).toEqual({ db: -Infinity, at: 1000 });
+    const again = holdStep(hold, -Infinity, 9000);
+    expect(again.at).toBe(1000);
+    // A fresh start from nothing and silence stays at nothing.
+    expect(holdStep(NO_HOLD, -Infinity, 5000)).toEqual(NO_HOLD);
+  });
+
   it("tallet: «−0,2 dB», komma som standard, «–» uten lyd", () => {
     expect(formatPeak(-0.2)).toBe("−0,2 dB");
     expect(formatPeak(-0.24, ".")).toBe("−0.2 dB");

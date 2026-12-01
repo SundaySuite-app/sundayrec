@@ -71,7 +71,12 @@ export function holdStep(
   now: number,
   holdMs = PEAK_HOLD_MS,
 ): PeakHold {
-  if (db >= prev.db || now - prev.at > holdMs) return { db, at: now };
+  // Stille (`-Infinity`) skal aldri forlenge markøren: ellers ser «utløpt»
+  // ut som «nettopp satt» i hvert bilde, og animasjonsløkka stopper aldri.
+  if (Number.isFinite(db) && (db >= prev.db || now - prev.at > holdMs)) {
+    return { db, at: now };
+  }
+  if (now - prev.at > holdMs) return { db: -Infinity, at: prev.at };
   return prev;
 }
 
