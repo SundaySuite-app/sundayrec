@@ -1199,6 +1199,8 @@ test.describe("editor", () => {
     await waitForEditor(page);
     await keepMiddle(page);
     await goToExport(page);
+    // Gardinet monterer innholdet etter at det er åpnet.
+    await expect(page.getByTestId("editor-export-go")).toBeVisible();
 
     await page.evaluate(() => {
       const go = document.querySelector<HTMLElement>(

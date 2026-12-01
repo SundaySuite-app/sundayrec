@@ -3,6 +3,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { boot, fn, SETTLED_SETTINGS, type Fixtures } from "./harness";
 import { DURATION, editorFixtures, RECORDING_ID } from "./editor-fixtures";
 import { emit, spyEvents } from "./events";
+import { expectNoPageScroll } from "./no-scroll";
 
 // REDIGER — den låste skjermen («Låst skjerm», v0.36).
 //
@@ -67,6 +68,7 @@ async function expectLocked(page: Page, label: string): Promise<void> {
       vh: window.innerHeight,
     };
   });
+  await expectNoPageScroll(page, `redigering (${label})`);
   expect(m.scrollH, `${label}: main ruller`).toBeLessThanOrEqual(m.clientH + 1);
   expect(
     m.tools.bottom,
