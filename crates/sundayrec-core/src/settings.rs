@@ -483,7 +483,7 @@ pub struct Settings {
     #[serde(default = "default_true")]
     pub ask_open_editor: bool,
     /// Open the window maximized when the app starts («Låst skjerm»)? Default
-    /// true; off opens a centered 1280×800 window instead.
+    /// true; off opens a centered 1320×820 window instead.
     #[serde(default = "default_true")]
     pub start_maximized: bool,
 }

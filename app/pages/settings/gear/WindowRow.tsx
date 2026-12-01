@@ -1,6 +1,6 @@
 /**
  * Vindu — «Åpne maksimert når appen starter» (`startMaximized`, standard på).
- * Slås den av, åpner appen et sentrert vindu (1280×800) i stedet for å fylle
+ * Slås den av, åpner appen et sentrert vindu (1320×820) i stedet for å fylle
  * skjermen. Gjelder ved NESTE oppstart; ingenting flytter seg mens du sitter her.
  */
 

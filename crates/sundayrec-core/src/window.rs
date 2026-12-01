@@ -532,7 +532,7 @@ pub enum StartWindow {
 }
 
 /// The size of the centered window when «open maximized» is off.
-pub const WINDOWED_SIZE: (u32, u32) = (1280, 800);
+pub const WINDOWED_SIZE: (u32, u32) = (1320, 820);
 
 /// Decide how the window opens from the `startMaximized` setting.
 pub fn start_window(start_maximized: bool) -> StartWindow {
@@ -1177,8 +1177,8 @@ mod tests {
         assert_eq!(
             start_window(false),
             StartWindow::Windowed {
-                width: 1280,
-                height: 800
+                width: 1320,
+                height: 820
             }
         );
     }
