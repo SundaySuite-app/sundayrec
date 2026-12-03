@@ -155,7 +155,7 @@
 /*
  * Kolonnen er like høy som scenen, og opptaksknappen er det ENE som gir
  * etter: alt annet (kilden eller kortet «finner ikke …», «Ta opp», linja under
- * og måleren) beholder sin høyde, og knappen krymper (232 → 96 px) til resten
+ * og måleren) beholder sin høyde, og knappen krymper (232 → 72 px) til resten
  * får plass. Før var knappens størrelse en gjetning (`100cqh - 224px`, og
  * `-340px` med et høyt kort) — den bommet når kortet var høyere enn gjettet,
  * og måleren havnet oppå ukelista i et lite vindu.
@@ -169,7 +169,7 @@
   align-self: stretch;
   min-width: 0;
   min-height: 0;
-  padding: var(--sp-3) 0;
+  padding: var(--sp-2) 0;
 }
 
 /* Lav spesifisitet (`:where`), så knappens egen `flex` (BigButton) vinner. */
