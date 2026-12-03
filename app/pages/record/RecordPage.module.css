@@ -79,22 +79,70 @@
   gap: var(--sp-3);
 }
 
+/*
+ * Scenen har to moduser («stille lydmodus»):
+ *   - kamera av: venstre kolonne er 0 bred og uten mellomrom, så kolonnen med
+ *     opptaksknappen, kilden og måleren står midt på — ingen tom boks.
+ *   - kamera på: venstre kolonne åpner seg til kamerabildet (inntil 760 px)
+ *     og kolonnen glir til høyre.
+ * Bredden går gjennom en registrert egenskap (`--left-max`, `@property`), så
+ * nettleseren kan animere den — `grid-template-columns` animeres ikke mellom
+ * spor av ulik form. Overgangen finnes bare med `data-anim` (et trykk på
+ * kameraknappen), aldri når innstillingene lastes. Av: plassen lukkes ETTER
+ * at bildet har krympet inn (forsinkelse), på: plassen åpnes FØR bildet
+ * vokser fram (`CameraStage.module.css`).
+ */
+@property --left-max {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 .stage {
+  --left-max: 0px;
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 760px) var(--stage-col-w);
+  grid-template-columns: minmax(0, var(--left-max)) var(--stage-col-w);
+  /* Én rad som er nøyaktig scenens høyde — ellers vokser raden med
+     innholdet, og kolonnen får aldri beskjed om å krympe knappen. */
+  grid-template-rows: minmax(0, 1fr);
   justify-content: center;
   align-items: center;
-  column-gap: var(--stage-gap);
+  column-gap: 0;
   min-height: 0;
   padding: 0 var(--sp-8);
   container-type: size;
+}
+
+.stage[data-camera="on"] {
+  --left-max: 760px;
+  column-gap: var(--stage-gap);
+}
+
+.stage[data-anim="true"] {
+  transition:
+    --left-max var(--dur-slow) var(--ease-out) var(--dur-fast),
+    column-gap var(--dur-slow) var(--ease-out) var(--dur-fast);
+}
+
+.stage[data-anim="true"][data-camera="on"] {
+  transition:
+    --left-max var(--dur-slow) var(--ease-out),
+    column-gap var(--dur-slow) var(--ease-out);
 }
 
 .left {
   display: flex;
   justify-content: flex-end;
   min-width: 0;
+}
+
+/* Kamerabryteren: oppe til venstre, speilet av «lytter»-brikka til høyre. */
+.camCorner {
+  position: absolute;
+  left: var(--sp-8);
+  top: var(--sp-2);
+  z-index: 3;
 }
 
 .listening {
@@ -104,19 +152,29 @@
   z-index: 2;
 }
 
+/*
+ * Kolonnen er like høy som scenen, og opptaksknappen er det ENE som gir
+ * etter: alt annet (kilden eller kortet «finner ikke …», «Ta opp», linja under
+ * og måleren) beholder sin høyde, og knappen krymper (232 → 72 px) til resten
+ * får plass. Før var knappens størrelse en gjetning (`100cqh - 224px`, og
+ * `-340px` med et høyt kort) — den bommet når kortet var høyere enn gjettet,
+ * og måleren havnet oppå ukelista i et lite vindu.
+ */
 .col {
-  --big-size: min(232px, max(120px, calc(100cqh - 224px)));
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: var(--sp-3);
+  align-self: stretch;
   min-width: 0;
+  min-height: 0;
+  padding: var(--sp-2) 0;
 }
 
-.col[data-blocked="true"] {
-  /* Kortet «Du har ikke valgt lydkilde» er høyere enn brikka: knappen gir plass. */
-  --big-size: min(232px, max(120px, calc(100cqh - 340px)));
+/* Lav spesifisitet (`:where`), så knappens egen `flex` (BigButton) vinner. */
+:where(.col) > * {
+  flex-shrink: 0;
 }
 
 .bigLabel {

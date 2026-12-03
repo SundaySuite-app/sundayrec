@@ -1,13 +1,38 @@
 /*
- * Kamerasporet: en fast boks med bildets format (16:9). Bredden følger
- * høyden til scenen (`cqh` — scenen er en størrelses-container), så bildet
- * aldri blir høyere enn det er plass til og sporet aldri flytter seg.
+ * Kamerasporet: en boks med bildets format (16:9). Bredden følger høyden til
+ * scenen (`cqh` — scenen er en størrelses-container), så bildet aldri blir
+ * høyere enn det er plass til.
+ *
+ * Inn/ut: bildet vokser fram fra kameraknappen i scenens hjørne (oppe til
+ * venstre) og krymper inn mot den igjen. Inn venter litt, så plassen i scenen
+ * rekker å åpne seg først; ut går straks, og scenen lukker plassen etterpå
+ * (`RecordPage.module.css`). Redusert bevegelse: den globale bryteren i
+ * `base.css` gjør begge øyeblikkelige.
  */
 .slot {
   display: flex;
   flex-direction: column;
   gap: var(--sp-3);
   width: min(100%, calc((100cqh - var(--stage-chrome)) * 16 / 9));
+  transform-origin: top left;
+}
+
+.slot[data-anim="true"] {
+  transition:
+    opacity var(--dur-slow) var(--ease-out) var(--dur-fast),
+    transform var(--dur-slow) var(--ease-out) var(--dur-fast);
+}
+
+.slot[data-shown="false"] {
+  opacity: 0;
+  transform: scale(0.6);
+  pointer-events: none;
+}
+
+.slot[data-anim="true"][data-shown="false"] {
+  transition:
+    opacity var(--dur) var(--ease-out),
+    transform var(--dur) var(--ease-out);
 }
 
 .bar {
@@ -20,10 +45,10 @@
 
 .formatChip {
   display: inline-flex;
+  margin-left: auto;
 }
 
-.picture,
-.placeholder {
+.picture {
   position: relative;
   aspect-ratio: 16 / 9;
   width: 100%;
@@ -31,16 +56,6 @@
   border: 1px solid var(--line-2);
   background: var(--surface-deep);
   overflow: hidden;
-}
-
-.placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--sp-2);
-  color: var(--ink-3);
-  font-size: var(--fs-base);
 }
 
 .name {

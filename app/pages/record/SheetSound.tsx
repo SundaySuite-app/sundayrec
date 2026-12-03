@@ -193,7 +193,6 @@ export function SheetSound() {
               : { mode: "stereo", chL: 0, chR: 1 }
           }
         />
-        <span class={styles.hint}>{t("app.setup.sound.testHint")}</span>
       </div>
       <Receipt state={save.receipt} testId="sound-receipt" />
     </div>

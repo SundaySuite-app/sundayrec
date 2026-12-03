@@ -245,12 +245,6 @@ function Bubble() {
         </span>
       </span>
 
-      {gated && !gateOpen ? (
-        <p data-testid="hint-gate" class={styles.gate}>
-          {t("app.first.hintGate")}
-        </p>
-      ) : null}
-
       <span class={styles.actions}>
         <ol
           aria-label={tf("app.first.step", {

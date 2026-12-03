@@ -151,9 +151,10 @@ test.describe("opptak — de tre kilde-tilstandene", () => {
       "title",
       /Start er sperret til dere har valgt lydkilde/,
     );
-    await expect(page.getByTestId("record-why-blocked")).toContainText(
-      "Vi tar aldri opp fra en lydkilde ingen har valgt",
-    );
+    // Grunnen står på knappen (over), ikke som egen linje — og uten kilde
+    // finnes ingen måler som ikke kan vise noe.
+    await expect(page.getByTestId("record-why-blocked")).toHaveCount(0);
+    await expect(page.getByTestId("record-vu")).toHaveCount(0);
 
     // MUTASJONSPRØVEN: fjern sperren i `sourceState` (`canStart: true` for
     // `no-source`) og denne linja blir rød. Klikket skal ikke nå motoren.

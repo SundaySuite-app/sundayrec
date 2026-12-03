@@ -123,7 +123,7 @@ export function SheetMore({ initiallyOpen }: { initiallyOpen: boolean }) {
 /** «412 GB ledig · plass til 300 t», eller bare det halve vi vet. */
 function spaceText(): string {
   const free = diskFreeBytes.value;
-  if (free === null) return t("app.setup.folder.unknownSpace");
+  if (free === null) return "";
   const gb = Math.round(free / 1e9);
   const minutes = currentRoomMinutes();
   if (minutes === null) return tf("app.setup.folder.free", { gb });

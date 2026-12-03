@@ -245,11 +245,6 @@ function Choices() {
           <JingleTile key={slot} slot={slot} video={video} />
         ))}
       </div>
-      {video ? (
-        <p data-testid="export-jingles-video-note" class={styles.hint}>
-          {t("app.editor.jingleVideoNote")}
-        </p>
-      ) : null}
 
       <div class={styles.field}>
         <span class={styles.label}>{t("app.editor.exWhere")}</span>
@@ -542,7 +537,11 @@ function Content() {
     <div data-testid="export-content" class={styles.content}>
       <span class={styles.label}>{t("app.export.content")}</span>
       <div class={styles.field}>
-        <span id="export-title-label" class={styles.fieldLabel}>
+        <span
+          id="export-title-label"
+          class={styles.fieldLabel}
+          title={t("app.export.contentHint")}
+        >
           {t("app.export.contentTitle")}
         </span>
         <TextField
@@ -578,7 +577,7 @@ function Content() {
           testId="export-description"
         />
       </div>
-      <p id="export-content-hint" class={styles.hint}>
+      <p id="export-content-hint" class="sr-only">
         {t("app.export.contentHint")}
       </p>
     </div>

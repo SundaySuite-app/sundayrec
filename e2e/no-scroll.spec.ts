@@ -53,6 +53,51 @@ for (const [lang, size] of LOCKED_VIEWPORTS.flatMap((v) =>
       await expectNoPageScroll(page, `TA OPP ${at}`);
     });
 
+    // Kolonnen på TA OPP: knappen er det ene som krymper, så ingenting
+    // havner oppå ukelista — heller ikke med det høye kortet over knappen
+    // («finner ikke miksebordet» / «ingen lydkilde»). Og prikken er rund.
+    for (const [state, extra] of [
+      ["kilden er borte", {}],
+      ["ingen kilde", { deviceId: null, deviceName: null }],
+    ] as const) {
+      test(`TA OPP-kolonnen holder seg over ukelista — ${state}`, async ({
+        page,
+      }) => {
+        await boot(page, {
+          fixtures: BOOT_FIXTURES,
+          settings: { ...SETTINGS, ...extra },
+          goto: "record",
+        });
+        await expect(page.getByTestId("record-start")).toBeVisible();
+        const m = await page.evaluate(() => {
+          const start = document.querySelector("[data-testid=record-start]")!;
+          // Kolonnen = forelderen til knappens innpakning.
+          const col = start.parentElement!.parentElement!;
+          const kids = Array.from(col.children).map((c) =>
+            c.getBoundingClientRect(),
+          );
+          const dot = start.querySelector("span")!.getBoundingClientRect();
+          const strip = document
+            .querySelector("[data-testid=record-next-plan]")!
+            .getBoundingClientRect();
+          const stage = document
+            .querySelector("[data-camera]")!
+            .getBoundingClientRect();
+          return {
+            top: Math.min(...kids.map((r) => r.top)),
+            bottom: Math.max(...kids.map((r) => r.bottom)),
+            stageTop: stage.top,
+            stripTop: strip.top,
+            dotW: dot.width,
+            dotH: dot.height,
+          };
+        });
+        expect(m.bottom, at).toBeLessThanOrEqual(m.stripTop);
+        expect(m.top, at).toBeGreaterThanOrEqual(m.stageTop - 1);
+        expect(Math.abs(m.dotW - m.dotH), at).toBeLessThan(1);
+      });
+    }
+
     test("TA OPP med kamera og ukeplan åpen", async ({ page }) => {
       await boot(page, {
         fixtures: BOOT_FIXTURES,

@@ -128,8 +128,3 @@
   border: 1px solid var(--line);
   --meter-w: 340px;
 }
-
-.hint {
-  font-size: var(--fs-sm);
-  color: var(--ink-3);
-}

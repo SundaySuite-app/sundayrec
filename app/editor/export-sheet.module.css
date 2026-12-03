@@ -51,11 +51,6 @@
   color: var(--ink-3);
 }
 
-.hint {
-  color: var(--ink-2);
-  font-size: var(--fs-base);
-}
-
 .value {
   font-size: var(--fs-val);
   font-weight: 600;

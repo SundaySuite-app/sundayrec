@@ -158,11 +158,7 @@ export function TrashPage() {
         // Tomtilstanden atlaset sier ikke finnes i dag — fordi inngangen til
         // den skjuler seg når kurven er tom (§5, funn 9). Ingen knapp: en tom
         // papirkurv er ikke et problem som skal løses.
-        <EmptyState
-          testId="trash-empty"
-          title={t("trash.alreadyEmpty")}
-          description={t("app.library.trashEmptyDesc")}
-        />
+        <EmptyState testId="trash-empty" title={t("trash.alreadyEmpty")} />
       ) : (
         <div class={styles.list}>
           {rows.map((row) => (

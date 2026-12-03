@@ -66,8 +66,9 @@ import { settings } from "../../state/settings";
 import { Chip } from "../../ui/Chip/Chip";
 import { Curtain } from "../../ui/Curtain/Curtain";
 import { toast } from "../../ui/toast";
+import { usePresence } from "../../ui/use-presence";
 import { BigButton } from "./BigButton";
-import { useCameraToggle } from "./CameraControls";
+import { CameraControls, useCameraToggle } from "./CameraControls";
 import { CameraStage } from "./CameraStage";
 import { FirstRunHints } from "./FirstRunHints";
 import { nativeErrorSuffixFromText, sourceState } from "./record-core";
@@ -82,6 +83,9 @@ import { SheetSound } from "./SheetSound";
 import { stopNow } from "./stop";
 import { StereoMeter } from "./StereoMeter";
 import { WeekStrip } from "./WeekStrip";
+
+/** Bildets ut-animasjon er `--dur` (250 ms); litt margin før sporet fjernes. */
+const CAMERA_EXIT_MS = 320;
 
 export function RecordPage() {
   const camera = useCameraToggle();
@@ -114,6 +118,12 @@ export function RecordPage() {
   // tar opp lyd. Forhåndsvisningen leser lista for å si hvilket kamera den
   // ber bakenden om — og for å skille «ingen kameraer» fra «lesingen feilet».
   const cameraOn = s.videoEnabled === true;
+  // Overgangen lyd ⇄ kamera animeres bare når NOEN trykker på kamera-
+  // knappen her: innstillinger som lastes inn eller endres andre steder skal
+  // ikke få scenen til å gli. `CAMERA_EXIT_MS` = bildets ut-animasjon
+  // (`--dur`) med margin — sporet blir stående montert så lenge.
+  const [animate, setAnimate] = useState(false);
+  const cameraSlot = usePresence(cameraOn, CAMERA_EXIT_MS);
   useEffect(() => {
     if (cameraOn && videoDevices.peek() === null) void loadVideoDevices();
   }, [cameraOn]);
@@ -216,24 +226,36 @@ export function RecordPage() {
         idle={live || starting || sourceBlocked ? null : <IdleStatus />}
       />
 
-      <div class={styles.stage}>
+      <div
+        class={styles.stage}
+        data-camera={cameraOn ? "on" : "off"}
+        data-anim={animate ? "true" : undefined}
+      >
         <div class={styles.listening}>
           <Listening />
         </div>
 
-        <div class={styles.left}>
-          <CameraStage
-            source={source}
-            camera={camera}
-            enabled={cameraOn}
-            picture={!live}
+        {/* Kamerabryteren står i hjørnet i begge moduser — den hopper aldri. */}
+        <div class={styles.camCorner}>
+          <CameraControls
+            place="bar"
+            enabled={camera}
+            onToggle={() => setAnimate(true)}
           />
         </div>
 
-        <div
-          class={styles.col}
-          data-blocked={sourceBlocked ? "true" : undefined}
-        >
+        <div class={styles.left}>
+          {cameraSlot.mounted ? (
+            <CameraStage
+              enabled={cameraOn}
+              shown={cameraSlot.shown}
+              animate={animate}
+              picture={!live}
+            />
+          ) : null}
+        </div>
+
+        <div class={styles.col}>
           <SourceControl source={source} meter={showMeter} />
 
           <BigButton
@@ -244,31 +266,27 @@ export function RecordPage() {
           />
 
           <div class={styles.bigLabel}>{t("app.record.bigLabel")}</div>
-          {sourceBlocked ? (
-            <p data-testid="record-why-blocked" class={styles.why}>
-              {t("app.record.whyBlocked")}
-            </p>
-          ) : source.kind === "source-missing" ? (
+          {/* Uten valgt kilde sier kortet over hva som mangler, og grunnen
+              står som verktøytips og `aria-describedby` på knappen — ingen
+              egen linje, og ingen måler som ikke kan vise noe. */}
+          {source.kind === "source-missing" ? (
             <p data-testid="record-can-start" class={styles.why}>
               {t("app.record.canStart")}
             </p>
-          ) : (
-            <p data-testid="record-start-hint" class={styles.why}>
-              {t("app.record.startHint")}
-            </p>
-          )}
+          ) : null}
 
           {/*
             Måleren er MONTERINGEN som er vakten: ingen måler i treet, ingen
             `start_vu`. Se toppen av fila.
           */}
-          {showMeter ? (
+          {showMeter && !sourceBlocked ? (
             <div class={styles.meter}>
               <StereoMeter
                 testId="record-vu"
-                deviceName={sourceBlocked ? null : source.name}
-                // Ingen kilde er valgt ⇒ ingen enhet åpnes.
-                off={sourceBlocked}
+                deviceName={source.name}
+                // Monteres bare med valgt kilde og uten opptak — vakten er
+                // monteringen, så måleren selv er aldri av her.
+                off={false}
                 pick={() => pickForSource(settings.peek(), source)}
               />
             </div>

@@ -91,19 +91,17 @@ export function WeekStrip() {
   let sub: string;
   if (!planOn) {
     title = slots.length > 0 ? t("app.strip.autoOff") : t("app.strip.none");
-    sub = slots.length > 0 ? t("app.strip.autoOffSub") : t("app.strip.noneSub");
+    sub = slots.length > 0 ? "" : t("app.strip.noneSub");
   } else if (parts && next) {
     title = tf("app.strip.next", {
       day: capitalizeFirst(parts.weekdayLong, locale.value),
       time: parts.time,
     });
     const countdown = countdownText(next.atMs - now, locale.value);
-    sub = countdown
-      ? tf("app.strip.subAuto", { when: countdown })
-      : t("app.strip.subAutoNow");
+    sub = countdown ? tf("app.strip.subAuto", { when: countdown }) : "";
   } else {
     title = t("app.strip.none");
-    sub = t("app.strip.subAutoNow");
+    sub = "";
   }
 
   const statuses: Array<{ icon: IconName; label: string; on: boolean }> = [
@@ -154,9 +152,11 @@ export function WeekStrip() {
             <span data-testid="record-next-auto-when" class={styles.when}>
               {title}
             </span>
-            <span data-testid="record-next-auto-sub" class={styles.sub}>
-              {sub}
-            </span>
+            {sub ? (
+              <span data-testid="record-next-auto-sub" class={styles.sub}>
+                {sub}
+              </span>
+            ) : null}
             {planOn && wake ? (
               <span
                 data-testid="record-next-auto-wake"

@@ -104,9 +104,12 @@ function ArmSection() {
 
   return (
     <section class={styles.section}>
-      <p data-testid="strip-wake-caps" class={styles.sentence}>
-        {tDyn("app.setup.advanced.wakeWord", wakeWord(facts))}
-      </p>
+      {/* «Kan vekkes» er det normale og sies ikke; bare avvik står her. */}
+      {wakeWord(facts) !== "can" ? (
+        <p data-testid="strip-wake-caps" class={styles.sentence}>
+          {tDyn("app.setup.advanced.wakeWord", wakeWord(facts))}
+        </p>
+      ) : null}
       {issues.length > 0 || advice.length > 0 ? (
         <ul class={styles.notes} data-testid="strip-wake-notes">
           {issues.map((code) => (
@@ -130,14 +133,17 @@ function ArmSection() {
           disabled={!on}
           disabledReason={t("app.setup.advanced.wakeArmWord.disabled")}
           testId="strip-wake-arm"
+          hint={t("app.setup.advanced.wakeArmWord.idle")}
           onClick={() => void arm()}
         >
           {t("app.setup.advanced.wakeArm")}
         </Button>
       </div>
-      <p data-testid="strip-wake-arm-word" class={styles.sentence}>
-        {tDyn("app.setup.advanced.wakeArmWord", wakeArmWord(armResult))}
-      </p>
+      {wakeArmWord(armResult) !== "idle" ? (
+        <p data-testid="strip-wake-arm-word" class={styles.sentence}>
+          {tDyn("app.setup.advanced.wakeArmWord", wakeArmWord(armResult))}
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -226,15 +232,18 @@ function TestSection() {
             disabled={live}
             disabledReason={t("app.setup.advanced.wakeTestBlocked")}
             testId="strip-wake-test"
+            hint={t("app.setup.advanced.wakeTestIdle")}
             onClick={() => void runTest()}
           >
             {t("app.setup.advanced.wakeTest")}
           </Button>
         )}
       </div>
-      <p data-testid="strip-wake-test-word" class={styles.sentence}>
-        {testWakeSentence(word, testResult)}
-      </p>
+      {word !== "idle" ? (
+        <p data-testid="strip-wake-test-word" class={styles.sentence}>
+          {testWakeSentence(word, testResult)}
+        </p>
+      ) : null}
 
       <div class={styles.historyHead}>
         <span class={styles.historyTitle}>
@@ -273,7 +282,7 @@ function testWakeSentence(
   word: TestWakeWord,
   result: TestWakeResult | null,
 ): string {
-  if (word === "idle") return t("app.setup.advanced.wakeTestIdle");
+  if (word === "idle") return "";
   if (word === "scheduled") {
     return tf("app.setup.advanced.wakeTestScheduled", {
       time: result?.scheduledAt ? formatClock(result.scheduledAt) : "—",

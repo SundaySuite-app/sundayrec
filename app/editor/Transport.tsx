@@ -103,7 +103,7 @@ export function Transport() {
             <b data-testid="editor-out">{timecode(outAt)}</b>
           </span>
         </span>
-        <span class={styles.listenSeg}>
+        <span class={styles.listenSeg} title={t("app.editor.soundNote")}>
           <Segmented
             testId="editor-listen"
             label={t("app.editor.listenAria")}

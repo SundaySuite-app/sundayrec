@@ -749,6 +749,7 @@ export function WeekView() {
       data-testid="plan-week"
       data-armed={armed ? "true" : "false"}
       aria-label={t("app.plan.gridLabel")}
+      title={t("app.plan.keys")}
       style={`--hour-px:${hp}px`}
     >
       {/* Ingen verktøylinje i stripa: «neste» står i stripas topp. Knappen
@@ -889,7 +890,7 @@ export function WeekView() {
       >
         {message?.text ?? ""}
       </p>
-      <p class={styles.hint} id={HINT_ID} data-testid="plan-hint">
+      <p class="sr-only" id={HINT_ID} data-testid="plan-hint">
         {t("app.plan.keys")}
       </p>
       {elsewhere.length > 0 ? (
@@ -1723,7 +1724,12 @@ function SlotEditor({
               ) : null}
             </div>
             <div class={styles.optRow}>
-              <span class={styles.optSub}>{t("app.plan.options.preRoll")}</span>
+              <span
+                class={styles.optSub}
+                title={t("app.plan.options.preRollNote")}
+              >
+                {t("app.plan.options.preRoll")}
+              </span>
               <Segmented
                 label={t("app.plan.options.preRoll")}
                 value={preRoll}
@@ -1746,9 +1752,6 @@ function SlotEditor({
                 />
               ) : null}
             </div>
-            {preRoll === "on" ? (
-              <p class={styles.popInfo}>{t("app.plan.options.preRollNote")}</p>
-            ) : null}
           </div>
         </div>
       ) : null}

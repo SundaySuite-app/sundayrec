@@ -850,7 +850,12 @@ test.describe("eksportering — innhold", () => {
       "Velkommen.wav",
     );
     await page.getByTestId("editor-format-row-mp4").click();
-    await expect(page.getByTestId("export-jingles-video-note")).toBeVisible();
+    // Grunnen står som verktøytips på flisene, ikke som egen linje.
+    await expect(page.getByTestId("export-jingles-video-note")).toHaveCount(0);
+    await expect(page.getByTestId("export-jingle-intro-tile")).toHaveAttribute(
+      "title",
+      /Intro og outro/,
+    );
     await expect(page.getByTestId("export-jingle-intro-tile")).toHaveAttribute(
       "aria-disabled",
       "true",

@@ -95,7 +95,7 @@ export function LevelSlider({ prefix = "editor" }: { prefix?: string }) {
   const labelId = `${prefix}-level-label`;
 
   return (
-    <label class={styles.trim}>
+    <label class={styles.trim} title={t("app.editor.soundLevelHint")}>
       <span id={labelId}>{t("app.editor.levelAdjust")}</span>
       <input
         type="range"

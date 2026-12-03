@@ -68,11 +68,14 @@ export function SoundCurtain() {
           )
         }
       >
-        <div class={styles.soundNote}>
-          <span>{t("app.editor.soundNote")}</span>
-          {/* Komprimert vindu: «Ferdig lengde» står ikke i raden, så den står her. */}
-          {compactLayout.value ? <ResultLine /> : null}
-        </div>
+        {/* Komprimert vindu: «Ferdig lengde» står ikke i raden, så den står her.
+            «Det du hører med Etter blir eksportert» er verktøytipset på
+            Før/Etter i transportlinja. */}
+        {compactLayout.value ? (
+          <div class={styles.soundNote}>
+            <ResultLine />
+          </div>
+        ) : null}
         <div class={styles.soundCols}>
           <LevelColumn />
           <PodcastColumn />
@@ -107,15 +110,14 @@ function LevelColumn() {
         {t("app.editor.soundLevel").toUpperCase()}
       </span>
       <div class={styles.bigNumber}>
-        <b data-testid="editor-curtain-gain">{formatDb(gain, sep())}</b>
-        <span>
-          {auto
-            ? t("app.editor.soundLevelTarget")
-            : t("app.editor.soundLevelRaw")}
-        </span>
+        <b
+          data-testid="editor-curtain-gain"
+          title={auto ? t("app.editor.soundLevelTarget") : undefined}
+        >
+          {formatDb(gain, sep())}
+        </b>
       </div>
       <LevelSlider prefix="editor-curtain" />
-      <span class={styles.colHint}>{t("app.editor.soundLevelHint")}</span>
     </div>
   );
 }
@@ -129,7 +131,11 @@ function PodcastColumn() {
       data-podcast={on ? "on" : "off"}
     >
       <div class={styles.colHead}>
-        <span id="editor-curtain-podcast-label" class={styles.colLabel}>
+        <span
+          id="editor-curtain-podcast-label"
+          class={styles.colLabel}
+          title={t("app.editor.podcastAudioDesc")}
+        >
           {t("app.editor.soundPodcast").toUpperCase()}
         </span>
         <Toggle
@@ -140,7 +146,6 @@ function PodcastColumn() {
         />
       </div>
       <TaleSaid />
-      <span class={styles.colHint}>{t("app.editor.podcastAudioDesc")}</span>
     </div>
   );
 }
@@ -211,7 +216,7 @@ function MeasuredColumn() {
             ? t("app.editor.soundMeasuring")
             : plan && !plan.measurable
               ? t("app.editor.levelSilent")
-              : t("app.editor.soundNoLevel")}
+              : "—"}
         </span>
       )}
     </div>

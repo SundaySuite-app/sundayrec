@@ -1,11 +1,13 @@
 /**
- * Kamerasporet — den faste plassen til venstre på TA OPP («Låst skjerm»).
+ * Kamerasporet — bildet til venstre på TA OPP når kameraet er på.
  *
- * Plassen er der hele tiden: er kamera på, står bildet her (bakendens
- * side-kopi som aldri bremser opptaket); uten kamera står en rolig
- * plassholder, så ingenting flytter seg når kameraet slås av eller på.
- * Over plassen: kamerabryteren og -valget til venstre, bildeformatet til høyre.
- * Start-knappen og måleren bor i kolonnen ved siden av (`RecordPage`).
+ * Uten kamera finnes ikke sporet i det hele tatt: TA OPP er da en rolig,
+ * anonym lydflate med opptaksknappen midt på («stille lydmodus»). Slås
+ * kameraet på, åpner scenen plass til venstre og bildet vokser fram fra
+ * kameraknappen i hjørnet; slås det av, krymper bildet inn igjen før plassen
+ * lukkes (`RecordPage` eier overgangen, `usePresence` holder sporet montert
+ * mens det animerer ut). Over bildet står bildeformatet til høyre; kamera-
+ * bryteren og -valget bor i hjørnet av scenen, så de aldri flytter seg.
  *
  * Scenen blir stående montert mens et opptak starter — «bildet blinker ikke»
  * er pinnet i `e2e/record.spec.ts`.
@@ -16,16 +18,15 @@ import { settings } from "../../state/settings";
 import { CameraPreview } from "../../ui/CameraPreview/CameraPreview";
 import { useCameraFormat } from "../../ui/CameraPreview/camera-format";
 import { FormatChip } from "../../ui/CameraPreview/FormatChip";
-import { Icon } from "../../ui/Icon/Icon";
-import { CameraControls, type CameraToggle } from "./CameraControls";
 import styles from "./CameraStage.module.css";
-import type { SourceState } from "./record-core";
 
 export interface CameraStageProps {
-  source: SourceState;
-  camera: CameraToggle;
-  /** Kameratillegget er på (`videoEnabled`). */
+  /** Kameratillegget er på (`videoEnabled`). Av = sporet er på vei ut. */
   enabled: boolean;
+  /** Synlig slutt-tilstand; `false` = animer mot skjult (`usePresence`). */
+  shown: boolean;
+  /** Animer overgangen (bare etter et trykk på kameraknappen). */
+  animate?: boolean;
   /**
    * Bildet bak scenen. Av mens opptaksoverlegget står oppå: overlegget viser
    * SAMME kameraøkt, og to bilder som males og dekodes hver gang et bilde
@@ -36,44 +37,45 @@ export interface CameraStageProps {
 }
 
 export function CameraStage({
-  camera,
   enabled,
+  shown,
+  animate = false,
   picture = true,
 }: CameraStageProps) {
   const name = (settings.value.videoDeviceName ?? "").trim();
   const format = useCameraFormat();
   return (
-    <div class={styles.slot}>
+    <div
+      class={styles.slot}
+      data-shown={shown ? "true" : "false"}
+      data-anim={animate ? "true" : undefined}
+      aria-hidden={enabled ? undefined : "true"}
+    >
       <div class={styles.bar}>
-        <CameraControls place="bar" enabled={camera} />
         {enabled ? (
           <span class={styles.formatChip}>
             <FormatChip format={format} />
           </span>
         ) : null}
       </div>
-      {enabled ? (
-        <div data-testid="camera-stage" class={styles.picture}>
-          {picture ? (
-            <CameraPreview
-              fill
-              slots={{
-                tl: (
-                  <span class={styles.name}>
-                    <span aria-hidden="true" class={styles.live} />
-                    {name || t("app.record.camDefault")}
-                  </span>
-                ),
-              }}
-            />
-          ) : null}
-        </div>
-      ) : (
-        <div data-testid="camera-placeholder" class={styles.placeholder}>
-          <Icon name="camera" size={40} strokeWidth={1.4} />
-          <span>{t("app.record.noPicture")}</span>
-        </div>
-      )}
+      <div
+        data-testid={enabled ? "camera-stage" : undefined}
+        class={styles.picture}
+      >
+        {enabled && picture ? (
+          <CameraPreview
+            fill
+            slots={{
+              tl: (
+                <span class={styles.name}>
+                  <span aria-hidden="true" class={styles.live} />
+                  {name || t("app.record.camDefault")}
+                </span>
+              ),
+            }}
+          />
+        ) : null}
+      </div>
     </div>
   );
 }
