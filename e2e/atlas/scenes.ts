@@ -1357,7 +1357,10 @@ export const SCENES: Scene[] = [
       await openEditor(page);
       await page.getByTestId("editor-export-open").click();
       await page.getByTestId("editor-format-row-mp4").click();
-      await expect(page.getByTestId("export-jingles-video-note")).toBeVisible();
+      // Grunnen står som verktøytips på de dempede flisene (v0.37.0).
+      await expect(
+        page.getByTestId("export-jingle-intro-tile"),
+      ).toHaveAttribute("aria-disabled", "true");
     },
   },
   {

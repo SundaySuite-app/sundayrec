@@ -27,7 +27,7 @@ høyde; Playwrights egen `fullPage` gir ingenting her, fordi appen ruller inne i
 **Språk:** `no/` og `en/`. De fem andre språkene i språkvelgeren er satt på
 pause og er ikke fotografert.
 
-**Total størrelse:** 4.4 MB i 139 PNG-er. Komprimert med `magick mogrify -colors 256`: 10.7 MB → 4.4 MB.
+**Total størrelse:** 4.3 MB i 139 PNG-er. Komprimert med `magick mogrify -colors 256`: 10.6 MB → 4.3 MB.
 
 ## Kjøre på nytt
 

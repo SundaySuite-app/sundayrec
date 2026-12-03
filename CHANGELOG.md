@@ -3,6 +3,24 @@
 Merkbare endringer for deg som bruker SundayRec. Eldre utgivelser enn v0.9.0 er
 dokumentert i [utgivelsene på GitHub](https://github.com/SundaySuite-app/sundayrec/releases).
 
+## v0.37.0 — stille lydmodus: ingen kameraboks, færre ord
+
+Uten kamera sto det en stor tom boks på Opptak, og flere steder sto det
+forklaringer du ikke trengte. Nå er Opptak rolig når du bare tar opp lyd, og
+forklaringene kommer når du holder musa over noe.
+
+- **Lydmodus.** Uten kamera er boksen og «Ingen kamerabilde – bare lyd» borte.
+  Startknappen, kilden og lydmåleren står midt på. Kameraknappen er et lite
+  ikon oppe til venstre, og pila for kameravalg vises bare når kameraet er på.
+- **Kamera på.** Startknappen glir til høyre, og bildet vokser fram fra
+  kameraknappen. Slår du kameraet av, krymper bildet inn igjen.
+- **Færre ord.** Kameravalget er bare «Kamera» og «Behold separat lydfil».
+  «Mellomromstasten starter opptaket» og andre forklaringer står nå som
+  verktøytips. Advarsler og feilmeldinger står der de sto.
+- **Lite vindu.** Startknappen krymper når det er trangt, så lydmåleren aldri
+  havner oppå ukelista, og den røde prikken er alltid rund. Uten valgt lydkilde
+  vises ingen måler.
+
 ## v0.36.1 — to små rettelser til låst skjerm
 
 - **Ingen blink ved oppstart.** Med «Åpne maksimert» av åpner vinduet rett i
