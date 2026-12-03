@@ -161,10 +161,16 @@ for (const [name, size, compact] of [
       await expect(page.getByTestId("editor-measured-after")).toContainText(
         "−16,0 LUFS",
       );
-      // Gardinet står over verktøyraden, som blir stående og klikkbar.
-      const c = await curtain.boundingBox();
-      const r = await row.boundingBox();
-      expect(c!.y + c!.height).toBeLessThanOrEqual(r!.y + 1);
+      // Gardinet står over verktøyraden, som blir stående og klikkbar. Det
+      // glir på plass, så vent til det har landet (målt midt i glidningen
+      // var ustabilt på CI).
+      await expect
+        .poll(async () => {
+          const c = (await curtain.boundingBox())!;
+          const r = (await row.boundingBox())!;
+          return c.y + c.height - (r.y + 1);
+        })
+        .toBeLessThanOrEqual(0);
       await expectLocked(page, "med gardinet åpent");
 
       // «Lyd»-knappen lukker det igjen.

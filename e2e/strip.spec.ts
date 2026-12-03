@@ -75,8 +75,18 @@ test.describe("uten plan: bare kalenderknappen", () => {
     await expect(expanded(page)).toHaveAttribute("aria-expanded", "true");
     await expect(page.getByTestId("plan-empty")).toBeVisible();
 
-    // Dra den første blokka: tirsdag 10:00–11:30.
-    const box = (await page.getByTestId("plan-cols").boundingBox())!;
+    // Dra den første blokka: tirsdag 10:00–11:30. Gardinet glir opp: mål
+    // rutenettet først når det står stille, ellers treffer draget for sent
+    // på dagen (målt midt i glidningen — ustabil på CI).
+    let box = (await page.getByTestId("plan-cols").boundingBox())!;
+    await expect
+      .poll(async () => {
+        const prev = box.y;
+        await page.waitForTimeout(80);
+        box = (await page.getByTestId("plan-cols").boundingBox())!;
+        return Math.abs(box.y - prev);
+      })
+      .toBeLessThan(0.5);
     const x = box.x + (1.5 * box.width) / 7;
     const y = (min: number) => box.y + (min * HOUR_PX) / 60;
     await page.mouse.move(x, y(10 * 60 + 2));
