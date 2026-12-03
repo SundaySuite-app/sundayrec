@@ -1,13 +1,25 @@
+/*
+ * Kvadratet styres av høyden: i kolonnen på TA OPP er knappen det eneste som
+ * krymper (`flex-shrink`), og bredden følger med (`aspect-ratio`). Alt inni
+ * er proporsjonalt (glorie 24/232, prikk 64/184), så prikken forblir rund i
+ * alle størrelser.
+ */
 .wrap {
   position: relative;
-  display: inline-block;
-  width: var(--big-size, 232px);
-  height: var(--big-size, 232px);
+  display: block;
+  flex: 0 1 232px;
+  height: 232px;
+  max-height: 232px;
+  min-height: 96px;
+  aspect-ratio: 1;
+  width: auto;
 }
 
 .small {
+  flex: none;
   width: 96px;
   height: 96px;
+  min-height: 0;
 }
 
 .halo {
@@ -21,7 +33,7 @@
 
 .button {
   position: absolute;
-  inset: 24px;
+  inset: 10.35%;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -47,8 +59,9 @@
 }
 
 .dot {
-  width: 64px;
-  height: 64px;
+  flex: none;
+  width: 34.8%;
+  aspect-ratio: 1;
   border-radius: var(--r-pill);
   background: var(--rec);
   box-shadow: var(--shadow-rec);

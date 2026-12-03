@@ -255,10 +255,7 @@ export function RecordPage() {
           ) : null}
         </div>
 
-        <div
-          class={styles.col}
-          data-blocked={sourceBlocked ? "true" : undefined}
-        >
+        <div class={styles.col}>
           <SourceControl source={source} meter={showMeter} />
 
           <BigButton
@@ -269,11 +266,10 @@ export function RecordPage() {
           />
 
           <div class={styles.bigLabel}>{t("app.record.bigLabel")}</div>
-          {sourceBlocked ? (
-            <p data-testid="record-why-blocked" class={styles.why}>
-              {t("app.record.whyBlocked")}
-            </p>
-          ) : source.kind === "source-missing" ? (
+          {/* Uten valgt kilde sier kortet over hva som mangler, og grunnen
+              står som verktøytips og `aria-describedby` på knappen — ingen
+              egen linje, og ingen måler som ikke kan vise noe. */}
+          {source.kind === "source-missing" ? (
             <p data-testid="record-can-start" class={styles.why}>
               {t("app.record.canStart")}
             </p>
@@ -283,13 +279,14 @@ export function RecordPage() {
             Måleren er MONTERINGEN som er vakten: ingen måler i treet, ingen
             `start_vu`. Se toppen av fila.
           */}
-          {showMeter ? (
+          {showMeter && !sourceBlocked ? (
             <div class={styles.meter}>
               <StereoMeter
                 testId="record-vu"
-                deviceName={sourceBlocked ? null : source.name}
-                // Ingen kilde er valgt ⇒ ingen enhet åpnes.
-                off={sourceBlocked}
+                deviceName={source.name}
+                // Monteres bare med valgt kilde og uten opptak — vakten er
+                // monteringen, så måleren selv er aldri av her.
+                off={false}
                 pick={() => pickForSource(settings.peek(), source)}
               />
             </div>
