@@ -39,7 +39,6 @@
     },
     "library": {
       "empty": "No recordings yet",
-      "emptyDesc": "The first one shows up here once you’ve recorded.",
       "goRecord": "Go to Record",
       "count": "Recordings: {n}",
       "search": "Search by date or name",
@@ -55,7 +54,6 @@
       "autoDeleteDay": "Deleted automatically after 1 day",
       "autoDeleteDays": "Deleted automatically after {n} days",
       "trashLede": "Recordings here are deleted for good after {n} days.",
-      "trashEmptyDesc": "Recordings you delete land here first.",
       "restore": "Put back",
       "deleteNow": "Delete for good",
       "trashBack": "Back to recordings",
@@ -78,7 +76,7 @@
       "start": "Start recording",
       "whyBlocked": "Start is blocked until a sound source is chosen. We never record from a source nobody picked.",
       "canStart": "You can start anyway — the recording stays silent until the mixing desk is back.",
-      "startHint": "The space bar starts the recording.",
+      "startTitle": "Record (space bar)",
       "useBuiltIn": "Use the computer’s microphone",
       "camera": {
         "searching": "Looking for cameras…",
@@ -106,7 +104,6 @@
         "reduced": "Preview reduced to protect the recording",
         "fpsDiffers": "The camera delivers {camera} fps, the file is written at {target}"
       },
-      "noPicture": "No camera picture – audio only",
       "idleReady": "Ready to record",
       "idleReadyRoom": "Ready to record · room for {span}",
       "idleReadyPlenty": "Ready to record · plenty of room"
@@ -124,7 +121,6 @@
         "gone": "Can’t find {name}",
         "goneDesc": "Check that it is on and the cable is in.",
         "pairLabel": "Input {l} and {r}",
-        "testHint": "Speak into the microphone or play something.",
         "empty": "Can’t find any sound sources",
         "emptyDesc": "Not even the computer’s own microphone. Check access under System Settings → Privacy.",
         "retry": "Search again"
@@ -133,7 +129,6 @@
         "pick": "Choose folder …",
         "free": "{gb} GB free",
         "space": "{gb} GB free · room for {hours} h",
-        "unknownSpace": "We don’t know how much space is left here.",
         "noneDesc": "Choose a folder on this computer. Without it the app can’t record.",
         "refusedPackage": "That folder is an app or a package (like a Keynote or Logic project), not an ordinary folder. Choose another folder.",
         "refusedTooBroad": "Choose a folder inside your home folder, for example “SundayRec” in Documents – not the home folder itself or the root of the disk.",
@@ -303,7 +298,6 @@
         "plan": "Scheduled recordings"
       },
       "hintLabel": "Getting started",
-      "hintGate": "“Next” unlocks when we hear sound.",
       "done": "Done",
       "skip": "Skip",
       "step": "Step {n} of {total}",
@@ -440,7 +434,6 @@
       "soundNote": "What you hear with “After” is what gets exported",
       "soundLevel": "Level",
       "soundLevelTarget": "→ −16 LUFS, peaks under −1 dBTP",
-      "soundLevelRaw": "Fixed level, no Auto level",
       "soundLevelHint": "Double-click the slider for 0. Arrow keys: 0.5 dB.",
       "soundPodcast": "Podcast-ready",
       "soundMeasured": "Measured",
@@ -448,7 +441,6 @@
       "soundLimiterYes": "Catches the highest peaks",
       "soundLimiterNo": "Not needed",
       "soundMeasuring": "Measuring …",
-      "soundNoLevel": "No measurement yet.",
       "toolsAria": "Tools",
       "meterLabel": "Level meter",
       "meterPeak": "Highest peak",
@@ -581,9 +573,7 @@
       "none": "No scheduled recordings",
       "noneSub": "Open and drag in the week to add a recording",
       "autoOff": "Automatic recording is off",
-      "autoOffSub": "The times are kept in the week — nothing starts by itself",
       "subAuto": "Starts by itself · {when}",
-      "subAutoNow": "Starts by itself",
       "statusOn": "{what} is on",
       "statusOff": "{what} is off",
       "holdDrag": "Hold and drag",

@@ -28,6 +28,13 @@
  *     <SettingRow label={…}>{(ids) => <Toggle {...ids} … />}</SettingRow>
  *
  * Vanlige barn er også lov, for de kontrollene som merker seg selv.
+ *
+ * ## Stille forklaring (`quiet`)
+ *
+ * Der etiketten sier nok, står forklaringen som verktøytips på raden
+ * (`title`) i stedet for som egen linje — skjermlesere får den fortsatt
+ * gjennom `aria-describedby` (skjult tekst). Brukes i trange flater som
+ * kamera-popoveren, der en ekstra linje presser kontrollen sammen.
  */
 
 import type { ComponentChildren } from "preact";
@@ -62,6 +69,8 @@ export interface SettingRowProps {
    * kolonner ville teksten fått en kolonne bare for seg selv.
    */
   stacked?: boolean;
+  /** Forklaringen som verktøytips i stedet for egen linje — se filhodet. */
+  quiet?: boolean;
 }
 
 export function SettingRow({
@@ -73,6 +82,7 @@ export function SettingRow({
   children,
   testId,
   stacked = false,
+  quiet = false,
 }: SettingRowProps) {
   const base = useId();
   const labelId = `${base}-label`;
@@ -93,6 +103,7 @@ export function SettingRow({
       data-testid={testId}
       data-disabled={disabled ? "true" : undefined}
       class={`${styles.row} ${stacked ? styles.stacked : ""} ${disabled ? styles.disabled : ""}`}
+      title={quiet && description ? description : undefined}
     >
       <div class={styles.text}>
         <div class={styles.labelLine}>
@@ -109,7 +120,7 @@ export function SettingRow({
           />
         </div>
         {description ? (
-          <div id={descId} class={styles.description}>
+          <div id={descId} class={quiet ? styles.srOnly : styles.description}>
             {description}
           </div>
         ) : null}

@@ -39,7 +39,6 @@
     },
     "library": {
       "empty": "Ingen opptak ennå",
-      "emptyDesc": "Det første dukker opp her når du har tatt opp.",
       "goRecord": "Gå til Opptak",
       "count": "Opptak: {n}",
       "search": "Søk etter dato eller navn",
@@ -55,7 +54,6 @@
       "autoDeleteDay": "Slettes automatisk etter 1 dag",
       "autoDeleteDays": "Slettes automatisk etter {n} dager",
       "trashLede": "Opptak her slettes for godt etter {n} dager.",
-      "trashEmptyDesc": "Opptak du sletter havner her først.",
       "restore": "Legg tilbake",
       "deleteNow": "Slett for godt",
       "trashBack": "Tilbake til opptak",
@@ -78,7 +76,7 @@
       "start": "Start opptak",
       "whyBlocked": "Start er sperret til dere har valgt lydkilde. Vi tar aldri opp fra en lydkilde ingen har valgt.",
       "canStart": "Du kan starte likevel — opptaket blir stille til miksebordet er tilbake.",
-      "startHint": "Mellomromstasten starter opptaket.",
+      "startTitle": "Ta opp (mellomrom)",
       "useBuiltIn": "Bruk maskinens mikrofon",
       "camera": {
         "searching": "Leter etter kameraer…",
@@ -106,7 +104,6 @@
         "reduced": "Forhåndsvisningen er redusert for å skåne opptaket",
         "fpsDiffers": "Kameraet gir {camera} bilder/s, filen skrives med {target}"
       },
-      "noPicture": "Ingen kamerabilde – bare lyd",
       "idleReady": "Klar til opptak",
       "idleReadyRoom": "Klar til opptak · plass til {span}",
       "idleReadyPlenty": "Klar til opptak · god plass"
@@ -124,7 +121,6 @@
         "gone": "Finner ikke {name}",
         "goneDesc": "Sjekk at den er på og at kabelen sitter.",
         "pairLabel": "Inngang {l} og {r}",
-        "testHint": "Snakk i mikrofonen eller spill litt.",
         "empty": "Finner ingen lydkilder",
         "emptyDesc": "Ikke engang maskinens egen mikrofon. Sjekk tilgangen under Systeminnstillinger → Personvern.",
         "retry": "Søk igjen"
@@ -133,7 +129,6 @@
         "pick": "Velg mappe …",
         "free": "{gb} GB ledig",
         "space": "{gb} GB ledig · plass til {hours} t",
-        "unknownSpace": "Vi vet ikke hvor mye plass det er igjen her.",
         "noneDesc": "Velg en mappe på denne maskinen. Uten den kan ikke appen ta opp.",
         "refusedPackage": "Den mappen er en app eller en pakke (som et Keynote- eller Logic-prosjekt), ikke en vanlig mappe. Velg en annen mappe.",
         "refusedTooBroad": "Velg en mappe inne i hjemmemappen, for eksempel «SundayRec» i Dokumenter – ikke selve hjemmemappen eller roten av disken.",
@@ -303,7 +298,6 @@
         "plan": "Faste opptak"
       },
       "hintLabel": "Kom i gang",
-      "hintGate": "«Neste» åpnes når vi hører lyd.",
       "done": "Ferdig",
       "skip": "Hopp over",
       "step": "Steg {n} av {total}",
@@ -440,7 +434,6 @@
       "soundNote": "Det du hører med «Etter» er det som blir eksportert",
       "soundLevel": "Nivå",
       "soundLevelTarget": "→ −16 LUFS, topper under −1 dBTP",
-      "soundLevelRaw": "Fast nivå, ingen Auto-nivå",
       "soundLevelHint": "Dobbeltklikk på glideren for 0. Piltaster: 0,5 dB.",
       "soundPodcast": "Podkastklar",
       "soundMeasured": "Målt",
@@ -448,7 +441,6 @@
       "soundLimiterYes": "Tar de høyeste toppene",
       "soundLimiterNo": "Trengs ikke",
       "soundMeasuring": "Måler …",
-      "soundNoLevel": "Ingen måling ennå.",
       "toolsAria": "Verktøy",
       "meterLabel": "Nivåmåler",
       "meterPeak": "Høyeste topp",
@@ -581,9 +573,7 @@
       "none": "Ingen faste opptak",
       "noneSub": "Åpne og dra i uka for å legge inn et opptak",
       "autoOff": "Automatisk opptak er av",
-      "autoOffSub": "Tidene står i uka — ingenting starter av seg selv",
       "subAuto": "Starter av seg selv · {when}",
-      "subAutoNow": "Starter av seg selv",
       "statusOn": "{what} er på",
       "statusOff": "{what} er av",
       "holdDrag": "Hold og dra",

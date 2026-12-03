@@ -312,11 +312,11 @@ function TestSection() {
             variant="secondary"
             busy={busy}
             testId="plan-health-test"
+            hint={t("app.strip.health.test.hint")}
             onClick={() => void start()}
           >
             {t("app.strip.health.test.button")}
           </Button>
-          <p class={styles.note}>{t("app.strip.health.test.hint")}</p>
         </>
       )}
       {refused ? (

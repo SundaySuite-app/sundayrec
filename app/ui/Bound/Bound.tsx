@@ -45,6 +45,8 @@ interface BoundBase<K extends ScalarSettingKey> {
   setting: K;
   label: string;
   description?: string;
+  /** Forklaringen som verktøytips — se `SettingRow`. */
+  quiet?: boolean;
   /** Slår av kontrollen uten å påstå hvorfor — bruk `Gate` for grunnen. */
   disabled?: boolean;
   /** Spør først. `recordingImminentGuard(...)` er den vanlige. */
@@ -56,6 +58,7 @@ export function BoundToggle<K extends ScalarSettingKey>({
   setting,
   label,
   description,
+  quiet,
   disabled = false,
   confirmIf,
   testId,
@@ -65,6 +68,7 @@ export function BoundToggle<K extends ScalarSettingKey>({
     <SettingRow
       label={label}
       description={description}
+      quiet={quiet}
       receipt={bound.receipt}
       error={bound.error}
       disabled={disabled}

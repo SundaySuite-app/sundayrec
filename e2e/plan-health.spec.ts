@@ -189,7 +189,7 @@ test("ingen banner og ingen prikk uten plan", async ({ page }) => {
     ...WITH_PLAN,
     autoRecordEnabled: false,
   });
-  await expect(page.getByTestId("record-next-auto-sub")).toBeVisible();
+  await expect(page.getByTestId("record-next-auto-when")).toBeVisible();
   await expect(page.getByTestId("plan-health-dot")).toHaveCount(0);
 });
 

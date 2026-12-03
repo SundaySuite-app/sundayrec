@@ -42,9 +42,15 @@ export interface CameraControlsProps {
    *  `bar` = i linja over kameraplassen på TA OPP. */
   place: "rest" | "stage" | "bar";
   enabled: CameraToggle;
+  /** Kalles når noen trykker av/på (før lagringen) — TA OPP animerer da. */
+  onToggle?: () => void;
 }
 
-export function CameraControls({ place, enabled }: CameraControlsProps) {
+export function CameraControls({
+  place,
+  enabled,
+  onToggle,
+}: CameraControlsProps) {
   const on = settings.value.videoEnabled === true;
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLSpanElement | null>(null);
@@ -84,25 +90,32 @@ export function CameraControls({ place, enabled }: CameraControlsProps) {
         title={label}
         aria-pressed={on}
         class={`${styles.cam} ${on ? styles.on : ""}`}
-        onClick={() => enabled.set(!on)}
+        onClick={() => {
+          onToggle?.();
+          setOpen(false);
+          enabled.set(!on);
+        }}
       >
         <Icon name="camera" size={place === "rest" ? 26 : 22} />
       </button>
-      <button
-        type="button"
-        data-testid="record-camera-more"
-        aria-label={t("app.record.camChoose")}
-        title={t("app.record.camChoose")}
-        aria-expanded={open}
-        class={styles.more}
-        onClick={() => setOpen(!open)}
-      >
-        <Icon name="chevron-up" size={14} class={open ? "" : styles.flip} />
-      </button>
+      {/* Uten kamera er TA OPP anonym: bare det lille ikonet, ingen pil. */}
+      {on ? (
+        <button
+          type="button"
+          data-testid="record-camera-more"
+          aria-label={t("app.record.camChoose")}
+          title={t("app.record.camChoose")}
+          aria-expanded={open}
+          class={styles.more}
+          onClick={() => setOpen(!open)}
+        >
+          <Icon name="chevron-up" size={14} class={open ? "" : styles.flip} />
+        </button>
+      ) : null}
       <span class={styles.receipt}>
         <Receipt state={enabled.receipt} testId="record-camera-receipt" />
       </span>
-      {open ? (
+      {open && on ? (
         <div
           data-testid="record-camera-popover"
           role="group"
@@ -148,6 +161,7 @@ function CameraPopoverBody() {
         setting="keepSeparateAudio"
         label={t("app.setup.camera.keepAudio")}
         description={t("app.setup.camera.keepAudioDesc")}
+        quiet
         testId="camera-keep-audio"
       />
     </>
@@ -204,6 +218,7 @@ function CameraPicker() {
     <SettingRow
       label={t("app.setup.camera.pick")}
       description={capability ?? undefined}
+      quiet
       receipt={save.receipt}
       testId="camera-device"
     >

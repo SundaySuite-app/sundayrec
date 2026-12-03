@@ -376,7 +376,6 @@ export function LibraryPage() {
           <EmptyState
             testId="library-empty"
             title={t("app.library.empty")}
-            description={t("app.library.emptyDesc")}
             action={
               <Button
                 variant="primary"

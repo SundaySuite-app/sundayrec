@@ -38,12 +38,6 @@
   color: var(--gold);
 }
 
-.gate {
-  margin: 0;
-  color: var(--ink-2);
-  font-size: var(--fs-sm);
-}
-
 .actions {
   display: flex;
   align-items: center;

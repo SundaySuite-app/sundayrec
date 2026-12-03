@@ -255,3 +255,16 @@ textarea {
     scroll-behavior: auto !important;
   }
 }
+
+/*
+ * Skjult for øyet, lest av skjermleser. For forklaringer som er flyttet til
+ * verktøytips (`title`), men som fortsatt er `aria-describedby`-mål.
+ */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

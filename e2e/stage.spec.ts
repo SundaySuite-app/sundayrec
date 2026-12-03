@@ -73,25 +73,38 @@ test.describe("TA OPP i hvile", () => {
       .toBe("live");
   });
 
-  test("kamerabryteren bytter plassholderen med kamerabildet — Start står i ro", async ({
+  test("uten kamera er TA OPP en ren lydflate — kameraet åpner plass til venstre", async ({
     page,
   }) => {
     await boot(page, { fixtures: FIXTURES, settings: CHOSEN, goto: "record" });
+    // Stille lydmodus: ingen kameraboks, ingen plassholder, ingen pil —
+    // bare det lille kameraikonet, og opptaksknappen midt på scenen.
     await expect(page.getByTestId("camera-stage")).toHaveCount(0);
-    // Kamerasporet har fast plass: uten kamera står en plassholder der.
-    await expect(page.getByTestId("camera-placeholder")).toBeVisible();
+    await expect(page.getByTestId("camera-placeholder")).toHaveCount(0);
+    await expect(page.getByTestId("record-camera-more")).toHaveCount(0);
+    const stage = (await page.locator("[data-camera]").boundingBox())!;
+    const centred = async (): Promise<number> => {
+      const b = (await page.getByTestId("record-start").boundingBox())!;
+      return Math.abs(b.x + b.width / 2 - (stage.x + stage.width / 2));
+    };
+    expect(await centred()).toBeLessThan(2);
     const before = (await page.getByTestId("record-start").boundingBox())!;
+
     await page.getByTestId("record-camera-toggle").click();
     await expect
       .poll(async () => (await storedSettings(page)).videoEnabled)
       .toBe(true);
     await expect(page.getByTestId("camera-stage")).toBeVisible();
-    await expect(page.getByTestId("camera-placeholder")).toHaveCount(0);
-    // Start er den ENE, store knappen — og flyttet seg ikke da bildet kom.
-    const start = (await page.getByTestId("record-start").boundingBox())!;
-    expect(Math.round(start.width)).toBe(Math.round(before.width));
-    expect(Math.round(start.x)).toBe(Math.round(before.x));
-    expect(Math.round(start.y)).toBe(Math.round(before.y));
+    await expect(page.getByTestId("record-camera-more")).toBeVisible();
+    // Kolonnen gled til høyre for å gi bildet plass — og står så i ro.
+    await expect
+      .poll(
+        async () => (await page.getByTestId("record-start").boundingBox())!.x,
+      )
+      .toBeGreaterThan(before.x + 100);
+    const toggleBox = (await page
+      .getByTestId("record-camera-toggle")
+      .boundingBox())!;
     await expect(page.getByTestId("record-start")).toHaveCount(1);
 
     await page.getByTestId("record-camera-toggle").click();
@@ -99,13 +112,24 @@ test.describe("TA OPP i hvile", () => {
       .poll(async () => (await storedSettings(page)).videoEnabled)
       .toBe(false);
     await expect(page.getByTestId("camera-stage")).toHaveCount(0);
-    await expect(page.getByTestId("camera-placeholder")).toBeVisible();
+    await expect(page.getByTestId("record-camera-more")).toHaveCount(0);
+    // Tilbake til midten — og kameraknappen flyttet seg aldri.
+    await expect.poll(centred).toBeLessThan(2);
+    const toggleAfter = (await page
+      .getByTestId("record-camera-toggle")
+      .boundingBox())!;
+    expect(Math.round(toggleAfter.x)).toBe(Math.round(toggleBox.x));
+    expect(Math.round(toggleAfter.y)).toBe(Math.round(toggleBox.y));
   });
 
   test("pilen på kameraknappen åpner valg av kamera og egen lydfil", async ({
     page,
   }) => {
-    await boot(page, { fixtures: FIXTURES, settings: CHOSEN, goto: "record" });
+    await boot(page, {
+      fixtures: FIXTURES,
+      settings: { ...CHOSEN, videoEnabled: true },
+      goto: "record",
+    });
     await page.getByTestId("record-camera-more").click();
     await expect(page.getByTestId("record-camera-popover")).toBeVisible();
     await expect(page.getByTestId("camera-device-control-input")).toBeVisible();

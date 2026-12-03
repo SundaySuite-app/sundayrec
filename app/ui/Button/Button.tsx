@@ -64,6 +64,9 @@ export interface ButtonProps {
    *  («Hurtigtast: ⌘Z»). Vises bare når knappen ikke er av — da er det
    *  `disabledReason` som står der. */
   shortcutHint?: string;
+  /** Kort forklaring som verktøytips (når knappen ikke er av) — i stedet
+   *  for en egen hjelpelinje ved siden av knappen. */
+  hint?: string;
   /** `aria-keyshortcuts`, i ARIA-syntaks («Meta+Z Control+Z»). */
   keyShortcuts?: string;
   /**
@@ -106,6 +109,7 @@ export function Button({
   expanded,
   controls,
   shortcutHint,
+  hint,
   keyShortcuts,
   "data-dialog-button": dialogButton,
 }: ButtonProps) {
@@ -127,7 +131,7 @@ export function Button({
       aria-expanded={expanded}
       aria-controls={expanded ? controls : undefined}
       aria-describedby={reason ? reasonId : undefined}
-      title={reason ?? (off ? undefined : shortcutHint)}
+      title={reason ?? (off ? undefined : (shortcutHint ?? hint))}
       aria-keyshortcuts={keyShortcuts}
       class={[
         styles.btn,

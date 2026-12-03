@@ -49,7 +49,16 @@ export function BigButton({
         aria-disabled={off ? "true" : undefined}
         aria-busy={busy ? "true" : undefined}
         aria-describedby={blocked && reason ? reasonId : undefined}
-        title={blocked && reason ? reason : label}
+        // Mellomromstasten står i verktøytipset, ikke som egen linje under
+        // knappen («stille lydmodus»: færre ord på TA OPP).
+        aria-keyshortcuts={size === "big" ? "Space" : undefined}
+        title={
+          blocked && reason
+            ? reason
+            : size === "big"
+              ? t("app.record.startTitle")
+              : label
+        }
         class={`${styles.button} ${off ? styles.off : ""}`}
         onClick={(event) => {
           if (off) {

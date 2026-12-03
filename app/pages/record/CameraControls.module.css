@@ -19,7 +19,8 @@
   transition:
     background var(--dur) var(--ease-out),
     border-color var(--dur) var(--ease-out),
-    color var(--dur) var(--ease-out);
+    color var(--dur) var(--ease-out),
+    opacity var(--dur) var(--ease-out);
 }
 
 .cam.on {
@@ -32,6 +33,23 @@
 .bar .cam {
   width: 44px;
   height: 44px;
+}
+
+/* Kamera av: bare et dempet ikon — TA OPP skal se ut som en ren lydflate. */
+.bar .cam:not(.on) {
+  background: transparent;
+  border-color: transparent;
+  opacity: 0.55;
+}
+
+.bar .cam:not(.on):hover,
+.bar .cam:not(.on):focus-visible {
+  opacity: 1;
+  background: var(--surface);
+}
+
+.bar .more {
+  animation: fadein var(--dur) var(--ease-out);
 }
 
 .bar .popover {
