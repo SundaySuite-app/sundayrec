@@ -28,6 +28,8 @@ export type IconName =
   | "scissors"
   | "trash"
   | "camera"
+  | "camera-off"
+  | "alert"
   | "music"
   | "wand"
   | "globe"
@@ -133,6 +135,19 @@ const GLYPHS: Record<IconName, ComponentChildren> = {
     <>
       <path d="M15 10l5-3v10l-5-3z" />
       <rect x="2" y="6" width="13" height="12" rx="2" />
+    </>
+  ),
+  "camera-off": (
+    <>
+      <path d="M15 10l5-3v10l-5-3z" />
+      <rect x="2" y="6" width="13" height="12" rx="2" />
+      <path d="M3 3l18 18" />
+    </>
+  ),
+  alert: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7.5v5.5M12 16.5v.01" />
     </>
   ),
   music: (

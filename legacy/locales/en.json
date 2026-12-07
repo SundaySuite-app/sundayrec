@@ -69,8 +69,6 @@
       "factNote": "Note"
     },
     "record": {
-      "noSource": "You haven’t chosen a sound source",
-      "noSourceDesc": "Choose the mixing desk — or the computer’s own microphone if that’s what you use.",
       "chooseSound": "Choose sound source",
       "listening": "Listening",
       "start": "Start recording",
@@ -103,10 +101,7 @@
         "mismatchNoWant": "The camera delivers {got}, not what was selected",
         "reduced": "Preview reduced to protect the recording",
         "fpsDiffers": "The camera delivers {camera} fps, the file is written at {target}"
-      },
-      "idleReady": "Ready to record",
-      "idleReadyRoom": "Ready to record · room for {span}",
-      "idleReadyPlenty": "Ready to record · plenty of room"
+      }
     },
     "setup": {
       "quality": {
@@ -315,7 +310,6 @@
     "overlay": {
       "closeHint": "You can close the window — recording continues in the background.",
       "room": "Room for {span}",
-      "camera": "Camera {name}",
       "reconnect": "Sound from {name} disappeared — trying to reconnect",
       "reconnectAnon": "The sound disappeared — trying to reconnect",
       "videoSkipped": "The camera is falling a little behind, so a few frames were skipped. The audio is not affected.",

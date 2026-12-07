@@ -19,6 +19,23 @@
     background var(--dur-fast) var(--ease-out);
 }
 
+/* Kildepillen + kameraleddet: én pille, delt av en strek. */
+.group {
+  display: inline-flex;
+  align-items: center;
+}
+
+.joined {
+  border-right: 0;
+  border-radius: var(--r-pill) 0 0 var(--r-pill);
+}
+
+.row {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
 .chip:hover {
   border-color: var(--line-2);
   background: var(--raised);

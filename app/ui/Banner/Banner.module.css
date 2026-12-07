@@ -83,12 +83,23 @@
   font-size: var(--fs-base);
 }
 
+/*
+ * Kompakt = bare tittel og knapper. Detaljen er verktøytipset (`title` på
+ * teksten) og står skjult i DOM-en for skjermleser; hele formen står i
+ * gardinet. «Minst mulig tekst» (detaljrunden 12-07).
+ */
 .compact .detail {
-  flex: 1;
-  min-width: 0;
-  margin-top: 0;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  clip: rect(0 0 0 0);
   white-space: nowrap;
-  font-size: var(--fs-sm);
+  border: 0;
+}
+
+.compact .text {
+  cursor: help;
 }

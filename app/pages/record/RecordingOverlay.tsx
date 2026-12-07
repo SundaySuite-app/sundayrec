@@ -28,7 +28,8 @@
  * Dock-ikonet, eller en ny oppstart (single-instance løfter fram vinduet).
  * Utenfor en økt er ingenting endret — lukk betyr avslutt, som før.
  *
- * Setningen står derfor her igjen (`app.overlay.closeHint`), i JSX-en under.
+ * Setningen står derfor her igjen (`app.overlay.closeHint`) — som verktøytips
+ * på «Tar opp» og skjult for skjermleser, ikke som synlig linje (12-07).
  *
  * ## «Én flate» (E6): bare opptaket
  *
@@ -83,6 +84,7 @@ import { useCameraFormat } from "../../ui/CameraPreview/camera-format";
 import { FormatChip } from "../../ui/CameraPreview/FormatChip";
 import { Icon, type IconName } from "../../ui/Icon/Icon";
 import { currentRoomMinutes } from "../../state/disk";
+import { LOW_DISK_MINUTES } from "../../state/status-line";
 import {
   clearSilence,
   dismissReconnecting,
@@ -110,9 +112,6 @@ import {
 } from "./stop";
 import { StereoMeter } from "./StereoMeter";
 import styles from "./overlay.module.css";
-
-/** Skilletegnet mellom fakta på én linje. Et tegn, ikke prosa. */
-const DOT = "·";
 
 export function RecordingOverlay() {
   const live = isRecording.value;
@@ -219,12 +218,16 @@ function Overlay() {
   }, []);
 
   const elapsed = startedAt === null ? 0 : Math.max(0, now - startedAt);
-  const room = spanOfMinutes(currentRoomMinutes());
+  const roomMinutes = currentRoomMinutes();
+  const room = spanOfMinutes(roomMinutes);
+  const lowRoom =
+    roomMinutes !== null &&
+    roomMinutes < LOW_DISK_MINUTES &&
+    room.kind !== "none";
   const stopAt = scheduledStopMs.value;
   const device = (s.deviceName ?? "").trim();
   const withCamera = s.videoEnabled === true;
   const format = useCameraFormat();
-  const cameraName = withCamera ? (s.videoDeviceName ?? "").trim() : "";
   const clock = formatClock(elapsed);
 
   return (
@@ -238,7 +241,11 @@ function Overlay() {
       class={styles.overlay}
     >
       <header class={styles.top}>
-        <span data-testid="overlay-chip" class={styles.rec}>
+        <span
+          data-testid="overlay-chip"
+          class={styles.rec}
+          title={t("app.overlay.closeHint")}
+        >
           <span aria-hidden="true" class={styles.recDot} />
           {t("app.status.rec")}
         </span>
@@ -296,25 +303,15 @@ function Overlay() {
           </>
         )}
 
-        <div data-testid="overlay-facts" class={styles.facts}>
-          {device ? <span data-testid="overlay-device">{device}</span> : null}
-          {room.kind !== "none" ? (
-            <>
-              {device ? <span aria-hidden="true">{DOT}</span> : null}
-              <span data-testid="overlay-room">
-                {tf("app.overlay.room", { span: spanText(room) })}
-              </span>
-            </>
-          ) : null}
-          {cameraName ? (
-            <>
-              <span aria-hidden="true">{DOT}</span>
-              <span data-testid="overlay-camera">
-                {tf("app.overlay.camera", { name: cameraName })}
-              </span>
-            </>
-          ) : null}
-        </div>
+        {/* Ingen fakta-linje mens alt går bra («minst mulig tekst»): kilden
+            vet man, og plassen nevnes bare når den begynner å bli knapp. */}
+        {lowRoom ? (
+          <div data-testid="overlay-facts" class={styles.facts}>
+            <span data-testid="overlay-room" class={styles.factWarn}>
+              {tf("app.overlay.room", { span: spanText(room) })}
+            </span>
+          </div>
+        ) : null}
       </main>
 
       <footer class={styles.bottom}>
@@ -350,7 +347,7 @@ function Overlay() {
           F1-UX1/W1: sant i BÅDE «Recording» og «Stopping» (`window.rs:80-116`
           skjuler vinduet i begge, se filhodet) — derfor uavhengig av `done`.
         */}
-        <p data-testid="overlay-close-hint" class={styles.hint}>
+        <p data-testid="overlay-close-hint" class="sr-only">
           {t("app.overlay.closeHint")}
         </p>
       </footer>

@@ -149,6 +149,12 @@
   font-size: var(--fs-base);
 }
 
+/* Lite plass: den eneste fakta-linja som står, og da som en advarsel. */
+.factWarn {
+  color: var(--warn);
+  font-weight: 600;
+}
+
 /* Med kamera: bildet i en ramme med rød kant. Fakta-linja går ut — rammen
    har plassen. */
 .panel {

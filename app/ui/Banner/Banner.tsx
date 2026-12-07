@@ -52,8 +52,8 @@ export interface BannerProps {
   /** Lukkekryss. Utelates når stripen ikke skal kunne avvises. */
   onDismiss?: () => void;
   testId?: string;
-  /** Én linje, fast høyde (varsellinja på TA OPP): tittel og detalj etter
-   *  hverandre, klippet med «…»; hele teksten står i verktøytipset. */
+  /** Én linje, fast høyde (varsellinja på TA OPP): bare tittel og knapper;
+   *  detaljen står i verktøytipset og skjult for skjermleser. */
   compact?: boolean;
 }
 

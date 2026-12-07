@@ -15,12 +15,9 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 
-import { t, tf, tn } from "../../i18n";
-import { currentRoomMinutes } from "../../state/disk";
+import { t, tn } from "../../i18n";
 import { Curtain } from "../../ui/Curtain/Curtain";
 import { sortNotices, type NoticeKind } from "./notices-core";
-import { spanOfMinutes } from "./record-core";
-import { spanText } from "./span-text";
 import styles from "./RecordPage.module.css";
 
 export interface Notice {
@@ -94,31 +91,5 @@ export function NoticeLine({
         ) : null}
       </Curtain>
     </>
-  );
-}
-
-/**
- * Den rolige klarstatusen i varsellinja når ingen varsler står ute: linja er
- * aldri et tomt hull, og den sier det eneste som betyr noe før start — at
- * appen er klar, og hvor lenge det er plass til å ta opp.
- */
-/** Over et døgn er «plass til 2170 t» bare støy: da sier vi «god plass». */
-const PLENTY_OF_ROOM_MINUTES = 24 * 60;
-
-export function IdleStatus() {
-  const room = currentRoomMinutes();
-  return (
-    <p data-testid="record-idle-status" class={styles.idleStatus}>
-      <span class={styles.idleDot} aria-hidden="true" />
-      <span>
-        {room === null
-          ? t("app.record.idleReady")
-          : room >= PLENTY_OF_ROOM_MINUTES
-            ? t("app.record.idleReadyPlenty")
-            : tf("app.record.idleReadyRoom", {
-                span: spanText(spanOfMinutes(room)),
-              })}
-      </span>
-    </p>
   );
 }

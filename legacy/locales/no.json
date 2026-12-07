@@ -69,8 +69,6 @@
       "factNote": "Notat"
     },
     "record": {
-      "noSource": "Du har ikke valgt lydkilde",
-      "noSourceDesc": "Velg miksebordet — eller maskinens egen mikrofon hvis det er det dere bruker.",
       "chooseSound": "Velg lydkilde",
       "listening": "Lytter",
       "start": "Start opptak",
@@ -103,10 +101,7 @@
         "mismatchNoWant": "Kameraet gir {got}, ikke det som ble valgt",
         "reduced": "Forhåndsvisningen er redusert for å skåne opptaket",
         "fpsDiffers": "Kameraet gir {camera} bilder/s, filen skrives med {target}"
-      },
-      "idleReady": "Klar til opptak",
-      "idleReadyRoom": "Klar til opptak · plass til {span}",
-      "idleReadyPlenty": "Klar til opptak · god plass"
+      }
     },
     "setup": {
       "quality": {
@@ -315,7 +310,6 @@
     "overlay": {
       "closeHint": "Du kan lukke vinduet — opptaket fortsetter i bakgrunnen.",
       "room": "Plass til {span}",
-      "camera": "Kamera {name}",
       "reconnect": "Lyden fra {name} forsvant — prøver å koble til igjen",
       "reconnectAnon": "Lyden forsvant — prøver å koble til igjen",
       "videoSkipped": "Kameraet henger litt etter, så noen bilder er hoppet over. Lyden er ikke berørt.",

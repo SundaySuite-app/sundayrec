@@ -21,6 +21,12 @@ export interface BigButtonProps {
   busy?: boolean;
   /** Hvorfor knappen er av, i klartekst. */
   reason?: string;
+  /**
+   * En merknad når knappen VIRKER, men noe er verdt å vite («opptaket blir
+   * stille til miksebordet er tilbake»): verktøytips + skjult linje for
+   * skjermleser, aldri en egen synlig linje under knappen.
+   */
+  note?: string;
   /** `small` = 96 px over kamerabildet. */
   size?: "big" | "small";
 }
@@ -30,9 +36,11 @@ export function BigButton({
   canStart,
   busy = false,
   reason,
+  note,
   size = "big",
 }: BigButtonProps) {
   const reasonId = useId();
+  const noteId = useId();
   const off = !canStart || busy;
   const blocked = !canStart;
   const label = t("app.record.start");
@@ -48,16 +56,20 @@ export function BigButton({
         aria-label={label}
         aria-disabled={off ? "true" : undefined}
         aria-busy={busy ? "true" : undefined}
-        aria-describedby={blocked && reason ? reasonId : undefined}
+        aria-describedby={
+          blocked && reason ? reasonId : note ? noteId : undefined
+        }
         // Mellomromstasten står i verktøytipset, ikke som egen linje under
         // knappen («stille lydmodus»: færre ord på TA OPP).
         aria-keyshortcuts={size === "big" ? "Space" : undefined}
         title={
           blocked && reason
             ? reason
-            : size === "big"
-              ? t("app.record.startTitle")
-              : label
+            : note
+              ? note
+              : size === "big"
+                ? t("app.record.startTitle")
+                : label
         }
         class={`${styles.button} ${off ? styles.off : ""}`}
         onClick={(event) => {
@@ -72,6 +84,11 @@ export function BigButton({
         {blocked && reason ? (
           <span id={reasonId} class={styles.reason}>
             {reason}
+          </span>
+        ) : null}
+        {!blocked && note ? (
+          <span id={noteId} data-testid="record-can-start" class="sr-only">
+            {note}
           </span>
         ) : null}
       </button>

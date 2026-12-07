@@ -96,7 +96,13 @@ export function ConsentCard({
       <h2 data-testid={`${testId}-title`} class={styles.title}>
         {t("app.consent.title")}
       </h2>
-      <p data-testid={`${testId}-description`} class={styles.description}>
+      {/* Kompakt (TA OPP): bare spørsmålet og knappene. Løftet («aldri lyd,
+          navn eller filer») står først i «Hva sendes?», og skjult her for
+          skjermleser. */}
+      <p
+        data-testid={`${testId}-description`}
+        class={compact ? "sr-only" : styles.description}
+      >
         {t("app.consent.desc")}
       </p>
       {promptCopyFor(status ?? "never-asked") === FIRST_ASK ? null : (
