@@ -5,7 +5,7 @@
  * ikke noe som lagres. De forsvinner når de godtas eller avvises, når fila
  * byttes, og de regnes ut på nytt hver gang knappen trykkes. Ingenting klippes
  * uten et trykk: «Godta» går gjennom `addCut`, «Godta alle» gjennom `addCuts`
- * (ett angre-steg).
+ * (ett angre-steg). «Avvis alle» tømmer lista og rører ikke kuttene.
  */
 
 import { findSilences } from "@lib/pages/editor/silence";
@@ -58,4 +58,11 @@ export function acceptAllSuggestions(): void {
   if (list.length === 0) return;
   suggestions.value = [];
   addCuts(list);
+}
+
+/** «Avvis alle»: forslagene forsvinner, ingenting klippes. */
+export function rejectAllSuggestions(): void {
+  if (suggestions.peek().length === 0) return;
+  suggestions.value = [];
+  scheduleDraw();
 }

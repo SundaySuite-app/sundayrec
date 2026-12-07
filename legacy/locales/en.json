@@ -382,6 +382,8 @@
       "silenceAccept": "Cut out this silence",
       "silenceDismiss": "Keep this silence",
       "silenceAll": "Accept all ({n})",
+      "silenceRejectAll": "Reject all",
+      "silenceGroup": "Silence suggestions",
       "silenceNone": "No long silences found.",
       "markIn": "In",
       "markOut": "Out",

@@ -225,7 +225,11 @@ test.describe("stillhetsforslag", () => {
     await page.getByTestId("editor-silence").click();
 
     await expect(page.getByTestId("editor-silence-region")).toHaveCount(2);
-    await expect(page.getByTestId("editor-silence-all")).toContainText("(2)");
+    await expect(page.getByTestId("editor-silence-all")).toHaveText("2");
+    await expect(page.getByTestId("editor-silence-all")).toHaveAttribute(
+      "aria-label",
+      "Godta alle (2)",
+    );
     await expect(page.getByTestId("editor-cut-region")).toHaveCount(0);
   });
 
@@ -264,6 +268,21 @@ test.describe("stillhetsforslag", () => {
 
     await page.getByTestId("editor-undo").click();
     await expect(page.getByTestId("editor-cut-region")).toHaveCount(0);
+  });
+
+  test("«Avvis alle» fjerner alle forslag uten å klippe", async ({ page }) => {
+    await openEditor(page, { editor_peaks: SILENT_PEAKS });
+    await page.getByTestId("editor-silence").click();
+    await expect(page.getByTestId("editor-silence-reject-all")).toHaveAttribute(
+      "aria-label",
+      "Avvis alle",
+    );
+    await page.getByTestId("editor-silence-reject-all").click();
+
+    await expect(page.getByTestId("editor-silence-region")).toHaveCount(0);
+    await expect(page.getByTestId("editor-silence-pair")).toHaveCount(0);
+    await expect(page.getByTestId("editor-cut-region")).toHaveCount(0);
+    await expect(page.getByTestId("editor-silence")).toBeFocused();
   });
 
   test("et opptak uten lange stillheter sier det i ord", async ({ page }) => {

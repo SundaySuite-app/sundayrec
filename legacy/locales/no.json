@@ -382,6 +382,8 @@
       "silenceAccept": "Klipp bort denne stillheten",
       "silenceDismiss": "Behold denne stillheten",
       "silenceAll": "Godta alle ({n})",
+      "silenceRejectAll": "Avvis alle",
+      "silenceGroup": "Stillhetsforslag",
       "silenceNone": "Fant ingen lange stillheter.",
       "markIn": "Inn",
       "markOut": "Ut",
