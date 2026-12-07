@@ -1538,7 +1538,7 @@ export const SCENES: Scene[] = [
     boot: settingsScene(CHOSEN, {
       ...HEALTHY,
       licenses_notices:
-        '<!doctype html><meta charset="utf-8"><body style="font-family:sans-serif;color:#222;padding:16px"><h2>FFmpeg (GPL)</h2><p>Kildekode: https://ffmpeg.org</p><h2>Tauri (MIT og Apache-2.0)</h2><p>Medfølger i appen.</p></body>',
+        '<!doctype html><meta charset="utf-8"><body style="font-family:sans-serif;color:#edf0f7;background:#0e1321;padding:16px"><h2>FFmpeg (GPL)</h2><p>Kildekode: https://ffmpeg.org</p><h2>Tauri (MIT og Apache-2.0)</h2><p>Medfølger i appen.</p></body>',
     }),
     wait: "adv-licenses-open",
     act: async (page) => {

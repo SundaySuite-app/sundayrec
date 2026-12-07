@@ -46,3 +46,13 @@
   border: 0;
   background: var(--bg);
 }
+
+/* ASIO-notisen under rammen; tom på macOS/Linux, og da tar den ingen plass. */
+.foot:empty {
+  display: none;
+}
+
+.foot {
+  padding: var(--sp-3) var(--sp-5);
+  border-top: 1px solid var(--line);
+}

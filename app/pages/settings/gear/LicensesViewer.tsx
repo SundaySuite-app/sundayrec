@@ -15,6 +15,7 @@ import { useEffect, useRef } from "preact/hooks";
 import { t } from "../../../i18n";
 import { Button } from "../../../ui/Button/Button";
 import { toast } from "../../../ui/toast";
+import { AsioAttribution } from "./AsioAttribution";
 import styles from "./LicensesCard.module.css";
 
 /** Hent lisensteksten. `null` + en toast når bakenden ikke fikk gitt den. */
@@ -74,6 +75,11 @@ export function LicensesViewer({
           title={t("app.setup.advanced.licensesFrameTitle")}
           data-testid="licenses-frame"
         />
+        {/* Steinbergs varemerkenotis hører til lisensene, ikke på Om-kortet
+            (bare Windows — ASIO finnes ikke andre steder). */}
+        <div class={styles.foot}>
+          <AsioAttribution />
+        </div>
       </div>
     </div>
   );

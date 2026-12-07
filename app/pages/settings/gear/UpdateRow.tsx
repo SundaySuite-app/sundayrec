@@ -127,15 +127,18 @@ export function UpdateRow() {
             ]}
             onChange={(next) => channel.set(next)}
           />
-          <Toggle
-            checked={auto.draft === true}
-            onChange={(next) => auto.set(next)}
-            disabled={auto.busy}
-            labelId="gear-auto-update-label"
-            testId="adv-auto-update-control-input"
-          />
-          <span id="gear-auto-update-label" hidden>
-            {t("app.gear.autoUpdate")}
+          {/* Synlig ord ved bryteren: en bryter uten ord er en gåte. */}
+          <span class={styles.toggleWithLabel}>
+            <span id="gear-auto-update-label" class={styles.toggleLabel}>
+              {t("app.gear.autoUpdate")}
+            </span>
+            <Toggle
+              checked={auto.draft === true}
+              onChange={(next) => auto.set(next)}
+              disabled={auto.busy}
+              labelId="gear-auto-update-label"
+              testId="adv-auto-update-control-input"
+            />
           </span>
         </>
       }
