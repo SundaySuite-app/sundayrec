@@ -139,13 +139,9 @@
       "qualityCustom": "Egendefinert · {format} {bitrate}",
       "notify": {
         "minutes": "{n} min før",
-        "permissionDenied": "Slått av for SundayRec.",
         "openSettings": "Åpne systeminnstillinger",
         "openSettingsFailed": "Fant ikke varslingsinnstillingene. Åpne dem fra systeminnstillingene.",
-        "permissionGranted": "Slått på — SundayRec kan si fra her.",
-        "permissionUnknown": "Kan ikke leses på denne maskinen. Send et testvarsel for å se at de kommer fram.",
         "sendTest": "Send testvarsel",
-        "testSent": "Testvarselet er sendt. Kom det ikke fram, åpne innstillingene og slå på varsler for SundayRec.",
         "testSentDenied": "Testvarselet er sendt, men varsler er slått av — det vises ikke før de slås på.",
         "testFailed": "Testvarselet kunne ikke sendes."
       },
@@ -570,7 +566,6 @@
       "statusOn": "{what} er på",
       "statusOff": "{what} er av",
       "holdDrag": "Hold og dra",
-      "wakeMore": "Vekking: prøv og historikk",
       "noReminder": "Ved start",
       "tile": {
         "auto": "Auto",
@@ -582,9 +577,21 @@
         "notify": "Varsel",
         "notifyTitle": "Varsel når opptak starter og stopper"
       },
+      "notify": {
+        "when": "Påminnelse",
+        "minShort": "{n} min",
+        "granted": "Varsler er på",
+        "confirmed": "Varsler virker",
+        "blocked": "Blokkert i systemet",
+        "blockedTile": "Blokkert",
+        "didItArrive": "Kom testvarselet?",
+        "yes": "Ja",
+        "no": "Nei",
+        "noHelp": "Slå på varsler for SundayRec i systeminnstillingene."
+      },
+      "wakeAdvice": "Råd ({n})",
       "autoNoTimes": "Ingen tider",
       "autoNoTimesTitle": "Auto er på, men uka er tom. Dra i uka for å legge inn et opptak.",
-      "notifyMore": "Varsler: status og testvarsel",
       "health": {
         "title": "Planhelse",
         "dotOk": "Planen ser bra ut",

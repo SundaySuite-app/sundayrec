@@ -142,7 +142,12 @@ export function WeekStrip() {
           data-testid="record-next-plan"
           aria-expanded={expanded}
           aria-controls="strip-body"
-          title={t("app.strip.title")}
+          // Underlinjene (hvordan man legger inn, nedtelling, vekkemerknad) er
+          // verktøytips — stripa viser bare overskriften (detaljrunden 12-07).
+          title={
+            [sub, planOn ? wake : ""].filter(Boolean).join("\n") ||
+            t("app.strip.title")
+          }
           data-spot={spot}
           class={styles.head}
           onClick={toggle}
@@ -153,16 +158,12 @@ export function WeekStrip() {
               {title}
             </span>
             {sub ? (
-              <span data-testid="record-next-auto-sub" class={styles.sub}>
+              <span data-testid="record-next-auto-sub" class="sr-only">
                 {sub}
               </span>
             ) : null}
             {planOn && wake ? (
-              <span
-                data-testid="record-next-auto-wake"
-                class={styles.wake}
-                title={wake}
-              >
+              <span data-testid="record-next-auto-wake" class="sr-only">
                 {wake}
               </span>
             ) : null}

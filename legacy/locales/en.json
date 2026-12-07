@@ -139,13 +139,9 @@
       "qualityCustom": "Custom · {format} {bitrate}",
       "notify": {
         "minutes": "{n} min before",
-        "permissionDenied": "Off for SundayRec.",
         "openSettings": "Open system settings",
         "openSettingsFailed": "Couldn't open the notification settings. Open them from the system settings.",
-        "permissionGranted": "On — SundayRec can tell you here.",
-        "permissionUnknown": "Can't be read on this computer. Send a test notification to see that they come through.",
         "sendTest": "Send test notification",
-        "testSent": "The test notification was sent. If it didn't appear, open the settings and turn on notifications for SundayRec.",
         "testSentDenied": "The test notification was sent, but notifications are off — it won't show until they're turned on.",
         "testFailed": "The test notification could not be sent."
       },
@@ -570,7 +566,6 @@
       "statusOn": "{what} is on",
       "statusOff": "{what} is off",
       "holdDrag": "Hold and drag",
-      "wakeMore": "Wake: try it and history",
       "noReminder": "At start",
       "tile": {
         "auto": "Auto",
@@ -582,9 +577,21 @@
         "notify": "Alert",
         "notifyTitle": "Alert when a recording starts and stops"
       },
+      "notify": {
+        "when": "Reminder",
+        "minShort": "{n} min",
+        "granted": "Notifications are on",
+        "confirmed": "Notifications work",
+        "blocked": "Blocked by the system",
+        "blockedTile": "Blocked",
+        "didItArrive": "Did the test arrive?",
+        "yes": "Yes",
+        "no": "No",
+        "noHelp": "Turn on notifications for SundayRec in system settings."
+      },
+      "wakeAdvice": "Tips ({n})",
       "autoNoTimes": "No times",
       "autoNoTimesTitle": "Auto is on, but the week is empty. Drag in the week to add a recording.",
-      "notifyMore": "Notifications: status and test",
       "health": {
         "title": "Plan health",
         "dotOk": "The plan looks good",

@@ -1,54 +1,103 @@
 /**
- * Varsler — popoveren bak hjørneknappen på «Varsel»-flisen i ukestripa.
+ * Varsel-panelet under flisene i ukestripa.
  *
- * Flisen er bare en bryter (og påminnelsen under den). Spørsmålet «kommer
- * varslene faktisk fram på DENNE maskinen?» hadde sin egen rad på den gamle
- * Varsler-siden: statuslinja fra operativsystemet, «Send testvarsel» og
- * «Åpne systeminnstillinger». Uten dem fantes ingen vei til å PRØVE varslene
- * før en feil midt i en gudstjeneste skulle bruke dem.
+ * Tre ting, i den rekkefølgen man trenger dem:
+ *   1. Bryteren (`notifyStart` + `notifyStop`, én bryter, to nøkler).
+ *   2. Påminnelsen før opptak (`reminderMinutes`) som seks valg man ser alle av.
+ *   3. Systemlinja: ✓ når OS-et sier ja, ! «Blokkert» + snarvei til
+ *      systeminnstillingene når det sier nei. Kan ikke OS-et leses (`"unknown"`,
+ *      som på macOS før første spørsmål), står ingenting — testvarselet er
+ *      svaret.
  *
- * Tilstanden er `notificationPermission` (delt med stripa). På macOS kan den
- * ikke leses (`"unknown"`): da er testvarselet selve svaret, og
- * systeminnstillingene tilbys alltid der.
+ * Testvarselet spør tilbake «Kom det?». «Ja» huskes på DENNE maskinen
+ * (`localStorage`, samme som lydbølgene i biblioteket: et hint, ikke en sannhet —
+ * tillatelsen kan trekkes senere, og da er det OS-ets «nei» som vises). «Nei»
+ * gir én setning og snarveien til systeminnstillingene.
  */
 
 import { useState } from "preact/hooks";
 
-import { t } from "../../i18n";
+import { t, tf } from "../../i18n";
+import { usePatch } from "../../settings/use-patch";
+import { useSetting } from "../../settings/use-setting";
 import {
   notificationPermission,
   sendTestNotification,
 } from "../../state/notification-permission";
+import { settings } from "../../state/settings";
 import { Button } from "../../ui/Button/Button";
+import { Icon } from "../../ui/Icon/Icon";
 import { toast } from "../../ui/toast";
-import styles from "./WakePopover.module.css";
+import { PanelSwitch, REMINDER_CHOICES, reminderLabel } from "./StripTiles";
+import styles from "./StripTiles.module.css";
 
-export function NotifyPopover() {
+const CONFIRMED_KEY = "sundayrec.notifyTestConfirmed";
+
+function readConfirmed(): boolean {
+  try {
+    return localStorage.getItem(CONFIRMED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeConfirmed(yes: boolean): void {
+  try {
+    if (yes) localStorage.setItem(CONFIRMED_KEY, "1");
+    else localStorage.removeItem(CONFIRMED_KEY);
+  } catch {
+    // Et hint som ikke kan lagres er bare et hint som ikke huskes.
+  }
+}
+
+type Test = "idle" | "asking" | "no" | "sentDenied" | "failed";
+
+export function NotifyPanel() {
+  const s = settings.value;
+  const patch = usePatch();
+  const reminder = useSetting("reminderMinutes", { kind: "select" });
   const permission = notificationPermission.value;
   const [busy, setBusy] = useState(false);
-  const [outcome, setOutcome] = useState<
-    "sent" | "sentDenied" | "failed" | null
-  >(null);
+  const [test, setTest] = useState<Test>("idle");
+  const [confirmed, setConfirmed] = useState(readConfirmed);
+
+  const on = s.notifyStart === true || s.notifyStop === true;
+  const reminderNow =
+    typeof s.reminderMinutes === "number" ? s.reminderMinutes : 0;
+
+  async function setOn(next: boolean): Promise<void> {
+    const saved = await patch.write({ notifyStart: next, notifyStop: next });
+    if (!saved || !next) return;
+    // Slått PÅ: er maskinen aldri spurt, kommer OS-dialogen nå — ikke midt i
+    // første feilvarsel. Svaret vises i systemlinja under.
+    try {
+      notificationPermission.value =
+        await window.api.notificationRequestPermission();
+    } catch (err) {
+      console.warn("[strip] notification permission:", err);
+    }
+  }
 
   async function sendTest(): Promise<void> {
     if (busy) return;
     setBusy(true);
     try {
-      // Første trykk på en Mac som aldri er spurt: macOS-dialogen kommer FØR
-      // varselet, og statuslinja leses på nytt med svaret.
       const result = await sendTestNotification(window.api);
-      if (!result.sent) {
-        setOutcome("failed");
-        return;
-      }
-      // Sendt er ikke det samme som vist: står varsler av, sier teksten det.
-      setOutcome(result.permission === "denied" ? "sentDenied" : "sent");
+      if (!result.sent) setTest("failed");
+      else if (result.permission === "denied") setTest("sentDenied");
+      else setTest("asking");
     } catch (err) {
       console.warn("[strip] testvarsel:", err);
-      setOutcome("failed");
+      setTest("failed");
     } finally {
       setBusy(false);
     }
+  }
+
+  function answer(yes: boolean): void {
+    writeConfirmed(yes);
+    setConfirmed(yes);
+    setTest(yes ? "idle" : "no");
   }
 
   async function openSystemSettings(): Promise<void> {
@@ -57,56 +106,127 @@ export function NotifyPopover() {
     }
   }
 
-  const status =
-    permission === "granted"
-      ? t("app.setup.notify.permissionGranted")
-      : permission === "denied"
-        ? t("app.setup.notify.permissionDenied")
-        : t("app.setup.notify.permissionUnknown");
+  const denied = permission === "denied";
+  const settingsButton = (
+    <Button
+      variant={denied ? "primary" : "secondary"}
+      testId="strip-notify-pop-open-settings"
+      onClick={() => void openSystemSettings()}
+    >
+      {t("app.setup.notify.openSettings")}
+    </Button>
+  );
 
   return (
-    <div class={styles.pop} data-testid="strip-notify-pop">
-      <section class={styles.section}>
-        <p
-          class={styles.sentence}
-          data-testid="strip-notify-status"
-          data-permission={permission ?? "unknown"}
-        >
-          {status}
-        </p>
-        <div class={styles.row}>
-          <Button
-            variant="secondary"
-            busy={busy}
-            testId="strip-notify-test"
-            onClick={() => void sendTest()}
+    <div class={styles.panelBody} data-testid="strip-notify-pop">
+      <PanelSwitch
+        label={t("app.strip.tile.notifyTitle")}
+        checked={on}
+        disabled={patch.busy}
+        onChange={(next) => void setOn(next)}
+        testId="strip-notify-switch"
+      />
+
+      {on ? (
+        <>
+          <div
+            role="radiogroup"
+            aria-label={t("app.strip.notify.when")}
+            class={styles.choices}
+            data-testid="strip-notify-when"
           >
-            {t("app.setup.notify.sendTest")}
-          </Button>
-          {permission !== "granted" ? (
-            <Button
-              variant={permission === "denied" ? "primary" : "ghost"}
-              testId="strip-notify-pop-open-settings"
-              onClick={() => void openSystemSettings()}
+            {REMINDER_CHOICES.map((n) => {
+              const picked = n === reminderNow;
+              return (
+                <button
+                  key={n}
+                  type="button"
+                  role="radio"
+                  aria-checked={picked ? "true" : "false"}
+                  title={reminderLabel(n)}
+                  disabled={reminder.busy}
+                  data-testid={`strip-notify-when-${n}`}
+                  class={`${styles.choice} ${picked ? styles.picked : ""}`}
+                  onClick={() => reminder.set(n)}
+                >
+                  {n === 0
+                    ? t("app.strip.noReminder")
+                    : tf("app.strip.notify.minShort", { n })}
+                </button>
+              );
+            })}
+          </div>
+
+          {denied || permission === "granted" || confirmed ? (
+            <p
+              class={`${styles.system} ${denied ? styles.systemBad : styles.systemOk}`}
+              data-testid="strip-notify-status"
+              data-permission={permission ?? "unknown"}
             >
-              {t("app.setup.notify.openSettings")}
-            </Button>
+              <Icon name={denied ? "alert" : "check"} size={14} />
+              <span>
+                {denied
+                  ? t("app.strip.notify.blocked")
+                  : confirmed
+                    ? t("app.strip.notify.confirmed")
+                    : t("app.strip.notify.granted")}
+              </span>
+            </p>
           ) : null}
-        </div>
-        {outcome ? (
-          <p
-            class={styles.sentence}
-            role="status"
-            data-testid="strip-notify-test-word"
-          >
-            {outcome === "sent"
-              ? t("app.setup.notify.testSent")
-              : outcome === "sentDenied"
-                ? t("app.setup.notify.testSentDenied")
-                : t("app.setup.notify.testFailed")}
-          </p>
-        ) : null}
-      </section>
+          {denied ? settingsButton : null}
+
+          {test === "asking" ? (
+            <div
+              class={styles.ask}
+              role="group"
+              aria-labelledby="strip-notify-ask"
+              data-testid="strip-notify-confirm"
+            >
+              <span id="strip-notify-ask">
+                {t("app.strip.notify.didItArrive")}
+              </span>
+              <Button
+                variant="secondary"
+                testId="strip-notify-yes"
+                onClick={() => answer(true)}
+              >
+                {t("app.strip.notify.yes")}
+              </Button>
+              <Button
+                variant="ghost"
+                testId="strip-notify-no"
+                onClick={() => answer(false)}
+              >
+                {t("app.strip.notify.no")}
+              </Button>
+            </div>
+          ) : (
+            <Button
+              variant="ghost"
+              busy={busy}
+              testId="strip-notify-test"
+              onClick={() => void sendTest()}
+            >
+              {t("app.setup.notify.sendTest")}
+            </Button>
+          )}
+
+          {test === "no" || test === "sentDenied" || test === "failed" ? (
+            <p
+              class={styles.note}
+              role="status"
+              data-testid="strip-notify-test-word"
+            >
+              {test === "no"
+                ? t("app.strip.notify.noHelp")
+                : test === "sentDenied"
+                  ? t("app.setup.notify.testSentDenied")
+                  : t("app.setup.notify.testFailed")}
+            </p>
+          ) : null}
+          {test === "no" && !denied ? settingsButton : null}
+        </>
+      ) : null}
     </div>
   );
 }

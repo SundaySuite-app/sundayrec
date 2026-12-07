@@ -190,13 +190,21 @@
   box-shadow: none;
 }
 
-/* Et opptak som ikke ble tatt opp denne uka. */
+/* Et opptak som ikke ble tatt opp denne uka: dempet rødt + «!» i hjørnet,
+   så forskjellen ikke hviler på fargen alene. */
 .block[data-missed="true"] {
-  border-color: var(--warn-line);
-  border-style: dashed;
+  border-color: var(--miss-line);
   background:
-    linear-gradient(0deg, var(--warn-soft), var(--warn-soft)), var(--raised);
-  box-shadow: inset 3px 0 0 var(--warn);
+    linear-gradient(0deg, var(--miss-soft), var(--miss-soft)), var(--raised);
+  box-shadow: inset 3px 0 0 var(--miss);
+}
+
+.missMark {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  display: flex;
+  color: var(--miss);
 }
 
 .block[data-off="true"] {
@@ -255,12 +263,17 @@
   text-decoration: line-through;
 }
 
+/* Start og slutt brytes hver for seg, og en bit som ikke får plass skjules
+   helt (blokka klipper) — teksten kuttes aldri midt i et klokkeslett. */
 .blockLabel {
-  display: block;
+  display: flex;
+  flex-wrap: wrap;
   font-weight: 600;
-  white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.labelPart {
+  white-space: nowrap;
 }
 
 .badge {
@@ -271,7 +284,6 @@
   opacity: 0.85;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .handle {
@@ -636,9 +648,9 @@
 }
 
 .wrap[data-variant="strip"] .block[data-missed="true"] {
-  border-color: var(--warn-line);
+  border-color: var(--miss-line);
   background:
-    linear-gradient(0deg, var(--warn-soft), var(--warn-soft)), var(--raised);
+    linear-gradient(0deg, var(--miss-soft), var(--miss-soft)), var(--raised);
   color: var(--ink);
 }
 

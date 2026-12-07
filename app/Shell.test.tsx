@@ -377,7 +377,7 @@ describe("Shell", () => {
     expect(html).toMatch(/data-testid="app-heading"[^>]*>Ta opp</);
     expect(html).toContain('data-testid="strip-tiles"');
     expect(html).toContain('data-testid="strip-tile-auto"');
-    expect(html).toContain('data-testid="strip-wake-more"');
+    expect(html).toContain('data-testid="strip-tile-wake"');
     expect(html).toContain('data-testid="plan-week"');
     // Den gamle PLAN-siden og skjemaet fra før er borte.
     expect(html).not.toContain('data-testid="plan-page"');

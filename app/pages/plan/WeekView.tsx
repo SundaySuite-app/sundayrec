@@ -143,6 +143,11 @@ const HINT_ID = "plan-keys-hint";
 
 /** Timehøyden i ukestripa (px). 32 gir drøyt ti timer i synsfeltet; et kvarter
  *  er 8 px, som snappingen i `plan-core` tåler. */
+/** Under denne høyden står ikke engang klokkeslettet i blokka (én linje). */
+const TIME_MIN_PX = 20;
+/** Merkelappen («Neste», «Ikke tatt opp») trenger en hel linje under tiden. */
+const BADGE_MIN_PX = 44;
+
 export const STRIP_HOUR_PX = 32;
 
 /** Hvor mange piksler rutenettet rulles tilbake så første timeetikett er synlig. */
@@ -1010,6 +1015,11 @@ function Block({
   const times = slotTimes(occ);
   const heightPx = Math.max(minutesToPx(seg.to - seg.from, hourPx), 6);
   const short = heightPx < 30;
+  // Tekst står bare når den får plass HELT — aldri «IKKE TATT O…». Merkelappen
+  // trenger en egen linje under tiden; under én linje går også tiden ut. Alt
+  // står uansett i verktøytipset og `aria-label` (detaljrunden 12-07).
+  const showTime = heightPx >= TIME_MIN_PX;
+  const showBadge = heightPx >= BADGE_MIN_PX;
   const status = isNext
     ? t("app.plan.next")
     : isMissed
@@ -1037,6 +1047,7 @@ function Block({
       role="button"
       tabIndex={0}
       aria-label={label}
+      title={label}
       aria-describedby={HINT_ID}
       data-testid="plan-block"
       data-block={`${occ.index}-${occ.day}`}
@@ -1075,8 +1086,25 @@ function Block({
           }}
         />
       ) : null}
-      <span class={styles.blockLabel}>{rangeLabel(occ)}</span>
-      {status && !short ? <span class={styles.badge}>{status}</span> : null}
+      {showTime ? (
+        // To biter som brytes hver for seg: er blokka smal, går «–12:30» ned
+        // på neste linje (eller forsvinner bak kanten) — aldri «11:00–12:…».
+        <span class={styles.blockLabel}>
+          {rangeLabel(occ)
+            .split(/(?=–)/)
+            .map((part) => (
+              <span key={part} class={styles.labelPart}>
+                {part}
+              </span>
+            ))}
+        </span>
+      ) : null}
+      {status && showBadge ? <span class={styles.badge}>{status}</span> : null}
+      {isMissed ? (
+        <span class={styles.missMark} data-testid="plan-block-missed-mark">
+          <Icon name="alert" size={short ? 12 : 14} strokeWidth={2.25} />
+        </span>
+      ) : null}
       {seg.part !== "tail" && (extras.custom || once) ? (
         <span class={styles.marks} data-testid="plan-block-marks">
           {extras.video ? (

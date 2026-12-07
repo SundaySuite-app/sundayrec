@@ -168,7 +168,7 @@ test.describe("vekkingen: en bryter er ikke en vekketimer", () => {
       goto: "plan",
     });
 
-    await page.getByTestId("strip-wake-more").click();
+    await page.getByTestId("strip-tile-wake").click();
     await page.getByTestId("strip-wake-arm").click();
     await expect(page.getByTestId("strip-wake-arm-word")).toContainText(
       /administratorpassord/,
@@ -193,7 +193,7 @@ test.describe("vekkingen: en bryter er ikke en vekketimer", () => {
       goto: "plan",
     });
 
-    await page.getByTestId("strip-wake-more").click();
+    await page.getByTestId("strip-tile-wake").click();
     await page.getByTestId("strip-wake-arm").click();
     await expect(page.getByTestId("strip-wake-arm-word")).toContainText(
       /lagt inn i maskinen/,
@@ -223,7 +223,7 @@ test.describe("vekkingen: en bryter er ikke en vekketimer", () => {
       goto: "plan",
     });
 
-    await page.getByTestId("strip-wake-more").click();
+    await page.getByTestId("strip-tile-wake").click();
     await page.getByTestId("strip-wake-arm").click();
     await expect(page.getByTestId("strip-wake-arm-word")).toContainText(
       /«Ta opp automatisk» er av/,

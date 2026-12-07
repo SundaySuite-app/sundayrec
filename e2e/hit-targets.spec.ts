@@ -345,8 +345,6 @@ test.describe("treffflater", () => {
       "strip-tile-launch",
       "strip-tile-wake",
       "strip-tile-notify",
-      "strip-notify-value",
-      "strip-wake-more",
       "record-next-plan",
     ]) {
       const box = (await page.getByTestId(id).boundingBox())!;
