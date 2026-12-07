@@ -159,6 +159,10 @@ export function PageShell({
     status.kind === "next" && next
       ? tf("app.status.next", { when: formatNextWhen(next.atMs, locale.value) })
       : tDyn("app.status", status.kind);
+  // Når alt er bra (klar, eller bare «neste opptak»): bare den grønne prikken.
+  // Setningen står i verktøytipset og for skjermleser — tekst kommer fram
+  // først når noe trenger deg (detaljrunden 12-07).
+  const calm = status.kind === "ready" || status.kind === "next";
 
   return (
     <div class={styles.page} inert={inert}>
@@ -247,10 +251,14 @@ export function PageShell({
           <div
             data-testid="status-line"
             data-status={status.kind}
+            title={calm ? statusText : undefined}
             class={styles.statusLine}
           >
             <StatusDot tone={status.tone} testId="status-dot" />
-            <span data-testid="status-text" class={styles.statusText}>
+            <span
+              data-testid="status-text"
+              class={calm ? "sr-only" : styles.statusText}
+            >
               {statusText}
             </span>
           </div>

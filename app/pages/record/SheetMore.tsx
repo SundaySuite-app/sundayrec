@@ -14,7 +14,7 @@
  * tilbakerulling om lagringen feiler.
  */
 
-import { useEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 
 import { errorCode } from "@lib/error-code-core";
 
@@ -83,38 +83,18 @@ function minutesText(n: number): string {
     : tf("app.sheet.unit.min", { n });
 }
 
-export function SheetMore({ initiallyOpen }: { initiallyOpen: boolean }) {
-  const [open, setOpen] = useState(initiallyOpen);
-  // Arket kan allerede stå åpent når «Mer» bes utfoldet (første-gang-hintet
-  // «Velg mappe» navigerer til `source-more` mens arket er oppe) — da er
-  // `useState`-startverdien for gammel.
-  useEffect(() => {
-    if (initiallyOpen) setOpen(true);
-  }, [initiallyOpen]);
+/**
+ * Mappe, kvalitet og flisene står ALLTID åpne under lydkilden (detaljrunden
+ * 12-07): ingen «Mer» med pil å lete etter. `panel: "source-more"` (første-
+ * gang-hintet «Velg mappe») er nå bare et alias for `source`.
+ */
+export function SheetMore() {
   return (
-    <>
-      <button
-        type="button"
-        data-testid="sheet-more-toggle"
-        aria-expanded={open}
-        aria-controls="sheet-more"
-        class={styles.more}
-        onClick={() => setOpen(!open)}
-      >
-        <span class={`${styles.chev} ${open ? styles.chevOpen : ""}`}>
-          <Icon name="chevron-up" size={18} strokeWidth={2} />
-        </span>
-        <span>{t("app.sheet.more")}</span>
-        <span aria-hidden="true" class={styles.rule} />
-      </button>
-      {open ? (
-        <div id="sheet-more" data-testid="sheet-more" class={styles.body}>
-          <FolderRow />
-          <QualityCards />
-          <Tiles />
-        </div>
-      ) : null}
-    </>
+    <div id="sheet-more" data-testid="sheet-more" class={styles.body}>
+      <FolderRow />
+      <QualityCards />
+      <Tiles />
+    </div>
   );
 }
 
@@ -217,6 +197,12 @@ const QUALITY: ReadonlyArray<{
   { id: "wav", format: "wav", bitrate: null, bars: 3 },
 ];
 
+/** «MP3 · 256 kbps» / «FLAC» / «WAV» — filformatet under navnet på kortet. */
+export function formatLabel(format: string, bitrate: string | null): string {
+  const name = format.toUpperCase();
+  return bitrate ? `${name} · ${bitrate} kbps` : name;
+}
+
 /**
  * God / Best / Arkiv. Hvert kort skriver BEGGE innstillingene (`format` og —
  * for MP3 — `bitrate`) i ÉN lagring: å la bitraten stå urørt ville gitt en
@@ -269,6 +255,12 @@ function QualityCards() {
               ))}
             </span>
             <span>{tDyn("app.setup.quality", card.id)}</span>
+            <span
+              data-testid={`quality-format-${card.id}`}
+              class={styles.qFormat}
+            >
+              {formatLabel(card.format, card.bitrate)}
+            </span>
           </button>
         ))}
       </div>

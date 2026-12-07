@@ -303,7 +303,7 @@ export function RecordPage() {
         icon="sliders"
       >
         <SheetSound />
-        <SheetMore initiallyOpen={panel.value === "source-more"} />
+        <SheetMore />
       </Curtain>
 
       {/* Første gang: tre hintbobler oppå flaten, så lenge `onboardingDone` er
