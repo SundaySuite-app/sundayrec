@@ -1,7 +1,16 @@
 .root {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-5);
+  gap: var(--sp-4);
+}
+
+/* «Lagret» henger under målerkortet uten å ta en egen rad: ellers står det
+   et tomt felt mellom lyden og mappa. */
+.root > [role="status"]:last-child {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-end: 0;
 }
 
 .devices {

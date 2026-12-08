@@ -86,6 +86,8 @@
 .status {
   display: inline-flex;
   align-items: center;
+  /* Lange setninger («Kunne ikke sjekke …») brytes i stedet for å stikke ut. */
+  max-inline-size: 100%;
   min-height: 24px;
   padding: 0;
   border: 0;
@@ -202,4 +204,13 @@
   color: var(--ink-3);
   font-size: var(--fs-xs);
   line-height: 1.4;
+}
+
+.updateLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-4);
+  align-self: stretch;
 }

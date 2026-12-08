@@ -123,8 +123,9 @@
   position: relative;
   width: 52px;
   height: 52px;
-  border-radius: 0 var(--r-pill) var(--r-pill) 0;
-  border-left-color: var(--line-2);
+  /* Rund alene (ved «Velg lydkilde», i «Finner ikke»-kortet); fast i
+     kildepillen gjør SourceChip venstre side rett. */
+  border-radius: var(--r-pill);
   background: var(--surface);
 }
 

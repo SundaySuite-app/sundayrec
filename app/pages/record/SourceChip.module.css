@@ -65,3 +65,9 @@
 .wrap[data-spot="true"] .chip {
   animation: spot 1.5s ease-out infinite;
 }
+
+/* Kameraet som siste ledd i kildepillen: rett mot kilden, rundt ut. */
+.group [data-testid="record-camera-toggle"] {
+  border-radius: 0 var(--r-pill) var(--r-pill) 0;
+  border-left-color: var(--line-2);
+}

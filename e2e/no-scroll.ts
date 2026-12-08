@@ -51,6 +51,10 @@ export async function expectNoButtonOverflow(
     for (const b of Array.from(document.querySelectorAll("button"))) {
       const r = b.getBoundingClientRect();
       if (r.width < 2 || r.height < 2) continue; // sr-only, skjult
+      // Plassert med vilje utenfor flyten (dra-håndtak, hjørneknapper):
+      // forelderen er ikke boksen deres.
+      const pos = getComputedStyle(b).position;
+      if (pos === "absolute" || pos === "fixed") continue;
       let p = b.parentElement;
       while (p && getComputedStyle(p).display === "contents") {
         p = p.parentElement;
