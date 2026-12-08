@@ -41,9 +41,13 @@ use tauri::{AppHandle, Emitter, Listener, Manager, Runtime};
 
 use sundayrec_core::lang::Lang;
 use sundayrec_core::tray::{
-    TrayAction, TrayItem, TrayState, badge_rgb, build_menu as build_model, format_next_label,
-    icon_for, tooltip, with_status_badge,
+    TrayAction, TrayItem, TrayState, build_menu as build_model, format_next_label, icon_for,
+    tooltip,
 };
+#[cfg(not(target_os = "macos"))]
+use sundayrec_core::tray::{badge_rgb, with_status_badge};
+#[cfg(target_os = "macos")]
+use sundayrec_core::tray::{menubar_tint, tint_glyph};
 
 /// The event the tray emits for an action the renderer/commands handle. The
 /// payload is the action's stable string id (see [`action_id`]). Mirrors the
@@ -205,6 +209,15 @@ impl<R: Runtime> TrayController<R> {
         {
             tracing::debug!("tray: set_tooltip unavailable: {e}");
         }
+        // Template flag FIRST on macOS: the new image is then drawn with the
+        // right mode at once (a red frame drawn as a template would flash white).
+        #[cfg(target_os = "macos")]
+        if let Err(e) = self
+            .icon
+            .set_icon_as_template(menubar_is_template(&view.state))
+        {
+            tracing::warn!("tray: set_icon_as_template failed: {e}");
+        }
         if let Some(image) = status_icon(app, &view.state)
             && let Err(e) = self.icon.set_icon(Some(image))
         {
@@ -222,6 +235,49 @@ impl<R: Runtime> TrayController<R> {
 /// the pure, unit-tested `sundayrec_core::tray::with_status_badge`. Idle returns
 /// the untouched app icon, so the tray always ends a session looking like itself.
 fn status_icon<R: Runtime>(
+    app: &AppHandle<R>,
+    state: &TrayState,
+) -> Option<tauri::image::Image<'static>> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app;
+        Some(menubar_glyph(state))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        badged_app_icon(app, state)
+    }
+}
+
+/// macOS: the cross with sound waves, no background — the same weight as the
+/// other menubar icons (`icons/tray/menubar.png`, stored as raw RGBA so no
+/// image decoder is needed). Idle is a template (white/black by the system);
+/// recording paints the whole glyph red, a problem amber.
+#[cfg(target_os = "macos")]
+const MENUBAR_GLYPH: &[u8] = include_bytes!("../../icons/tray/menubar.rgba");
+#[cfg(target_os = "macos")]
+const MENUBAR_W: u32 = 52;
+#[cfg(target_os = "macos")]
+const MENUBAR_H: u32 = 36;
+
+#[cfg(target_os = "macos")]
+fn menubar_glyph(state: &TrayState) -> tauri::image::Image<'static> {
+    let rgba = match menubar_tint(icon_for(state)) {
+        Some(rgb) => tint_glyph(MENUBAR_GLYPH, rgb),
+        None => MENUBAR_GLYPH.to_vec(),
+    };
+    tauri::image::Image::new_owned(rgba, MENUBAR_W, MENUBAR_H)
+}
+
+/// Whether the menubar image should be a template (macOS only): idle yes,
+/// recording/problem no — a template can't carry the red.
+#[cfg(target_os = "macos")]
+fn menubar_is_template(state: &TrayState) -> bool {
+    menubar_tint(icon_for(state)).is_none()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn badged_app_icon<R: Runtime>(
     app: &AppHandle<R>,
     state: &TrayState,
 ) -> Option<tauri::image::Image<'static>> {
@@ -390,6 +446,10 @@ pub fn install<R: Runtime>(app: &AppHandle<R>, state: &TrayState, lang: Lang) ->
 
     if let Some(icon) = status_icon(app, state) {
         builder = builder.icon(icon);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.icon_as_template(menubar_is_template(state));
     }
 
     let icon = builder.build(app)?;

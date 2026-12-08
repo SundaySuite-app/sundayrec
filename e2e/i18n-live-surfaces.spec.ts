@@ -113,7 +113,9 @@ test.describe("notify toggles persist", () => {
       goto: "settings:notify",
     });
 
-    const toggle = page.getByTestId("strip-tile-notify");
+    // Flisa åpner Varsel-panelet; bryteren står øverst i det.
+    await page.getByTestId("strip-tile-notify").click();
+    const toggle = page.getByTestId("strip-notify-switch");
     await expect(toggle).toHaveAttribute("aria-checked", "true");
 
     await toggle.click();
@@ -136,6 +138,11 @@ test.describe("notify toggles persist", () => {
     await page.getByTestId("record-next-plan").click();
 
     await expect(page.getByTestId("strip-tile-notify")).toHaveAttribute(
+      "data-on",
+      "false",
+    );
+    await page.getByTestId("strip-tile-notify").click();
+    await expect(page.getByTestId("strip-notify-switch")).toHaveAttribute(
       "aria-checked",
       "false",
     );
@@ -185,8 +192,9 @@ test.describe("engine codes render as catalogue sentences", () => {
       goto: "plan",
     });
 
-    // E5: vekkenotatene bor i popoveren bak hjørneknappen på Vekk-flisen.
-    await page.getByTestId("strip-wake-more").click();
+    // Vekkenotatene bor bak «Råd (n)» i Vekk-panelet.
+    await page.getByTestId("strip-tile-wake").click();
+    await page.getByTestId("strip-wake-advice").locator("summary").click();
     const notes = page.getByTestId("strip-wake-notes");
     await expect(notes).toBeVisible();
     await expect(notes.locator("li")).toHaveCount(6);
@@ -205,7 +213,8 @@ test.describe("engine codes render as catalogue sentences", () => {
     await page.getByTestId("gear-close").click();
     // Plan er ikke lenger en fane: gå via dyplenken (E2: record + stripe).
     await page.evaluate(() => window.showPage("plan"));
-    await page.getByTestId("strip-wake-more").click();
+    await page.getByTestId("strip-tile-wake").click();
+    await page.getByTestId("strip-wake-advice").locator("summary").click();
 
     await expect(notes).toContainText("it disappears");
     await expect(notes).toContainText("startup settings (BIOS)");

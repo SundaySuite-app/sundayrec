@@ -92,9 +92,8 @@ test.describe("oppstart mens motoren allerede tar opp", () => {
     await expect(page.getByTestId("overlay-timer")).toBeVisible();
     // Enheten kommer fra innstillingene, men LINJA kommer bare når skallet tror
     // at en økt går.
-    await expect(page.getByTestId("overlay-device")).toHaveText(
-      "Behringer X32",
-    );
+    // Kildenavnet står ikke i overlegget lenger (detaljrunde 12-07): bare tid og stopp.
+    await expect(page.getByTestId("overlay-device")).toHaveCount(0);
     // Nedtellingen er motorens, ikke en lokal gjetning: den satt i det ene
     // feltet snapshotet bar med seg.
     await expect(page.getByTestId("overlay-autostop")).toContainText(

@@ -72,7 +72,7 @@ import { CameraControls, useCameraToggle } from "./CameraControls";
 import { CameraStage } from "./CameraStage";
 import { FirstRunHints } from "./FirstRunHints";
 import { nativeErrorSuffixFromText, sourceState } from "./record-core";
-import { IdleStatus, NoticeLine } from "./notices";
+import { NoticeLine } from "./notices";
 import { recordBannerNotices } from "./RecordBanners";
 import { useConsentNotice, useDoneNotice } from "./RecordDone";
 import styles from "./RecordPage.module.css";
@@ -221,10 +221,8 @@ export function RecordPage() {
 
   return (
     <div class={styles.page} data-record-page>
-      <NoticeLine
-        notices={notices}
-        idle={live || starting || sourceBlocked ? null : <IdleStatus />}
-      />
+      {/* Ingen klarstatus når alt er bra: linja er tom til noe må sies. */}
+      <NoticeLine notices={notices} />
 
       <div
         class={styles.stage}
@@ -233,15 +231,6 @@ export function RecordPage() {
       >
         <div class={styles.listening}>
           <Listening />
-        </div>
-
-        {/* Kamerabryteren står i hjørnet i begge moduser — den hopper aldri. */}
-        <div class={styles.camCorner}>
-          <CameraControls
-            place="bar"
-            enabled={camera}
-            onToggle={() => setAnimate(true)}
-          />
         </div>
 
         <div class={styles.left}>
@@ -256,24 +245,31 @@ export function RecordPage() {
         </div>
 
         <div class={styles.col}>
-          <SourceControl source={source} meter={showMeter} />
+          <SourceControl
+            source={source}
+            meter={showMeter}
+            camera={
+              <CameraControls
+                place="pill"
+                enabled={camera}
+                onToggle={() => setAnimate(true)}
+              />
+            }
+          />
 
           <BigButton
             onStart={() => void handleStart()}
             busy={starting}
             canStart={source.canStart}
             reason={t("app.record.whyBlocked")}
+            note={
+              source.kind === "source-missing"
+                ? t("app.record.canStart")
+                : undefined
+            }
           />
 
           <div class={styles.bigLabel}>{t("app.record.bigLabel")}</div>
-          {/* Uten valgt kilde sier kortet over hva som mangler, og grunnen
-              står som verktøytips og `aria-describedby` på knappen — ingen
-              egen linje, og ingen måler som ikke kan vise noe. */}
-          {source.kind === "source-missing" ? (
-            <p data-testid="record-can-start" class={styles.why}>
-              {t("app.record.canStart")}
-            </p>
-          ) : null}
 
           {/*
             Måleren er MONTERINGEN som er vakten: ingen måler i treet, ingen
@@ -307,7 +303,7 @@ export function RecordPage() {
         icon="sliders"
       >
         <SheetSound />
-        <SheetMore initiallyOpen={panel.value === "source-more"} />
+        <SheetMore />
       </Curtain>
 
       {/* Første gang: tre hintbobler oppå flaten, så lenge `onboardingDone` er

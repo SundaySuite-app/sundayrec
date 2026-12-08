@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { expectNoButtonOverflow } from "../no-scroll";
 import { bootScene, watchConsole } from "./harness";
 import { ATLAS_DIR, appendRecord } from "./report";
 import { SCENES, type Scene } from "./scenes";
@@ -136,6 +137,7 @@ async function capture(
   if (scene.act) await scene.act(page);
 
   await settle(page);
+  await expectNoButtonOverflow(page, `${locale} · ${scene.id}`);
 
   const files = [await shoot(page, locale, scene.id, suffix)];
 

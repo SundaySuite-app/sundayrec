@@ -69,8 +69,6 @@
       "factNote": "Notat"
     },
     "record": {
-      "noSource": "Du har ikke valgt lydkilde",
-      "noSourceDesc": "Velg miksebordet — eller maskinens egen mikrofon hvis det er det dere bruker.",
       "chooseSound": "Velg lydkilde",
       "listening": "Lytter",
       "start": "Start opptak",
@@ -103,10 +101,7 @@
         "mismatchNoWant": "Kameraet gir {got}, ikke det som ble valgt",
         "reduced": "Forhåndsvisningen er redusert for å skåne opptaket",
         "fpsDiffers": "Kameraet gir {camera} bilder/s, filen skrives med {target}"
-      },
-      "idleReady": "Klar til opptak",
-      "idleReadyRoom": "Klar til opptak · plass til {span}",
-      "idleReadyPlenty": "Klar til opptak · god plass"
+      }
     },
     "setup": {
       "quality": {
@@ -144,13 +139,9 @@
       "qualityCustom": "Egendefinert · {format} {bitrate}",
       "notify": {
         "minutes": "{n} min før",
-        "permissionDenied": "Slått av for SundayRec.",
         "openSettings": "Åpne systeminnstillinger",
         "openSettingsFailed": "Fant ikke varslingsinnstillingene. Åpne dem fra systeminnstillingene.",
-        "permissionGranted": "Slått på — SundayRec kan si fra her.",
-        "permissionUnknown": "Kan ikke leses på denne maskinen. Send et testvarsel for å se at de kommer fram.",
         "sendTest": "Send testvarsel",
-        "testSent": "Testvarselet er sendt. Kom det ikke fram, åpne innstillingene og slå på varsler for SundayRec.",
         "testSentDenied": "Testvarselet er sendt, men varsler er slått av — det vises ikke før de slås på.",
         "testFailed": "Testvarselet kunne ikke sendes."
       },
@@ -215,11 +206,11 @@
         "updateBetaCancel": "Bli på vanlig",
         "updateChecking": "Sjekker etter oppdateringer …",
         "updateUpToDate": "Du er oppdatert",
-        "updateAvailable": "Versjon {v} er klar til å lastes ned",
+        "updateAvailable": "Versjon {v} er klar",
         "updateDownloading": "Laster ned … {pct} %",
-        "updateReady": "Versjon {v} er lastet ned — start på nytt for å ta den i bruk",
-        "updateDownload": "Last ned og installer",
-        "updateRestart": "Start på nytt og installer",
+        "updateReady": "Versjon {v} er lastet ned",
+        "updateDownload": "Last ned",
+        "updateRestart": "Start på nytt",
         "updateRestarting": "Starter på nytt …",
         "updateRestartFailed": "Omstarten skjedde ikke. Avslutt appen og åpne den på nytt, så er oppdateringen aktiv.",
         "updateFailed": "Kunne ikke sjekke etter oppdateringer",
@@ -315,7 +306,6 @@
     "overlay": {
       "closeHint": "Du kan lukke vinduet — opptaket fortsetter i bakgrunnen.",
       "room": "Plass til {span}",
-      "camera": "Kamera {name}",
       "reconnect": "Lyden fra {name} forsvant — prøver å koble til igjen",
       "reconnectAnon": "Lyden forsvant — prøver å koble til igjen",
       "videoSkipped": "Kameraet henger litt etter, så noen bilder er hoppet over. Lyden er ikke berørt.",
@@ -392,6 +382,8 @@
       "silenceAccept": "Klipp bort denne stillheten",
       "silenceDismiss": "Behold denne stillheten",
       "silenceAll": "Godta alle ({n})",
+      "silenceRejectAll": "Avvis alle",
+      "silenceGroup": "Stillhetsforslag",
       "silenceNone": "Fant ingen lange stillheter.",
       "markIn": "Inn",
       "markOut": "Ut",
@@ -549,7 +541,6 @@
       "title": "Lyd",
       "close": "Lukk",
       "channels": "Innganger",
-      "more": "Mer",
       "folder": "Hvor opptakene lagres",
       "tile": {
         "pre": "Før",
@@ -577,7 +568,6 @@
       "statusOn": "{what} er på",
       "statusOff": "{what} er av",
       "holdDrag": "Hold og dra",
-      "wakeMore": "Vekking: prøv og historikk",
       "noReminder": "Ved start",
       "tile": {
         "auto": "Auto",
@@ -589,9 +579,21 @@
         "notify": "Varsel",
         "notifyTitle": "Varsel når opptak starter og stopper"
       },
+      "notify": {
+        "when": "Påminnelse",
+        "minShort": "{n} min",
+        "granted": "Varsler er på",
+        "confirmed": "Varsler virker",
+        "blocked": "Blokkert i systemet",
+        "blockedTile": "Blokkert",
+        "didItArrive": "Kom testvarselet?",
+        "yes": "Ja",
+        "no": "Nei",
+        "noHelp": "Slå på varsler for SundayRec i systeminnstillingene."
+      },
+      "wakeAdvice": "Råd ({n})",
       "autoNoTimes": "Ingen tider",
       "autoNoTimesTitle": "Auto er på, men uka er tom. Dra i uka for å legge inn et opptak.",
-      "notifyMore": "Varsler: status og testvarsel",
       "health": {
         "title": "Planhelse",
         "dotOk": "Planen ser bra ut",
@@ -682,7 +684,7 @@
       "updateIdle": "Se etter oppdatering",
       "updateCheck": "Se etter oppdatering nå",
       "channel": "Oppdateringskanal",
-      "autoUpdate": "Oppdater automatisk",
+      "autoUpdate": "Automatisk",
       "telemetry": "Anonym statistikk",
       "telemetryShow": "Vis hva som sendes",
       "about": "Om",

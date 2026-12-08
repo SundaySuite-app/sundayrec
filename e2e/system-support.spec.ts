@@ -88,7 +88,7 @@ test.describe("licenses", () => {
       fixtures: {
         ...BOOT_FIXTURES,
         licenses_notices:
-          "<!doctype html><h2>FFmpeg (GPL)</h2><p>source: https://ffmpeg.org</p>",
+          '<!doctype html><body style="color:#edf0f7;background:#0e1321"><h2>FFmpeg (GPL)</h2><p>source: https://ffmpeg.org</p></body>',
       },
       settings: SETTLED_SETTINGS,
       goto: "settings",

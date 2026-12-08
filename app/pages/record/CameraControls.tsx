@@ -39,8 +39,9 @@ export function useCameraToggle() {
 
 export interface CameraControlsProps {
   /** `stage` = over kamerabildet (mørk knapp); `rest` = ved opptaksknappen;
-   *  `bar` = i linja over kameraplassen på TA OPP. */
-  place: "rest" | "stage" | "bar";
+   *  `bar` = i linja over kameraplassen; `pill` = siste ledd i kildepillen
+   *  over Ta opp-knappen (alt som blir med i opptaket på ett sted). */
+  place: "rest" | "stage" | "bar" | "pill";
   enabled: CameraToggle;
   /** Kalles når noen trykker av/på (før lagringen) — TA OPP animerer da. */
   onToggle?: () => void;
@@ -96,7 +97,13 @@ export function CameraControls({
           enabled.set(!on);
         }}
       >
-        <Icon name="camera" size={place === "rest" ? 26 : 22} />
+        <Icon
+          name={place === "pill" && !on ? "camera-off" : "camera"}
+          size={place === "rest" ? 26 : place === "pill" ? 20 : 22}
+        />
+        {place === "pill" && on ? (
+          <span aria-hidden="true" class={styles.liveDot} />
+        ) : null}
       </button>
       {/* Uten kamera er TA OPP anonym: bare det lille ikonet, ingen pil. */}
       {on ? (

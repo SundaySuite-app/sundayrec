@@ -13,7 +13,6 @@ import { appVersion } from "../../../state/app-info";
 import { Icon } from "../../../ui/Icon/Icon";
 import { revealResult } from "../../../ui/reveal";
 import { toast } from "../../../ui/toast";
-import { AsioAttribution } from "./AsioAttribution";
 import { GearRow } from "./GearRow";
 import styles from "./gear.module.css";
 import { LicensesViewer, loadLicenses } from "./LicensesViewer";
@@ -121,7 +120,6 @@ export function AboutRow() {
       }
       extra={
         <>
-          <AsioAttribution />
           {html !== null ? (
             <LicensesViewer html={html} onClose={() => setHtml(null)} />
           ) : null}

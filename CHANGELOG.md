@@ -3,6 +3,30 @@
 Merkbare endringer for deg som bruker SundayRec. Eldre utgivelser enn v0.9.0 er
 dokumentert i [utgivelsene på GitHub](https://github.com/SundaySuite-app/sundayrec/releases).
 
+## v0.38.0 — mindre tekst, ro når alt er bra
+
+Etter en gjennomgang av hver skjerm er mye forklarende tekst borte. Er alt i
+orden, står det lite eller ingenting. Går noe galt, sier appen fra. Mer
+forklaring står i verktøytips når du holder musa over.
+
+- **Menylinja (Mac).** Ikonet er et hvitt kors med lydbølger, som de andre
+  ikonene der. Mens du tar opp, blir det rødt.
+- **Opptak.** «Klar · god plass» er borte. Uten lydkilde står det bare «Velg
+  lydkilde». Finner appen ikke lydkortet, står navnet på én linje med «Søk
+  igjen» under. Kameraet slår du av og på rett i kildepillen.
+- **Statuslinja.** Når du er klar, er den bare en grønn prikk.
+- **Lydarket.** Alt står fremme, uten «Mer»-knapp, og hver kvalitet viser
+  filformatet, for eksempel «MP3 · 256 kbps».
+- **Ukeplanen.** Trykker du på Varsel eller Vekk, åpner det et panel under
+  flisene. For varsel velger du når det skal komme, og du ser om macOS eller
+  Windows slipper det gjennom. Sender du et testvarsel, spør appen om det kom
+  fram. Er varsler blokkert, blir flisa rød. Gikk du glipp av et opptak, er
+  blokka dempet rød med et «!». Tekst i små blokker kuttes ikke lenger.
+- **Redigering.** Du kan avvise alle forslagene til stillhet med ett trykk.
+- **Tannhjulet.** «Automatisk» står synlig ved oppdateringsbryteren, og
+  oppdateringsteksten er kortere. Lisensene vises i mørkt, lesbart tema, og
+  ASIO-merknaden står der.
+
 ## v0.37.0 — stille lydmodus: ingen kameraboks, færre ord
 
 Uten kamera sto det en stor tom boks på Opptak, og flere steder sto det

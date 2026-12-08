@@ -94,6 +94,7 @@ import {
 } from "./shortcut-labels";
 import {
   acceptAllSuggestions,
+  rejectAllSuggestions,
   suggestions,
   suggestionsEmpty,
   suggestSilences,
@@ -450,16 +451,38 @@ function CutTools({ compact }: { compact: boolean }) {
         {t("app.editor.silence")}
       </Button>
       {suggested.length > 0 ? (
-        <Button
-          variant="primary"
-          testId="editor-silence-all"
-          onClick={() => {
-            acceptAllSuggestions();
-            focusAfterRender(byTestId('[data-testid="editor-silence"]'));
-          }}
+        // Samme ✓/✕ som på hvert forslag i bølgeformen, bare for alle på én gang.
+        <span
+          role="group"
+          aria-label={t("app.editor.silenceGroup")}
+          class={styles.pair}
+          data-testid="editor-silence-pair"
         >
-          {tf("app.editor.silenceAll", { n: suggested.length })}
-        </Button>
+          <Button
+            variant="primary"
+            testId="editor-silence-all"
+            icon={<Icon name="check" size={18} strokeWidth={2.4} />}
+            ariaLabel={tf("app.editor.silenceAll", { n: suggested.length })}
+            hint={tf("app.editor.silenceAll", { n: suggested.length })}
+            onClick={() => {
+              acceptAllSuggestions();
+              focusAfterRender(byTestId('[data-testid="editor-silence"]'));
+            }}
+          >
+            {String(suggested.length)}
+          </Button>
+          <Button
+            variant="secondary"
+            testId="editor-silence-reject-all"
+            icon={<Icon name="x" size={18} strokeWidth={2.2} />}
+            ariaLabel={t("app.editor.silenceRejectAll")}
+            hint={t("app.editor.silenceRejectAll")}
+            onClick={() => {
+              rejectAllSuggestions();
+              focusAfterRender(byTestId('[data-testid="editor-silence"]'));
+            }}
+          />
+        </span>
       ) : null}
       {suggested.length === 0 && emptyResult ? (
         <span data-testid="editor-silence-none" class={styles.hint}>

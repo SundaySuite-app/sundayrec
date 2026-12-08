@@ -25,8 +25,15 @@ export interface CardProps {
   title?: string;
   /** Én setning under tittelen. */
   description?: string;
+  /**
+   * Forklaringen som verktøytips i stedet for synlig tekst: `title` på kortet
+   * og en skjult linje for skjermleser. Brukes når tittelen alene sier nok.
+   */
+  hint?: string;
   /** Knapper til høyre i topplinjen. */
   actions?: ComponentChildren;
+  /** Knappene på egen rad UNDER tittelen (smale kort, lange knappetekster). */
+  stack?: boolean;
   tone?: CardTone;
   /** Navigasjonsmål: `id` + `data-anchor` på roten. */
   anchor?: string;
@@ -45,7 +52,9 @@ export function Card({
   children,
   title,
   description,
+  hint,
   actions,
+  stack = false,
   tone = "neutral",
   anchor,
   testId,
@@ -56,10 +65,11 @@ export function Card({
       data-anchor={anchor}
       data-tone={tone}
       data-testid={testId}
+      title={hint}
       class={`${styles.card} ${TONE[tone]}`}
     >
       {title || description || actions ? (
-        <header class={styles.head}>
+        <header class={`${styles.head} ${stack ? styles.stack : ""}`}>
           <div class={styles.grow}>
             {title ? (
               <h2
@@ -75,6 +85,14 @@ export function Card({
                 class={styles.description}
               >
                 {description}
+              </p>
+            ) : null}
+            {hint ? (
+              <p
+                data-testid={testId ? `${testId}-hint` : undefined}
+                class="sr-only"
+              >
+                {hint}
               </p>
             ) : null}
           </div>

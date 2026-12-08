@@ -38,7 +38,8 @@ export type ButtonVariant =
   "primary" | "secondary" | "ghost" | "quiet" | "danger" | "record";
 
 export interface ButtonProps {
-  children: ComponentChildren;
+  /** Utelatt = en ren ikonknapp (da må `ariaLabel` gi navnet). */
+  children?: ComponentChildren;
   variant?: ButtonVariant;
   size?: "md" | "lg";
   onClick?: (event: JSX.TargetedMouseEvent<HTMLButtonElement>) => void;
@@ -157,7 +158,9 @@ export function Button({
           {icon}
         </span>
       ) : null}
-      <span>{children}</span>
+      {children === undefined || children === null ? null : (
+        <span>{children}</span>
+      )}
       {reason ? (
         <span id={reasonId} class={styles.reason}>
           {reason}

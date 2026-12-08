@@ -255,7 +255,7 @@ Expect both green before spending time on a rig.
 - VERIFIED-BY: src-tauri/src/wake/mod.rs::engine_records_the_empty_key_so_a_re_add_re_registers
 - VERIFIED-BY: src-tauri/src/wake/mac_read.rs::live_iokit_read_is_callable_unprivileged
 - VERIFIED-BY: e2e/strip.spec.ts::tidene står, men Auto er av: lukket stripe sier det, dempet — ikke den bare knappen
-- VERIFIED-BY: e2e/strip.spec.ts::hjørneknappen viser status fra OS-et og sender et testvarsel
+- VERIFIED-BY: e2e/strip.spec.ts::på i systemet: ✓-linja, testvarsel spør «Kom det?», og «Ja» huskes
 - VERIFIED-BY: e2e/plan-week.spec.ts::å dra i en tom flate lager en tid, rundet til kvarter
 - VERIFIED-BY: e2e/plan-week.spec.ts::å dra en blokk til en annen dag og et annet klokkeslett flytter den
 - VERIFIED-BY: e2e/plan-week.spec.ts::bunnkanten endrer slutten, toppkanten starten
@@ -286,7 +286,7 @@ Expect both green before spending time on a rig.
 - VERIFIED-BY: e2e/settings-plan.spec.ts::«Endre» på kilden fører til Lyd og kanaler i Innstillinger
 - VERIFIED-BY: e2e/settings-plan.spec.ts::opptaksstart river måleren ut av TA OPP
 - VERIFIED-BY: src-tauri/src/notify/permission.rs::windows_is_on_unless_a_switch_says_off
-- VERIFIED-BY: e2e/strip.spec.ts::slås varsler på mens OS-et har dem av, sier stripa det og tilbyr systeminnstillingene
+- VERIFIED-BY: e2e/strip.spec.ts::blokkert i systemet: flisa er rød med «Blokkert», panelet tilbyr systeminnstillingene
 - VERIFIED-BY: crates/sundayrec-core/src/notify.rs::a_take_alert_reaches_the_os_only_when_nobody_is_looking
 - VERIFIED-BY: src-tauri/src/notify/take.rs::a_new_take_lets_every_kind_be_said_again
 - VERIFIED-BY: app/lib/api-shim-files.test.ts::en mappe som ikke finnes ennå, sies med vanlige ord — og huskes

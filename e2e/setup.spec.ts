@@ -49,9 +49,6 @@ test.describe("spørsmål 1 er ubesvart til noen HAR valgt en kilde", () => {
     });
 
     await expect(page.getByTestId("record-no-source")).toBeVisible();
-    await expect(page.getByTestId("record-no-source-title")).toHaveText(
-      "Du har ikke valgt lydkilde",
-    );
     await expect(page.getByTestId("record-choose-sound")).toHaveText(
       "Velg lydkilde",
     );

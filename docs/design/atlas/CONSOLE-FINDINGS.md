@@ -35,10 +35,8 @@ En `console.error` derfra er riktig oppførsel, ikke gjeld.
 
 ## Harness-støy (forventet, ikke gjeld)
 
-| Antall | Melding |
-| --- | --- |
-| 4 | Failed to load resource: net::ERR_UNKNOWN_URL_SCHEME |
+_Ingen._
 
 ---
 
-Scener fotografert: 139. Ekte funn: 4. Støy-treff: 4.
+Scener fotografert: 11. Ekte funn: 4. Støy-treff: 0.

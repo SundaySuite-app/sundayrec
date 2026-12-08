@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { expectNoButtonOverflow } from "./no-scroll";
 
 import {
   boot,
@@ -144,7 +145,7 @@ test.describe("uten plan: bare kalenderknappen", () => {
 });
 
 test.describe("flisene", () => {
-  test("hver flis skriver sin nøkkel, og verdien under Varsel blar gjennom valgene", async ({
+  test("hver flis skriver sin nøkkel; Vekk og Varsel har bryteren i panelet under", async ({
     page,
   }) => {
     await boot(page, {
@@ -160,14 +161,23 @@ test.describe("flisene", () => {
       .poll(async () => (await storedSettings(page)).launchAtLogin)
       .toBe(true);
 
+    // Vekk: flisa åpner panelet, bryteren står øverst.
     await tile("wake").click();
+    await expect(tile("wake")).toHaveAttribute("aria-expanded", "true");
+    await page.getByTestId("strip-wake-switch").click();
     await expect
       .poll(async () => (await storedSettings(page)).wakeFromSleep)
       .toBe(false);
-    await expect(tile("wake")).toHaveAttribute("aria-checked", "false");
+    await expect(tile("wake")).toHaveAttribute("data-on", "false");
 
-    // Varsel: ÉN bryter, to nøkler.
+    // Varsel: ett panel om gangen — Vekk-panelet lukkes.
     await tile("notify").click();
+    await expect(tile("wake")).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByTestId("strip-wake-switch")).toHaveCount(0);
+    // Av: bare bryteren, ingen valg å forvirre med.
+    await expect(page.getByTestId("strip-notify-when")).toHaveCount(0);
+    // ÉN bryter, to nøkler.
+    await page.getByTestId("strip-notify-switch").click();
     await expect
       .poll(async () => {
         const s = await storedSettings(page);
@@ -175,23 +185,25 @@ test.describe("flisene", () => {
       })
       .toEqual([true, true]);
 
-    const value = page.getByTestId("strip-notify-value");
-    await expect(value).toHaveText("Ved start");
-    await value.click();
-    await expect(value).toHaveText("5 min før");
+    // Påminnelsen: alle valg synlige, det valgte er markert.
+    const when = (n: number) => page.getByTestId(`strip-notify-when-${n}`);
+    await expect(when(0)).toHaveAttribute("aria-checked", "true");
+    await expect(tile("notify")).toContainText("Ved start");
+    await when(10).click();
     await expect
       .poll(async () => (await storedSettings(page)).reminderMinutes)
-      .toBe(5);
-    await value.click();
-    await expect(value).toHaveText("10 min før");
+      .toBe(10);
+    await expect(when(10)).toHaveAttribute("aria-checked", "true");
+    await expect(tile("notify")).toContainText("10 min før");
 
-    await tile("notify").click();
+    await page.getByTestId("strip-notify-switch").click();
     await expect
       .poll(async () => {
         const s = await storedSettings(page);
         return [s.notifyStart, s.notifyStop];
       })
       .toEqual([false, false]);
+    await expect(page.getByTestId("strip-tile-notify-sub")).toHaveCount(0);
 
     // Auto av sletter ingenting.
     await tile("auto").click();
@@ -216,7 +228,7 @@ test.describe("flisene", () => {
     await expect(icons.nth(3)).toHaveAttribute("data-on", "false"); // Varsel
   });
 
-  test("slås varsler på mens OS-et har dem av, sier stripa det og tilbyr systeminnstillingene", async ({
+  test("blokkert i systemet: flisa er rød med «Blokkert», panelet tilbyr systeminnstillingene", async ({
     page,
   }) => {
     await boot(page, {
@@ -230,10 +242,22 @@ test.describe("flisene", () => {
       goto: "plan",
     });
 
-    await expect(page.getByTestId("strip-notify-denied")).toHaveCount(0);
-    await page.getByTestId("strip-tile-notify").click();
-    await expect(page.getByTestId("strip-notify-denied")).toBeVisible();
-    await expect(page.getByTestId("strip-notify-open-settings")).toBeVisible();
+    const tile = page.getByTestId("strip-tile-notify");
+    await expect(tile).not.toHaveAttribute("data-blocked", "true");
+    await tile.click();
+    await page.getByTestId("strip-notify-switch").click();
+    await expect(tile).toHaveAttribute("data-blocked", "true");
+    await expect(page.getByTestId("strip-tile-notify-sub")).toHaveText(
+      "Blokkert",
+    );
+    await expect(page.getByTestId("strip-notify-status")).toHaveText(
+      "Blokkert i systemet",
+    );
+    await expect(
+      page.getByTestId("strip-notify-pop-open-settings"),
+    ).toBeVisible();
+    // Knappen stakk ut av den gamle boksen; panelet holder den inne.
+    await expectNoButtonOverflow(page, "Varsel blokkert");
   });
 });
 
@@ -298,7 +322,7 @@ test.describe("tider uten «Auto»", () => {
 });
 
 test.describe("varsler: status og testvarsel", () => {
-  test("hjørneknappen viser status fra OS-et og sender et testvarsel", async ({
+  test("på i systemet: ✓-linja, testvarsel spør «Kom det?», og «Ja» huskes", async ({
     page,
   }) => {
     await boot(page, {
@@ -311,26 +335,63 @@ test.describe("varsler: status og testvarsel", () => {
       settings: WITH_PLAN,
       goto: "plan",
     });
-    await page.getByTestId("strip-notify-more").click();
-    await expect(page.getByTestId("strip-notify-pop")).toBeVisible();
+    await page.getByTestId("strip-tile-notify").click();
+    await page.getByTestId("strip-notify-switch").click();
     await expect(page.getByTestId("strip-notify-status")).toHaveText(
-      "Slått på — SundayRec kan si fra her.",
+      "Varsler er på",
     );
-    // Slått på: ingen grunn til å tilby systeminnstillingene.
+    // På: ingen grunn til å tilby systeminnstillingene.
     await expect(
       page.getByTestId("strip-notify-pop-open-settings"),
     ).toHaveCount(0);
     await page.getByTestId("strip-notify-test").click();
-    await expect(page.getByTestId("strip-notify-test-word")).toContainText(
-      "Testvarselet er sendt",
+    await expect(page.getByTestId("strip-notify-confirm")).toBeVisible();
+    await page.getByTestId("strip-notify-yes").click();
+    await expect(page.getByTestId("strip-notify-confirm")).toHaveCount(0);
+    await expect(page.getByTestId("strip-notify-status")).toHaveText(
+      "Varsler virker",
     );
+    expect(
+      await page.evaluate(() =>
+        localStorage.getItem("sundayrec.notifyTestConfirmed"),
+      ),
+    ).toBe("1");
+
     await page.keyboard.press("Escape");
-    await expect(page.getByTestId("strip-notify-pop")).toHaveCount(0);
-    // Esc lukket bare popoveren.
+    await expect(page.getByTestId("strip-panel")).toHaveCount(0);
+    // Esc lukket bare panelet.
     await expect(expanded(page)).toHaveAttribute("aria-expanded", "true");
   });
 
-  test("slått av i systemet: statuslinja sier det, og systeminnstillingene tilbys", async ({
+  test("«Nei» på testvarselet: én setning og snarveien til systeminnstillingene", async ({
+    page,
+  }) => {
+    await boot(page, {
+      fixtures: {
+        ...FIXTURES,
+        notification_permission: "unknown",
+        notification_request_permission: "unknown",
+        notification_send_test: true,
+        notification_open_settings: true,
+      },
+      settings: WITH_PLAN,
+      goto: "plan",
+    });
+    await page.getByTestId("strip-tile-notify").click();
+    await page.getByTestId("strip-notify-switch").click();
+    // Ukjent: ingen systemlinje — testvarselet er svaret.
+    await expect(page.getByTestId("strip-notify-status")).toHaveCount(0);
+    await page.getByTestId("strip-notify-test").click();
+    await page.getByTestId("strip-notify-no").click();
+    await expect(page.getByTestId("strip-notify-test-word")).toContainText(
+      "systeminnstillingene",
+    );
+    await expect(
+      page.getByTestId("strip-notify-pop-open-settings"),
+    ).toBeVisible();
+  });
+
+  test("blokkert i systemet: testvarselet sier at det ikke vises", async ({
     page,
   }) => {
     await boot(page, {
@@ -344,13 +405,8 @@ test.describe("varsler: status og testvarsel", () => {
       settings: WITH_PLAN,
       goto: "plan",
     });
-    await page.getByTestId("strip-notify-more").click();
-    await expect(page.getByTestId("strip-notify-status")).toHaveText(
-      "Slått av for SundayRec.",
-    );
-    await expect(
-      page.getByTestId("strip-notify-pop-open-settings"),
-    ).toBeVisible();
+    await page.getByTestId("strip-tile-notify").click();
+    await page.getByTestId("strip-notify-switch").click();
     await page.getByTestId("strip-notify-test").click();
     await expect(page.getByTestId("strip-notify-test-word")).toContainText(
       "varsler er slått av",
@@ -359,13 +415,13 @@ test.describe("varsler: status og testvarsel", () => {
 });
 
 test.describe("lukke", () => {
-  test("Esc og sløret lukker stripa; Esc i vekke-popoveren lukker bare popoveren", async ({
+  test("Esc og sløret lukker stripa; Esc i Vekk-panelet lukker bare panelet", async ({
     page,
   }) => {
     await boot(page, { fixtures: FIXTURES, settings: WITH_PLAN, goto: "plan" });
     await expect(expanded(page)).toHaveAttribute("aria-expanded", "true");
 
-    await page.getByTestId("strip-wake-more").click();
+    await page.getByTestId("strip-tile-wake").click();
     await expect(page.getByTestId("strip-wake-pop")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("strip-wake-pop")).toHaveCount(0);

@@ -76,6 +76,11 @@
   --bad: #f2555a;
   --bad-soft: rgba(242, 85, 90, 0.14);
   --bad-line: rgba(242, 85, 90, 0.55);
+  /* Et planlagt opptak som gikk glipp: en DEMPET rød, så det ikke leses som
+     et opptak som pågår (`--rec`) eller en feil som haster (`--bad`). */
+  --miss: #d0686c;
+  --miss-soft: rgba(208, 104, 108, 0.2);
+  --miss-line: rgba(208, 104, 108, 0.75);
 
   /*
    * Tekst PÅ en fylt flate. Gull og rødt er lyse nok til at hvit tekst på dem

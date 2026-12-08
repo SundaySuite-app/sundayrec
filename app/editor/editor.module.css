@@ -894,3 +894,9 @@
     gap: var(--sp-2);
   }
 }
+
+/* «Godta alle» + «Avvis alle» som ett par: ✓ n | ✕. */
+.pair {
+  display: inline-flex;
+  gap: var(--sp-1);
+}

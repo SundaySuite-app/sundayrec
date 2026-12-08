@@ -110,19 +110,27 @@ function ArmSection() {
           {tDyn("app.setup.advanced.wakeWord", wakeWord(facts))}
         </p>
       ) : null}
+      {/* Rådene er lange og leses én gang: bak «Råd (n)», ikke i panelet. */}
       {issues.length > 0 || advice.length > 0 ? (
-        <ul class={styles.notes} data-testid="strip-wake-notes">
-          {issues.map((code) => (
-            <li key={code} data-code={code}>
-              {tDyn("app.setup.advanced.wakeIssue", code)}
-            </li>
-          ))}
-          {advice.map((code) => (
-            <li key={code} data-code={code}>
-              {tDyn("app.setup.advanced.wakeAdvice", code)}
-            </li>
-          ))}
-        </ul>
+        <details class={styles.advice} data-testid="strip-wake-advice">
+          <summary class={styles.adviceSummary}>
+            {tf("app.strip.wakeAdvice", {
+              n: issues.length + advice.length,
+            })}
+          </summary>
+          <ul class={styles.notes} data-testid="strip-wake-notes">
+            {issues.map((code) => (
+              <li key={code} data-code={code}>
+                {tDyn("app.setup.advanced.wakeIssue", code)}
+              </li>
+            ))}
+            {advice.map((code) => (
+              <li key={code} data-code={code}>
+                {tDyn("app.setup.advanced.wakeAdvice", code)}
+              </li>
+            ))}
+          </ul>
+        </details>
       ) : null}
       <div class={styles.row}>
         <Button

@@ -68,21 +68,6 @@
   color: var(--ink);
 }
 
-.sub {
-  font-size: var(--fs-base);
-  color: var(--ink-3);
-}
-
-.wake {
-  max-width: 100%;
-  font-size: var(--fs-sm);
-  color: var(--ink-3);
-  /* Låst skjerm: lista har fast høyde — én linje, resten i title. */
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .icons {
   display: flex;
   align-items: center;

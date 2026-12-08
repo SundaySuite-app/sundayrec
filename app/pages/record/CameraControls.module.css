@@ -110,3 +110,63 @@
   left: 0;
   white-space: nowrap;
 }
+
+/*
+ * I kildepillen: siste ledd i samme pille som lydkilden, skilt med en strek.
+ * Av = dempet ikon med strek over; på = lyst ikon og en grønn prikk.
+ */
+.pill {
+  gap: 0;
+}
+
+.pill .cam {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  /* Rund alene (ved «Velg lydkilde», i «Finner ikke»-kortet); fast i
+     kildepillen gjør SourceChip venstre side rett. */
+  border-radius: var(--r-pill);
+  background: var(--surface);
+}
+
+.pill .cam:not(.on) {
+  color: var(--ink-3);
+}
+
+.pill .cam:hover,
+.pill .cam:focus-visible {
+  background: var(--raised);
+  color: var(--ink);
+}
+
+.pill .cam.on {
+  border-color: var(--line);
+  border-left-color: var(--line-2);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.liveDot {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--good);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+.pill .more {
+  height: 52px;
+  margin-left: var(--sp-1);
+}
+
+.pill .popover {
+  right: 0;
+}
+
+.pill .receipt {
+  left: auto;
+  right: 0;
+}

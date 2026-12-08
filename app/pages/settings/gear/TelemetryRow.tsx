@@ -72,6 +72,8 @@ export async function showTelemetryPreview(): Promise<void> {
     return;
   }
   const hints = [
+    // Løftet først: det er det den nysgjerrige leter etter.
+    t("app.consent.desc"),
     preview.isNextPayload
       ? t("app.setup.advanced.diagPreviewNext")
       : t("app.setup.advanced.diagPreviewHistory"),

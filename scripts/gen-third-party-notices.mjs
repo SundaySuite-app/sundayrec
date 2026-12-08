@@ -134,11 +134,15 @@ const HEAD = `<!doctype html>
 <meta charset="utf-8">
 <title>SundayRec - third-party notices</title>
 <style>
-  body { font: 15px/1.5 system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; color: #1a1a1a; background: #fff; }
-  h1 { font-size: 1.6rem; } h2 { margin-top: 2.5rem; font-size: 1.2rem; border-bottom: 1px solid #ccc; padding-bottom: .25rem; }
-  pre { white-space: pre-wrap; background: #f5f5f5; padding: .75rem; border-radius: 6px; font-size: 12px; }
-  ul.used-by { columns: 2; font-size: 13px; } code { font-size: 13px; }
-  @media (prefers-color-scheme: dark) { body { color: #e6e6e6; background: #161616; } pre { background: #222; } h2 { border-color: #444; } }
+  /* Always the app's dark theme (app/styles/tokens.css), not the OS's: the
+     file is shown inside the always-dark app, where a light page — or an OS
+     in light mode — made it a white glare or unreadable. */
+  :root { color-scheme: dark; }
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; color: #edf0f7; background: #0e1321; }
+  h1 { font-size: 1.6rem; } h2 { margin-top: 2.5rem; font-size: 1.2rem; border-bottom: 1px solid #28324a; padding-bottom: .25rem; }
+  pre { white-space: pre-wrap; background: #151b2b; color: #edf0f7; padding: .75rem; border-radius: 6px; font-size: 12px; }
+  ul.used-by { columns: 2; font-size: 13px; color: #a2adc2; } code { font-size: 13px; }
+  a { color: #ebb84b; }
 </style>
 </head>
 <body>

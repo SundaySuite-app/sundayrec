@@ -69,8 +69,6 @@
       "factNote": "Note"
     },
     "record": {
-      "noSource": "You haven’t chosen a sound source",
-      "noSourceDesc": "Choose the mixing desk — or the computer’s own microphone if that’s what you use.",
       "chooseSound": "Choose sound source",
       "listening": "Listening",
       "start": "Start recording",
@@ -103,10 +101,7 @@
         "mismatchNoWant": "The camera delivers {got}, not what was selected",
         "reduced": "Preview reduced to protect the recording",
         "fpsDiffers": "The camera delivers {camera} fps, the file is written at {target}"
-      },
-      "idleReady": "Ready to record",
-      "idleReadyRoom": "Ready to record · room for {span}",
-      "idleReadyPlenty": "Ready to record · plenty of room"
+      }
     },
     "setup": {
       "quality": {
@@ -144,13 +139,9 @@
       "qualityCustom": "Custom · {format} {bitrate}",
       "notify": {
         "minutes": "{n} min before",
-        "permissionDenied": "Off for SundayRec.",
         "openSettings": "Open system settings",
         "openSettingsFailed": "Couldn't open the notification settings. Open them from the system settings.",
-        "permissionGranted": "On — SundayRec can tell you here.",
-        "permissionUnknown": "Can't be read on this computer. Send a test notification to see that they come through.",
         "sendTest": "Send test notification",
-        "testSent": "The test notification was sent. If it didn't appear, open the settings and turn on notifications for SundayRec.",
         "testSentDenied": "The test notification was sent, but notifications are off — it won't show until they're turned on.",
         "testFailed": "The test notification could not be sent."
       },
@@ -215,11 +206,11 @@
         "updateBetaCancel": "Stay on regular",
         "updateChecking": "Checking for updates …",
         "updateUpToDate": "You are up to date",
-        "updateAvailable": "Version {v} is ready to download",
+        "updateAvailable": "Version {v} is available",
         "updateDownloading": "Downloading … {pct} %",
-        "updateReady": "Version {v} is downloaded — restart to start using it",
-        "updateDownload": "Download and install",
-        "updateRestart": "Restart and install",
+        "updateReady": "Version {v} is downloaded",
+        "updateDownload": "Download",
+        "updateRestart": "Restart",
         "updateRestarting": "Restarting …",
         "updateRestartFailed": "The restart did not happen. Quit the app and open it again, and the update is active.",
         "updateFailed": "Could not check for updates",
@@ -315,7 +306,6 @@
     "overlay": {
       "closeHint": "You can close the window — recording continues in the background.",
       "room": "Room for {span}",
-      "camera": "Camera {name}",
       "reconnect": "Sound from {name} disappeared — trying to reconnect",
       "reconnectAnon": "The sound disappeared — trying to reconnect",
       "videoSkipped": "The camera is falling a little behind, so a few frames were skipped. The audio is not affected.",
@@ -392,6 +382,8 @@
       "silenceAccept": "Cut out this silence",
       "silenceDismiss": "Keep this silence",
       "silenceAll": "Accept all ({n})",
+      "silenceRejectAll": "Reject all",
+      "silenceGroup": "Silence suggestions",
       "silenceNone": "No long silences found.",
       "markIn": "In",
       "markOut": "Out",
@@ -549,7 +541,6 @@
       "title": "Sound",
       "close": "Close",
       "channels": "Inputs",
-      "more": "More",
       "folder": "Where recordings are saved",
       "tile": {
         "pre": "Before",
@@ -577,7 +568,6 @@
       "statusOn": "{what} is on",
       "statusOff": "{what} is off",
       "holdDrag": "Hold and drag",
-      "wakeMore": "Wake: try it and history",
       "noReminder": "At start",
       "tile": {
         "auto": "Auto",
@@ -589,9 +579,21 @@
         "notify": "Alert",
         "notifyTitle": "Alert when a recording starts and stops"
       },
+      "notify": {
+        "when": "Reminder",
+        "minShort": "{n} min",
+        "granted": "Notifications are on",
+        "confirmed": "Notifications work",
+        "blocked": "Blocked by the system",
+        "blockedTile": "Blocked",
+        "didItArrive": "Did the test arrive?",
+        "yes": "Yes",
+        "no": "No",
+        "noHelp": "Turn on notifications for SundayRec in system settings."
+      },
+      "wakeAdvice": "Tips ({n})",
       "autoNoTimes": "No times",
       "autoNoTimesTitle": "Auto is on, but the week is empty. Drag in the week to add a recording.",
-      "notifyMore": "Notifications: status and test",
       "health": {
         "title": "Plan health",
         "dotOk": "The plan looks good",
@@ -682,7 +684,7 @@
       "updateIdle": "Check for updates",
       "updateCheck": "Check for updates now",
       "channel": "Update channel",
-      "autoUpdate": "Update automatically",
+      "autoUpdate": "Automatic",
       "telemetry": "Anonymous statistics",
       "telemetryShow": "Show what is sent",
       "about": "About",

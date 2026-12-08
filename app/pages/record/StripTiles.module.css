@@ -4,6 +4,19 @@
   gap: var(--sp-3);
   flex: none;
   width: 196px;
+  min-height: 0;
+  overflow-y: auto;
+  transition: width var(--dur) var(--ease-out);
+}
+
+/* Et åpent panel trenger mer enn to fliser i bredden; uka gir plass. */
+.wide {
+  width: 288px;
+}
+
+.wide .tile {
+  aspect-ratio: auto;
+  min-height: 80px;
 }
 
 .grid {
@@ -55,28 +68,6 @@
   color: var(--ink);
 }
 
-/* Verdien under Varsel-flisen: en egen knapp (ikke inni flis-knappen). */
-.value {
-  position: absolute;
-  left: 4px;
-  right: 4px;
-  bottom: 4px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--ink-2);
-  font: inherit;
-  font-size: var(--fs-xs);
-  cursor: pointer;
-}
-
-.value:hover {
-  background: var(--ink-soft);
-  color: var(--ink);
-}
-
 /* «Ingen tider» under Auto-flisen når uka er tom. Ikke en knapp. */
 .hint {
   position: absolute;
@@ -93,48 +84,133 @@
   padding-bottom: var(--sp-4);
 }
 
-/* Varsel-flisen trenger rom til verdien under ordet. */
-.cell:has(.value) .tile {
-  padding-bottom: var(--sp-4);
+.sub {
+  font-size: var(--fs-xs);
+  color: var(--ink-2);
 }
 
-.corner {
+.tile.open {
+  border-color: var(--ink-3);
+}
+
+.tile.on.open {
+  border-color: var(--gold);
+}
+
+/* Blokkert av systemet: rød kant og «!», ikke gull — bryteren er på, men
+   varslene kommer ikke fram. */
+.tile.blocked {
+  border-color: var(--miss-line);
+  color: var(--miss);
+}
+
+.tile.blocked .sub {
+  color: var(--miss);
+}
+
+.alert {
   position: absolute;
-  top: 6px;
-  right: 6px;
+  top: 8px;
+  right: 8px;
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--ink-3);
-  cursor: pointer;
+  color: var(--miss);
 }
 
-.corner:hover,
-.corner[aria-expanded="true"] {
-  background: var(--ink-soft);
+.tile {
+  position: relative;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  border-radius: var(--r);
+  background: var(--raised);
+  border: 1px solid var(--line-2);
+  animation: rise var(--dur) var(--ease-out);
+}
+
+.panelBody {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-3);
+}
+
+.switchRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+.switchLabel {
+  font-size: var(--fs-sm);
   color: var(--ink);
 }
 
-.popHolder {
-  position: fixed;
-  z-index: var(--z-header);
-  display: flex;
+.choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-1);
 }
 
-.notice {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--sp-2);
-  padding: var(--sp-3);
+.choice {
+  min-height: 32px;
+  padding: 0 var(--sp-1);
   border-radius: var(--r-sm);
-  border: 1px solid var(--warn-line);
-  background: var(--warn-soft);
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.choice:hover {
+  color: var(--ink);
+  background: var(--ink-soft);
+}
+
+.choice.picked {
+  border-color: var(--gold-line);
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+
+.system {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
   font-size: var(--fs-sm);
+}
+
+.systemOk {
+  color: var(--good);
+}
+
+.systemBad {
+  color: var(--miss);
+}
+
+.ask {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+  color: var(--ink);
+}
+
+.ask > span {
+  flex: 1 0 100%;
+}
+
+.note {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--ink-2);
 }

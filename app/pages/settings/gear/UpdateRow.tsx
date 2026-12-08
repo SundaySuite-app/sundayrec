@@ -77,35 +77,9 @@ export function UpdateRow() {
       anchors={["update", "updates", "autoupdate"]}
       icon="refresh"
       title={t("app.gear.update")}
-      sub={
-        <>
-          <button
-            type="button"
-            data-testid="adv-update-check"
-            data-tone={view.tone ?? "neutral"}
-            aria-disabled={view.canCheck ? undefined : "true"}
-            title={
-              view.canCheck
-                ? t("app.gear.updateCheck")
-                : t("app.setup.advanced.updateChecking")
-            }
-            class={styles.status}
-            onClick={() => {
-              if (view.canCheck) void window.api.checkForUpdates();
-            }}
-          >
-            {/* Feil har sin egen id og `role="alert"`: en feilet sjekk er
-                beskjeden, og den skal leses opp selv om fokus står andre steder. */}
-            <span
-              data-testid={failed ? "adv-update-error" : "adv-update-state"}
-              role={failed ? "alert" : undefined}
-            >
-              {text}
-            </span>
-          </button>
-          <Receipt state={channel.receipt} testId="gear-update-receipt" />
-        </>
-      }
+      // Statusen står på egen rad under (`extra`): ved siden av kanal og
+      // «Automatisk» ble «Versjon 0.18.0 er lastet ned» ett ord per linje.
+      sub={<Receipt state={channel.receipt} testId="gear-update-receipt" />}
       controls={
         <>
           <Segmented
@@ -127,50 +101,79 @@ export function UpdateRow() {
             ]}
             onChange={(next) => channel.set(next)}
           />
-          <Toggle
-            checked={auto.draft === true}
-            onChange={(next) => auto.set(next)}
-            disabled={auto.busy}
-            labelId="gear-auto-update-label"
-            testId="adv-auto-update-control-input"
-          />
-          <span id="gear-auto-update-label" hidden>
-            {t("app.gear.autoUpdate")}
-          </span>
         </>
       }
       extra={
-        view.action || view.notes ? (
-          <>
-            {view.action ? (
-              <Button
-                variant="primary"
-                busy={view.action.busy}
-                // Både «Last ned og installer» og «Start på nytt og installer»
-                // ender i en prosess som byttes ut — og en nedlasting kjeder
-                // rett videre til omstarten. Motoren avviser kallet uansett;
-                // dette er så den frivillige får VITE hvorfor, i stedet for
-                // en feil.
-                disabled={isRecording.value}
-                disabledReason={t("app.setup.advanced.updateBusyRecording")}
-                testId="adv-update-install"
-                onClick={() => void window.api.installUpdate()}
+        <>
+          {/* Statusen til venstre, «Automatisk» til høyre — én linje under
+              tittelen, så kanalvalget får plassen ved siden av tittelen. */}
+          <div class={styles.updateLine}>
+            <button
+              type="button"
+              data-testid="adv-update-check"
+              data-tone={view.tone ?? "neutral"}
+              aria-disabled={view.canCheck ? undefined : "true"}
+              title={
+                view.canCheck
+                  ? t("app.gear.updateCheck")
+                  : t("app.setup.advanced.updateChecking")
+              }
+              class={styles.status}
+              onClick={() => {
+                if (view.canCheck) void window.api.checkForUpdates();
+              }}
+            >
+              {/* Feil har sin egen id og `role="alert"`: en feilet sjekk er
+                beskjeden, og den skal leses opp selv om fokus står andre steder. */}
+              <span
+                data-testid={failed ? "adv-update-error" : "adv-update-state"}
+                role={failed ? "alert" : undefined}
               >
-                {view.action.key === "install"
-                  ? t("app.setup.advanced.updateRestart")
-                  : t("app.setup.advanced.updateDownload")}
-              </Button>
-            ) : null}
-            {view.notes ? (
-              <div class={notes.notes} data-testid="adv-update-notes">
-                <div class={notes.notesLabel}>
-                  {t("app.setup.advanced.updateNotesLabel")}
-                </div>
-                <div class={notes.notesText}>{view.notes}</div>
+                {text}
+              </span>
+            </button>
+            {/* Synlig ord ved bryteren: en bryter uten ord er en gåte. */}
+            <span class={styles.toggleWithLabel}>
+              <span id="gear-auto-update-label" class={styles.toggleLabel}>
+                {t("app.gear.autoUpdate")}
+              </span>
+              <Toggle
+                checked={auto.draft === true}
+                onChange={(next) => auto.set(next)}
+                disabled={auto.busy}
+                labelId="gear-auto-update-label"
+                testId="adv-auto-update-control-input"
+              />
+            </span>
+          </div>
+          {view.action ? (
+            <Button
+              variant="primary"
+              busy={view.action.busy}
+              // Både «Last ned og installer» og «Start på nytt og installer»
+              // ender i en prosess som byttes ut — og en nedlasting kjeder
+              // rett videre til omstarten. Motoren avviser kallet uansett;
+              // dette er så den frivillige får VITE hvorfor, i stedet for
+              // en feil.
+              disabled={isRecording.value}
+              disabledReason={t("app.setup.advanced.updateBusyRecording")}
+              testId="adv-update-install"
+              onClick={() => void window.api.installUpdate()}
+            >
+              {view.action.key === "install"
+                ? t("app.setup.advanced.updateRestart")
+                : t("app.setup.advanced.updateDownload")}
+            </Button>
+          ) : null}
+          {view.notes ? (
+            <div class={notes.notes} data-testid="adv-update-notes">
+              <div class={notes.notesLabel}>
+                {t("app.setup.advanced.updateNotesLabel")}
               </div>
-            ) : null}
-          </>
-        ) : undefined
+              <div class={notes.notesText}>{view.notes}</div>
+            </div>
+          ) : null}
+        </>
       }
     />
   );

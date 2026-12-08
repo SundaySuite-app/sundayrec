@@ -730,16 +730,16 @@ export const SCENES: Scene[] = [
     id: "strip--vekking",
     page: "Ukestripa",
     state:
-      "Vekk-flisens popover — hva maskinen kan, «Legg inn vekking», prøv og logg",
-    recipe: "`wake_capabilities`; klikk hjørneknappen `strip-wake-more`",
+      "Vekk-panelet under flisene — bryter, hva maskinen kan, «Legg inn vekking», prøv og logg",
+    recipe: "`wake_capabilities`; klikk Vekk-flisa `strip-tile-wake`",
     boot: {
       fixtures: HEALTHY,
       settings: { ...CHOSEN, autoRecordEnabled: true, slots: SUNDAY_SLOT },
       goto: "plan",
     },
-    wait: "strip-wake-more",
+    wait: "strip-tile-wake",
     act: async (page) => {
-      await page.getByTestId("strip-wake-more").click();
+      await page.getByTestId("strip-tile-wake").click();
       await expect(page.getByTestId("strip-wake-pop")).toBeVisible();
       await expect(page.getByTestId("strip-wake-caps")).toBeVisible();
     },
@@ -747,9 +747,10 @@ export const SCENES: Scene[] = [
   {
     id: "strip--varsel",
     page: "Ukestripa",
-    state: "Varsel-flisens popover — status fra systemet og «Send testvarsel»",
+    state:
+      "Varsel-panelet — bryter, påminnelse, ✓ fra systemet og «Kom det?» etter testvarsel",
     recipe:
-      "`notification_permission:granted`; klikk `strip-notify-more`, så «Send testvarsel»",
+      "`notification_permission:granted`; klikk Varsel-flisa, så «Send testvarsel»",
     boot: {
       fixtures: {
         ...HEALTHY,
@@ -767,19 +768,19 @@ export const SCENES: Scene[] = [
       },
       goto: "plan",
     },
-    wait: "strip-notify-more",
+    wait: "strip-tile-notify",
     act: async (page) => {
-      await page.getByTestId("strip-notify-more").click();
+      await page.getByTestId("strip-tile-notify").click();
       await page.getByTestId("strip-notify-test").click();
-      await expect(page.getByTestId("strip-notify-test-word")).toBeVisible();
+      await expect(page.getByTestId("strip-notify-confirm")).toBeVisible();
     },
   },
   {
     id: "strip--varsel-av-i-systemet",
     page: "Ukestripa",
     state:
-      "Varsler slått på, men av i systemet — stripa sier fra og tilbyr systeminnstillingene",
-    recipe: "`notification_permission:denied` + klikk på Varsel-flisen",
+      "Varsler slått på, men blokkert i systemet — rød flis «Blokkert», panelet tilbyr systeminnstillingene",
+    recipe: "`notification_permission:denied`; Varsel-flisa, så bryteren",
     boot: {
       fixtures: {
         ...HEALTHY,
@@ -799,7 +800,11 @@ export const SCENES: Scene[] = [
     wait: "strip-tile-notify",
     act: async (page) => {
       await page.getByTestId("strip-tile-notify").click();
-      await expect(page.getByTestId("strip-notify-denied")).toBeVisible();
+      await page.getByTestId("strip-notify-switch").click();
+      await expect(page.getByTestId("strip-tile-notify")).toHaveAttribute(
+        "data-blocked",
+        "true",
+      );
     },
   },
 
@@ -1533,7 +1538,7 @@ export const SCENES: Scene[] = [
     boot: settingsScene(CHOSEN, {
       ...HEALTHY,
       licenses_notices:
-        '<!doctype html><meta charset="utf-8"><body style="font-family:sans-serif;color:#222;padding:16px"><h2>FFmpeg (GPL)</h2><p>Kildekode: https://ffmpeg.org</p><h2>Tauri (MIT og Apache-2.0)</h2><p>Medfølger i appen.</p></body>',
+        '<!doctype html><meta charset="utf-8"><body style="font-family:sans-serif;color:#edf0f7;background:#0e1321;padding:16px"><h2>FFmpeg (GPL)</h2><p>Kildekode: https://ffmpeg.org</p><h2>Tauri (MIT og Apache-2.0)</h2><p>Medfølger i appen.</p></body>',
     }),
     wait: "adv-licenses-open",
     act: async (page) => {

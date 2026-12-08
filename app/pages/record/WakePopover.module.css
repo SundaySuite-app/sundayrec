@@ -1,23 +1,13 @@
 /*
- * Vekke-popoveren: et lite kort over flisen. Ruller i seg selv — historikken
- * kan bli lang, og popoveren skal aldri vokse ut av stripa.
+ * Innholdet i Vekk-panelet under flisene. Panelet (StripTiles) er kortet og
+ * ruller; her er bare rekkefølgen og luft.
  */
 
 .pop {
   display: flex;
   flex-direction: column;
   gap: var(--sp-4);
-  width: 340px;
-  max-width: calc(100vw - 2 * var(--sp-6));
-  max-height: 380px;
-  overflow-y: auto;
-  padding: var(--sp-4);
-  border-radius: var(--r);
-  background: var(--raised);
-  border: 1px solid var(--line-2);
-  box-shadow: var(--shadow-toast);
   text-align: start;
-  animation: rise var(--dur) var(--ease-out);
 }
 
 .section {
@@ -28,6 +18,7 @@
 
 .row {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--sp-2);
 }
 
@@ -56,4 +47,15 @@
   font-size: var(--fs-sm);
   color: var(--ink);
   font-weight: 600;
+}
+
+.advice {
+  font-size: var(--fs-sm);
+  color: var(--ink-2);
+}
+
+.adviceSummary {
+  cursor: pointer;
+  color: var(--ink);
+  margin-block-end: var(--sp-2);
 }

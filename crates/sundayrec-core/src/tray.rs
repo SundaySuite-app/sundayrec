@@ -151,6 +151,28 @@ pub fn with_status_badge(rgba: &[u8], width: u32, height: u32, badge: [u8; 3]) -
     out
 }
 
+/// The menubar glyph's colour on macOS for a [`TrayIcon`] variant, or `None`
+/// for [`TrayIcon::Idle`]: idle is a TEMPLATE image (macOS paints it white or
+/// black to match the other menubar icons), while recording paints the whole
+/// glyph red and a problem paints it amber — a template can't carry colour.
+pub fn menubar_tint(icon: TrayIcon) -> Option<[u8; 3]> {
+    badge_rgb(icon)
+}
+
+/// Repaint every pixel of an RGBA glyph in `rgb`, keeping its alpha (the
+/// glyph's shape and antialiasing). Returns the input unchanged when `rgba` is
+/// not a whole number of pixels — a malformed asset must never panic the tray.
+pub fn tint_glyph(rgba: &[u8], rgb: [u8; 3]) -> Vec<u8> {
+    if !rgba.len().is_multiple_of(4) {
+        return rgba.to_vec();
+    }
+    rgba.as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|px| [rgb[0], rgb[1], rgb[2], px[3]])
+        .collect()
+}
+
 /// The tooltip text. Mirrors `tray.ts` `updateTooltip`: a base line plus, when a
 /// next recording is known, a "Neste opptak: <label>" line.
 pub fn tooltip(state: &TrayState, lang: Lang) -> String {
@@ -351,6 +373,27 @@ pub fn format_next_label(iso: Option<&str>, lang: Lang) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tint_keeps_the_shape_and_changes_only_the_colour() {
+        let glyph = [255, 255, 255, 0, 255, 255, 255, 128, 255, 255, 255, 255];
+        let red = tint_glyph(&glyph, [0xE5, 0x39, 0x35]);
+        assert_eq!(
+            red,
+            vec![
+                0xE5, 0x39, 0x35, 0, 0xE5, 0x39, 0x35, 128, 0xE5, 0x39, 0x35, 255
+            ]
+        );
+        // A malformed buffer comes back untouched instead of panicking.
+        assert_eq!(tint_glyph(&[1, 2, 3], [9, 9, 9]), vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn the_menubar_glyph_is_a_template_only_when_idle() {
+        assert_eq!(menubar_tint(TrayIcon::Idle), None);
+        assert_eq!(menubar_tint(TrayIcon::Recording), Some([0xE5, 0x39, 0x35]));
+        assert!(menubar_tint(TrayIcon::Error).is_some());
+    }
 
     fn actions(items: &[TrayItem]) -> Vec<TrayAction> {
         items

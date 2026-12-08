@@ -193,7 +193,7 @@ test.describe("«Test vekking» — F1-R3/W6", () => {
       settings: SETTLED_SETTINGS,
       goto: "plan",
     });
-    await page.getByTestId("strip-wake-more").click();
+    await page.getByTestId("strip-tile-wake").click();
 
     // Ingen historikk ennå — den ærlige tomtilstanden, ikke en tom liste som
     // ser ut som en lastefeil.
@@ -236,7 +236,7 @@ test.describe("«Test vekking» — F1-R3/W6", () => {
       settings: SETTLED_SETTINGS,
       goto: "plan",
     });
-    await page.getByTestId("strip-wake-more").click();
+    await page.getByTestId("strip-tile-wake").click();
 
     await page.getByTestId("strip-wake-test").click();
     await expect(page.getByTestId("strip-wake-test-word")).toContainText(
@@ -256,7 +256,7 @@ test.describe("«Test vekking» — F1-R3/W6", () => {
       settings: SETTLED_SETTINGS,
       goto: "plan",
     });
-    await page.getByTestId("strip-wake-more").click();
+    await page.getByTestId("strip-tile-wake").click();
 
     await expect(page.getByTestId("strip-wake-test")).toBeEnabled();
     await emit(page, "recording-overlay-stop", { state: "recording" });
@@ -298,7 +298,7 @@ test.describe("«Test vekking» — F1-R3/W6", () => {
       settings: SETTLED_SETTINGS,
       goto: "plan",
     });
-    await page.getByTestId("strip-wake-more").click();
+    await page.getByTestId("strip-tile-wake").click();
 
     await expect(page.getByTestId("strip-wake-history-empty")).toHaveCount(0);
     const list = page.getByTestId("strip-wake-history-list");
