@@ -110,7 +110,7 @@ test.describe("lydarket", () => {
       .toEqual({ x32: { channelL: 4, channelR: 5 } });
 
     // Mappe: Rusts egen velger, svaret ER det som ble lagret.
-    await page.getByTestId("sheet-more-toggle").click();
+    // Arket er alltid åpent: mappe og kvalitet står uten «Mer».
     await expect(page.getByTestId("folder-path")).toHaveText(
       "/Users/frivillig/SundayRec",
     );

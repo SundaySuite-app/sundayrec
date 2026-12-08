@@ -81,7 +81,8 @@ test.describe("telemetry preview", () => {
 
     // With consent ON, the honest claim is the strong one.
     await expect(page.getByTestId("dialog-message")).toHaveText(
-      "Dette er nøyaktig det som sendes neste gang.",
+      // Samtykkesetningen flyttet hit fra stripa (detaljrunde 12-07).
+      "Anonyme tall om hva som virker og hva som feiler. Aldri lyd, navn eller filer. Dette er nøyaktig det som sendes neste gang.",
     );
   });
 
@@ -182,7 +183,8 @@ test.describe("telemetry preview", () => {
     const hint = page.getByTestId("dialog-message");
     await expect(hint).not.toContainText("Ingenting å sende akkurat nå.");
     await expect(hint).toHaveText(
-      "Dette er nøyaktig det som sendes neste gang.",
+      // Samtykkesetningen flyttet hit fra stripa (detaljrunde 12-07).
+      "Anonyme tall om hva som virker og hva som feiler. Aldri lyd, navn eller filer. Dette er nøyaktig det som sendes neste gang.",
     );
   });
 

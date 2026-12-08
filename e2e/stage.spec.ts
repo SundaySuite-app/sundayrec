@@ -113,13 +113,17 @@ test.describe("TA OPP i hvile", () => {
       .toBe(false);
     await expect(page.getByTestId("camera-stage")).toHaveCount(0);
     await expect(page.getByTestId("record-camera-more")).toHaveCount(0);
-    // Tilbake til midten — og kameraknappen flyttet seg aldri.
+    // Tilbake til midten. Kameraknappen sitter i kildepillen og følger
+    // kolonnen sidelengs, men står på samme høyde og rett etter kilden.
     await expect.poll(centred).toBeLessThan(2);
     const toggleAfter = (await page
       .getByTestId("record-camera-toggle")
       .boundingBox())!;
-    expect(Math.round(toggleAfter.x)).toBe(Math.round(toggleBox.x));
     expect(Math.round(toggleAfter.y)).toBe(Math.round(toggleBox.y));
+    const chip = (await page
+      .getByTestId("record-change-source")
+      .boundingBox())!;
+    expect(Math.abs(toggleAfter.x - (chip.x + chip.width))).toBeLessThan(2);
   });
 
   test("pilen på kameraknappen åpner valg av kamera og egen lydfil", async ({

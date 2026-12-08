@@ -333,9 +333,8 @@ test.describe("opptaksoverlegget", () => {
 
     await expect(page.getByTestId("recording-overlay")).toBeVisible();
     await expect(page.getByTestId("overlay-timer")).toBeVisible();
-    await expect(page.getByTestId("overlay-device")).toHaveText(
-      "Behringer X32",
-    );
+    // Kildenavnet står ikke i overlegget lenger (detaljrunde 12-07): bare tid og stopp.
+    await expect(page.getByTestId("overlay-device")).toHaveCount(0);
   });
 
   // «Hold» (E6) erstatter bekreftelsesdialogen: den røde knappen må holdes inne
@@ -1775,10 +1774,6 @@ test.describe("kamerabildet i opptaksoverlegget", () => {
     await expect(frame).toHaveAttribute(
       "style",
       /--rec-video-ar:\s*1920 \/ 1080/,
-    );
-    // Brikka står fortsatt der og navngir enheten — bildet erstatter den ikke.
-    await expect(page.getByTestId("overlay-camera")).toContainText(
-      "Logitech BRIO",
     );
     // …og dette er ÉN økt: overlegget åpnet ikke et kamera selv.
     expect((await cameraCalls(page)).starts).toBe(1);
