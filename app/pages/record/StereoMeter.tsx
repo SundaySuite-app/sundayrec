@@ -56,6 +56,14 @@ export interface StereoMeterProps {
   testId?: string;
 }
 
+/**
+ * Så lenge kan kilden tie før stolpene slutter å tro på siste nivå. Pakkene
+ * kommer ~30 i sekundet, så et helt sekund uten betyr at strømmen er borte,
+ * ikke at rommet er stille. Under et opptak skjer det mens motoren kobler til
+ * lydkortet igjen — og en stolpe som ble stående, så ut som lyd som kom inn.
+ */
+const STALE_MS = 1000;
+
 const DEFAULT_PICK: VuPick = { mode: "stereo", chL: 0, chR: 1 };
 
 /** Alle pakker som `VuSource` — den delte VU-strømmen pakket som kilde. */
@@ -141,7 +149,17 @@ export function StereoMeter({
         setMono(nextMono);
       }
     });
+    const watch = setInterval(() => {
+      if (!seen || performance.now() - last <= STALE_MS) return;
+      seen = false;
+      left.reset();
+      right.reset();
+      paint(coverL.current, VU_FLOOR_DB);
+      paint(coverR.current, VU_FLOOR_DB);
+      setFeed("idle");
+    }, STALE_MS / 2);
     return () => {
+      clearInterval(watch);
       release();
     };
   }, [off, live, deviceName, vertical]);

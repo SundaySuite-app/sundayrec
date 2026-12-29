@@ -278,6 +278,36 @@ test.describe("opptaksoverlegget", () => {
     await expect(page.getByTestId("banner-recording-error")).toHaveCount(0);
   });
 
+  test("måleren faller til bunn når nivåene slutter å komme under opptak", async ({
+    page,
+  }) => {
+    // Lydkortet falt ut og motoren kobler til igjen: da sendes det ingen
+    // nivåer, og en stolpe som ble stående så ut som lyd som ennå kom inn.
+    await spyEvents(page);
+    await boot(page, { fixtures: FIXTURES, settings: CHOSEN, goto: "record" });
+    await page.getByTestId("record-start").click();
+    await expect(page.getByTestId("recording-overlay")).toBeVisible();
+    await emit(page, "recording-levels", {
+      peak_db_left: -6,
+      peak_db_right: -6,
+    });
+    const meter = page
+      .getByTestId("recording-overlay")
+      .locator("[data-feed]")
+      .first();
+    await expect(meter).toHaveAttribute("data-feed", "live");
+    await expect(meter).toHaveAttribute("data-feed", "idle", { timeout: 4000 });
+    const covers = await meter
+      .locator("span > span > span")
+      .evaluateAll((els) =>
+        els
+          .map((el) => (el as HTMLElement).style)
+          .map((c) => c.width || c.height),
+      );
+    expect(covers.length).toBeGreaterThan(0);
+    for (const c of covers) expect(c).toBe("100%");
+  });
+
   test("gjenkobling og stillhet er TO varsler, ikke ett som sletter det andre", async ({
     page,
   }) => {
