@@ -112,6 +112,19 @@ fn keep_stored_save_folder(stored: &Settings, incoming: &mut Settings) {
     incoming.save_folder = stored.save_folder.clone();
 }
 
+/// One read-change-write of the settings row at a time. Each writer loads the whole
+/// row, changes its own fields and writes it back; two at once would let the second
+/// put back what the first had just changed (a folder picked while the page saves).
+static WRITING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Change some fields of the stored settings, nothing in between.
+pub async fn update(pool: &SqlitePool, change: impl FnOnce(&mut Settings)) -> AppResult<Settings> {
+    let _one = WRITING.lock().await;
+    let mut stored = load(pool).await?;
+    change(&mut stored);
+    save(pool, stored).await
+}
+
 /// `settings_save` from the renderer: [`save`], except that the stored save
 /// folder ([`keep_stored_save_folder`]) and the stored intro and outro clips
 /// ([`keep_stored_clips`]) are kept whatever the renderer sent.
@@ -166,6 +179,7 @@ pub async fn save_patch_from_renderer(
             "settings_patch_invalid: expected an object of settings fields".into(),
         ));
     };
+    let _one = WRITING.lock().await;
     let stored = load(pool).await?;
     let merged = overlay_patch(&stored, patch)?;
     save_from_renderer(pool, merged).await
@@ -183,9 +197,7 @@ pub async fn pick_save_folder(
     vet: FolderVet,
 ) -> AppResult<Settings> {
     vet_off_runtime(vet, folder).await?;
-    let mut stored = load(pool).await?;
-    stored.save_folder = Some(folder.to_string());
-    save(pool, stored).await
+    update(pool, |stored| stored.save_folder = Some(folder.to_string())).await
 }
 
 /// Run `vet` on the blocking pool ([`crate::util::off_runtime`]): it
@@ -246,8 +258,6 @@ mod tests {
     #[test]
     fn unreadable_settings_become_defaults_only_where_that_is_the_safe_answer() {
         const ALLOWED: &[&str] = &[
-            // A volunteer who presses record gets a recording, whatever the database says.
-            "commands/recorder.rs",
             // Only looks and reports; the ffmpeg and disk checks still mean something.
             "preflight/mod.rs",
             // The default makes the separate file: one too many beats one too few.
@@ -288,6 +298,36 @@ mod tests {
         }
         found.sort();
         assert_eq!(found, ALLOWED);
+    }
+
+    /// A page that saves while a folder is being picked: both changes stand.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn writers_at_the_same_time_do_not_undo_each_other() {
+        let (pool, _d) = temp_pool().await;
+        for round in 0..25 {
+            let folder = format!("/Volumes/Rig/{round}");
+            let patch = serde_json::json!({ "reminderMinutes": 5 + round });
+            let (a, b) = tokio::join!(
+                tokio::spawn({
+                    let pool = pool.clone();
+                    let folder = folder.clone();
+                    async move { pick_save_folder(&pool, &folder, |_| Ok(())).await }
+                }),
+                tokio::spawn({
+                    let pool = pool.clone();
+                    async move { save_patch_from_renderer(&pool, patch).await }
+                }),
+            );
+            a.unwrap().unwrap();
+            b.unwrap().unwrap();
+            let now = load(&pool).await.unwrap();
+            assert_eq!(
+                now.save_folder.as_deref(),
+                Some(folder.as_str()),
+                "round {round}"
+            );
+            assert_eq!(now.reminder_minutes, 5 + round, "round {round}");
+        }
     }
 
     #[tokio::test]

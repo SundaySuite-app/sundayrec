@@ -169,16 +169,15 @@ pub(crate) fn plan_manual_in(
 ///
 /// The folder + clock lines are `recorder::opts::build_opts`' own two, copied
 /// rather than called so the request→opts mapping lives ONCE, in the tested
-/// function above. The settings load keeps the old planner's
-/// `unwrap_or_default()` on purpose: before this change the plan was its own
-/// IPC call with exactly that fallback, and a start must not begin failing
-/// where it used to plan.
+/// function above. Settings that cannot be read fail the start here, with that
+/// error: factory settings name no microphone, and [`start_recording_impl`]
+/// reads the same settings again right after and stops there anyway.
 async fn plan_manual(
     app: &AppHandle,
     pool: &sqlx::SqlitePool,
     request: &ManualStartRequest,
 ) -> AppResult<RecordingOpts> {
-    let s = settings::load(pool).await.unwrap_or_default();
+    let s = settings::load(pool).await?;
     let folder = crate::save_folder::resolve(app, s.save_folder.as_deref())?;
     plan_manual_in(&folder, &s, request, chrono::Local::now().naive_local())
 }
