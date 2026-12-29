@@ -10,4 +10,11 @@ import type { ObservedWake } from "./ObservedWake";
  * embed produces a broken relative import path; commands returning core types
  * separately are the codebase convention).
  */
-export type WakeStatus = { expectedWakes: Array<string>, observedWakes: Array<ObservedWake>, hasMismatch: boolean, onBattery: boolean | null, standbyEnabled: boolean | null, };
+export type WakeStatus = { expectedWakes: Array<string>, observedWakes: Array<ObservedWake>, hasMismatch: boolean, onBattery: boolean | null, standbyEnabled: boolean | null, 
+/**
+ * Did the OS accept the layout the CURRENT plan needs? `None` = nothing to
+ * wake for. From [`WakeEngine::armed_for`], filled in by the `wake_verify`
+ * command: `expected_wakes` is only what the plan WANTS, and the strip
+ * promised «the machine wakes at 10:50» off that alone.
+ */
+armed: boolean | null, };

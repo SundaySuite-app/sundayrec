@@ -50,9 +50,19 @@ pub fn wake_capabilities() -> WakeCapabilities {
 
 /// Compare the OS-scheduled wakes against what the current schedule expects.
 #[tauri::command]
-pub async fn wake_verify(db: State<'_, Db>) -> AppResult<WakeStatus> {
-    let expected = expected_wakes(&db.pool).await?;
-    Ok(verify_scheduled_wakes(&expected).await)
+pub async fn wake_verify(
+    engine: State<'_, WakeEngine>,
+    db: State<'_, Db>,
+) -> AppResult<WakeStatus> {
+    let s = settings::load(&db.pool).await?;
+    let now = Local::now().naive_local();
+    let upcoming = upcoming_for_wake(&s, now);
+    let expected = wake_points(&upcoming, now, WAKE_LEAD_MINUTES);
+    let mut status = verify_scheduled_wakes(&expected).await;
+    // Read AFTER the (cached, up to five minutes old) OS answer: a wake that was
+    // registered a second ago must not wait for the cache to expire.
+    status.armed = engine.armed_for(&upcoming, now).0;
+    Ok(status)
 }
 
 /// (Re)register OS wake timers for the upcoming schedule now. User-initiated, so
@@ -148,18 +158,6 @@ fn upcoming_for_wake(
     upcoming_dates(s.active_slots(), now, WAKE_HORIZON_DAYS)
 }
 
-/// The wake points we expect the OS to have scheduled, derived from the current
-/// schedule (upcoming starts minus the lead).
-async fn expected_wakes(pool: &sqlx::SqlitePool) -> AppResult<Vec<chrono::NaiveDateTime>> {
-    let s = settings::load(pool).await?;
-    let now = Local::now().naive_local();
-    Ok(wake_points(
-        &upcoming_for_wake(&s, now),
-        now,
-        WAKE_LEAD_MINUTES,
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -209,7 +207,7 @@ mod tests {
 
     #[test]
     fn wake_verify_expects_nothing_when_auto_record_is_off() {
-        // The `expected_wakes` site (the `wake_verify` command). Raw
+        // The `wake_verify` site. Raw
         // `settings.slots` here made verification report the wakes it had itself
         // cancelled as MISSING — an honest OS blamed for the app's own
         // bookkeeping.

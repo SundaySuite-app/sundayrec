@@ -94,6 +94,7 @@ async function bootHealth(
         hasMismatch: false,
         onBattery: null,
         standbyEnabled: null,
+        armed: true,
       },
       plan_test_start: fn(
         `() => { window.__calls.push("plan_test_start"); return window.__testAnswer || { ok: true, startAt: "2099-01-04T11:02:00", reason: null }; }`,

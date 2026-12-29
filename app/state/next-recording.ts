@@ -142,7 +142,9 @@ async function refreshWakeArmed(reason: WakeRefreshReason): Promise<void> {
   } else {
     try {
       const status = await window.api.wakeVerifyScheduled();
-      wakeArmed = (status?.expectedWakes?.length ?? 0) > 0;
+      // `expectedWakes` er hva planen VIL ha. Løftet «vekkes automatisk» skal
+      // bare gis når vekkingen er registrert, som planhelsen alt krever.
+      wakeArmed = status?.armed ?? null;
     } catch (err) {
       console.warn("[next-recording] wake_verify failed:", err);
       wakeArmed = null;
