@@ -332,9 +332,9 @@ pub async fn check(app: &AppHandle, engine: &UpdateEngine) -> AppResult<UpdateSt
         return Ok(s);
     }
 
-    engine.set(UpdateStatus::Checking);
-
+    // Before «checking» is shown: a failure here returns, and nothing would take it down.
     let updater = channel_updater(app, current_channel(app).await)?;
+    engine.set(UpdateStatus::Checking);
 
     let next = match updater.check().await {
         Ok(Some(update)) => {

@@ -190,6 +190,26 @@ struct TrayView {
     lang: Lang,
 }
 
+impl TrayView {
+    /// Take on a language: the «next recording» row carries a weekday, so it has to
+    /// be written again too — it only came in with the scheduler's own event.
+    fn relabel(&mut self, lang: Lang, next: Option<chrono::NaiveDateTime>) {
+        self.lang = lang;
+        self.state.next_recording_label = next_label(next, lang);
+    }
+}
+
+fn next_label(next: Option<chrono::NaiveDateTime>, lang: Lang) -> Option<String> {
+    let iso = next.map(|at| at.format("%Y-%m-%dT%H:%M:%S").to_string());
+    format_next_label(iso.as_deref(), lang)
+}
+
+/// The scheduler's own idea of the next start.
+fn next_start<R: Runtime>(app: &AppHandle<R>) -> Option<chrono::NaiveDateTime> {
+    app.try_state::<crate::scheduler::SchedulerEngine>()
+        .and_then(|s| s.next_recording())
+}
+
 impl<R: Runtime> TrayController<R> {
     /// Re-render the menu + tooltip + icon for `view`. Best-effort: a failed
     /// menu build logs and leaves the previous menu in place rather than
@@ -329,7 +349,7 @@ pub fn set_lang<R: Runtime>(app: &AppHandle<R>, lang: Lang) {
         if guard.lang == lang {
             return;
         }
-        guard.lang = lang;
+        guard.relabel(lang, next_start(app));
         guard.clone()
     };
     ctl.render(app, &next);
@@ -413,6 +433,9 @@ pub fn wire_state_sources<R: Runtime>(app: &AppHandle<R>) {
         let label = format_next_label(iso.as_deref(), lang);
         update(&h, |s| s.next_recording_label = label);
     });
+    // The scheduler starts before the tray: its first event may already have gone.
+    let label = next_label(next_start(app), current_lang(app));
+    update(app, |s| s.next_recording_label = label);
 }
 
 /// The tray's current language (Norwegian when the tray isn't installed).
@@ -475,6 +498,29 @@ mod tests {
         for done in ["idle", "stopped", "failed", "something-new"] {
             assert!(!state_is_live(done), "{done} must not read as live");
         }
+    }
+
+    #[test]
+    fn a_change_of_language_rewrites_the_next_recording_row() {
+        let at = chrono::NaiveDate::from_ymd_opt(2027, 1, 3)
+            .unwrap()
+            .and_hms_opt(11, 0, 0)
+            .unwrap();
+        let mut view = TrayView {
+            state: TrayState::default(),
+            lang: Lang::No,
+        };
+        view.relabel(Lang::No, Some(at));
+        let norwegian = view.state.next_recording_label.clone();
+        view.relabel(Lang::En, Some(at));
+        assert_eq!(view.lang, Lang::En);
+        assert_eq!(
+            view.state.next_recording_label.as_deref(),
+            Some("Sun 11:00")
+        );
+        assert_ne!(view.state.next_recording_label, norwegian);
+        view.relabel(Lang::En, None);
+        assert_eq!(view.state.next_recording_label, None);
     }
 
     #[test]
