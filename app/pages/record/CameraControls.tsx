@@ -7,7 +7,7 @@
  * (`videoDeviceName`) og «egen lydfil» (`keepSeparateAudio`).
  */
 
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 
 import { t, tDyn, tf } from "../../i18n";
 import { confirmIfRecordingImminent } from "../../settings/guards";
@@ -62,7 +62,7 @@ export function CameraControls({
   }, [open, on]);
 
   // Utenfor-klikk og Esc lukker popoveren.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     const onDown = (event: PointerEvent): void => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);

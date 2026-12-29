@@ -17,7 +17,7 @@
  */
 
 import type { RefObject } from "preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 
 import { openCurtainId } from "./Curtain/curtain-core";
 
@@ -45,7 +45,9 @@ export function useSheetBehavior({
 }: SheetBehaviorOptions): void {
   const opener = useRef<HTMLElement | null>(null);
 
-  useEffect(() => {
+  // `useLayoutEffect`: lytteren må stå i samme stund som arket vises. En vanlig
+  // effekt kjører først etter neste tegning, og et raskt Esc gikk da tapt.
+  useLayoutEffect(() => {
     if (!open) return;
     opener.current = document.activeElement as HTMLElement | null;
     initialFocus.current?.focus();

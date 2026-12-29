@@ -228,6 +228,37 @@ test.describe("«Lyd»-gardinet", () => {
     );
   });
 
+  test("et Escape i samme øyeblikk som gardinet åpnes, går ikke tapt", async ({
+    page,
+  }) => {
+    await openEditor(page);
+    // Alt i én oppgave i nettleseren: ingen tegning rekker å komme mellom
+    // åpningen og tasten. Lytteren må stå idet gardinet er åpent.
+    const opened = await page.evaluate(async () => {
+      const by = (id: string): HTMLElement =>
+        document.querySelector(`[data-testid="${id}"]`) as HTMLElement;
+      by("editor-sound-open").click();
+      for (let i = 0; i < 50; i++) {
+        if (by("editor-sound-curtain").dataset.open === "true") break;
+        await Promise.resolve();
+      }
+      const open = by("editor-sound-curtain").dataset.open;
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      return open;
+    });
+    expect(opened).toBe("true");
+    await expect(page.getByTestId("editor-sound-curtain")).toHaveAttribute(
+      "data-open",
+      "false",
+    );
+  });
+
   test("Auto-nivå og Juster i gardinet er de samme valgene som i raden", async ({
     page,
   }) => {

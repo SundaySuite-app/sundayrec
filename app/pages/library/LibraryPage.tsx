@@ -64,7 +64,7 @@
 
 import type { OpenedRecording } from "@legacy/bindings/OpenedRecording";
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 
 import type { TrashEntry } from "@lib/pages/trash-core";
 import { trashedPaths, withoutTrashed } from "@lib/pages/trash-core";
@@ -633,7 +633,7 @@ function Details({
 
   // Fokus inn når panelet åpnes (ikke når et annet valg bytter innholdet), og Esc lukker det —
   // med fokus tilbake på raden som var valgt. Et spørsmål (sletting) eller et gardin over eier Esc.
-  useEffect(() => {
+  useLayoutEffect(() => {
     closeRef.current?.focus();
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
