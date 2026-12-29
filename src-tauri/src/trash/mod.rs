@@ -678,6 +678,87 @@ pub fn list(save_dir: &Path) -> Vec<TrashEntry> {
     out
 }
 
+/// Where a companion file goes back to. Normally where it came from; but when the
+/// recording had to land under another name (a new recording has taken the old
+/// one), it follows the recording. Left on the old name, a cuts draft would open
+/// on somebody else's recording.
+fn companion_target(original: &str, landed: &str, companion: &str) -> String {
+    let moved = || {
+        let (_, old_stem) = dir_stem(Path::new(original))?;
+        let (dir, new_stem) = dir_stem(Path::new(landed))?;
+        let name = Path::new(companion).file_name()?.to_str()?;
+        let suffix = name.strip_prefix(&old_stem)?;
+        Some(
+            dir.join(format!("{new_stem}{suffix}"))
+                .to_string_lossy()
+                .into_owned(),
+        )
+    };
+    if original == landed {
+        return companion.to_string();
+    }
+    moved().unwrap_or_else(|| companion.to_string())
+}
+
+/// Every folder whose trash may hold something: the save folder in use, then each
+/// folder a known recording was saved in. A trash lives in the save folder of its
+/// day, so after a change of folder the old one was forgotten: its deleted
+/// recordings came back in the library as rows without a file, could not be put
+/// back, and were never cleared away. `recording_files` are the history's own
+/// paths — a trashed recording keeps its row, so its folder is always among them.
+pub fn trash_homes(save_dir: &Path, recording_files: &[String]) -> Vec<PathBuf> {
+    let mut homes = vec![save_dir.to_path_buf()];
+    for file in recording_files {
+        let Some(dir) = Path::new(file).parent().filter(|d| is_plain_absolute(d)) else {
+            continue;
+        };
+        if !homes.iter().any(|h| same_place(h, dir)) {
+            homes.push(dir.to_path_buf());
+        }
+    }
+    let mut first = true;
+    homes.retain(|h| std::mem::take(&mut first) || trash_dir(h).is_dir());
+    homes
+}
+
+/// [`list`] over every home, newest first.
+pub fn list_all(homes: &[PathBuf]) -> Vec<TrashEntry> {
+    let mut out: Vec<TrashEntry> = homes.iter().flat_map(|h| list(h)).collect();
+    out.sort_by(|a, b| b.deleted_at.total_cmp(&a.deleted_at));
+    out
+}
+
+/// [`restore`] from whichever home holds the entry.
+pub fn restore_from(homes: &[PathBuf], id: &str) -> AppResult<TrashEntry> {
+    for home in homes {
+        match restore(home, id) {
+            Err(AppError::NotFound { .. }) => {}
+            other => return other,
+        }
+    }
+    Err(AppError::NotFound {
+        entity: "trash entry",
+        id: id.to_string(),
+    })
+}
+
+/// [`purge`] in every home. What was destroyed is always returned, with the first
+/// failure beside it: the history rows of the destroyed ones must go either way.
+pub fn purge_all(homes: &[PathBuf], ids: &[String]) -> (Vec<TrashEntry>, Option<AppError>) {
+    let mut doomed = Vec::new();
+    let mut failed = None;
+    for home in homes {
+        match purge(home, ids) {
+            Ok(d) => doomed.extend(d),
+            Err(e) => {
+                tracing::warn!("trash: could not purge in {}: {e}", home.display());
+                failed.get_or_insert(e);
+            }
+        }
+    }
+    (doomed, failed)
+}
+
 /// Restore one entry to where it came from.
 ///
 /// A path that is occupied again — the operator re-recorded over the same
@@ -709,7 +790,10 @@ pub fn restore(save_dir: &Path, id: &str) -> AppResult<TrashEntry> {
     // and the entry stays in the trash rather than being half-emptied.
     let landed = restore_one(&entry.trashed_path, &entry.original_path).map_err(AppError::Io)?;
     for item in &entry.related {
-        if let Err(e) = restore_one(&item.trashed_path, &item.original_path) {
+        if let Err(e) = restore_one(
+            &item.trashed_path,
+            &companion_target(&entry.original_path, &landed, &item.original_path),
+        ) {
             tracing::warn!("trash: could not restore {}: {e}", item.original_path);
         }
     }
@@ -1007,6 +1091,15 @@ fn remove_files_of(entry: &TrashEntry) -> bool {
     all_gone
 }
 
+/// The files the history knows about — [`trash_homes`]'s second argument.
+pub async fn history_files(pool: &sqlx::SqlitePool) -> AppResult<Vec<String>> {
+    Ok(store::list_recordings(pool)
+        .await?
+        .into_iter()
+        .map(|r| r.file_path)
+        .collect())
+}
+
 /// Drop the history rows of entries that were just destroyed — the moment a
 /// recording stops existing. An entry journalled with its row id deletes THAT
 /// row; an older one (no id) can only be matched by path.
@@ -1058,6 +1151,57 @@ mod tests {
                 kind.suffix()
             );
         }
+    }
+
+    /// The save folder is changed after something was deleted: the old trash is still
+    /// listed, restorable and emptied — the history knows where it is.
+    #[test]
+    fn the_trash_of_the_previous_save_folder_is_still_found() {
+        let (old, media) = fixture();
+        let new = tempfile::tempdir().unwrap();
+        let file = media.to_string_lossy().into_owned();
+        let rows = [("rec-1".to_string(), file.clone())];
+        let id = move_rows_into_trash(old.path(), &rows).unwrap()[0]
+            .id
+            .clone();
+
+        let homes = trash_homes(new.path(), std::slice::from_ref(&file));
+        assert_eq!(homes.len(), 2, "{homes:?}");
+        assert_eq!(list_all(&homes).len(), 1);
+        assert_eq!(restore_from(&homes, &id).unwrap().original_path, file);
+        assert!(media.exists());
+        assert!(matches!(
+            restore_from(&homes, &id),
+            Err(AppError::NotFound { .. })
+        ));
+
+        move_rows_into_trash(old.path(), &rows).unwrap();
+        let (gone, failed) = purge_all(&homes, &[]);
+        assert_eq!(gone.len(), 1);
+        assert!(failed.is_none());
+        assert!(list_all(&homes).is_empty());
+
+        // A folder that never had a trash is left alone, and gets none.
+        let plain = tempfile::tempdir().unwrap();
+        let other = plain.path().join("x.mp3").to_string_lossy().into_owned();
+        assert_eq!(trash_homes(new.path(), &[other]).len(), 1);
+    }
+
+    /// A new recording has taken the old name: the restored one lands beside it, and
+    /// its cuts must follow it — not lie down on the new recording.
+    #[test]
+    fn restored_companions_follow_a_recording_that_got_a_new_name() {
+        let (dir, media) = fixture();
+        let id = move_into_trash(dir.path(), &[media.to_string_lossy().into_owned()]).unwrap()[0]
+            .id
+            .clone();
+        fs::write(&media, b"another recording").unwrap();
+
+        let back = restore(dir.path(), &id).unwrap();
+        let landed = PathBuf::from(&back.original_path);
+        assert_ne!(landed, media);
+        assert_eq!(sidecars_of(&landed).len(), SIDECAR_SUFFIXES.len());
+        assert!(sidecars_of(&media).is_empty());
     }
 
     #[test]
