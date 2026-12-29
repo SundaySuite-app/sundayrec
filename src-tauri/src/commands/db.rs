@@ -81,7 +81,7 @@ pub struct PruneSummary {
 /// og `move_into_trash` gir opp hele kallet på første flytting som nekter.
 #[tauri::command]
 pub async fn recordings_prune(app: AppHandle, db: State<'_, Db>) -> AppResult<PruneSummary> {
-    let s = settings::load(&db.pool).await.unwrap_or_default();
+    let s = settings::load(&db.pool).await?;
     let days = s.auto_delete_days as i64;
 
     if days <= 0 {

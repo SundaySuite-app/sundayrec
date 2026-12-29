@@ -419,13 +419,14 @@ pub fn check(raw: &str, policy: PathPolicy<'_>) -> AppResult<()> {
 /// `<Documents>/SundayRec` — via [`crate::save_folder::resolve`], the same
 /// resolver the recorder itself uses, so a root-scoped guard and the recorder
 /// can never disagree about where recordings live. Errs (fail CLOSED) when no
-/// root can be resolved — the pre-R3 fallback was a RELATIVE `./SundayRec`,
+/// root can be resolved, or when the settings cannot be read (the default folder
+/// is then a guess, not the root) — the pre-R3 fallback was a RELATIVE `./SundayRec`,
 /// which would have scoped the guard to the process working directory.
 pub async fn recordings_root<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     db: &crate::db::Db,
 ) -> crate::error::AppResult<PathBuf> {
-    let settings = crate::settings::load(&db.pool).await.unwrap_or_default();
+    let settings = crate::settings::load(&db.pool).await?;
     crate::save_folder::resolve(app, settings.save_folder.as_deref())
 }
 

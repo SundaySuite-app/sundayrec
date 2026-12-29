@@ -747,7 +747,11 @@ pub fn resolve_disk_probe_path(
 /// Read the free disk space for the configured save folder.
 #[tauri::command]
 pub async fn get_disk_space(app: AppHandle, db: State<'_, Db>) -> AppResult<DiskSpace> {
-    let s = settings::load(&db.pool).await.unwrap_or_default();
+    // An unreadable setting says nothing about the disk: answer «unknown» rather
+    // than the free space of a folder nobody records into.
+    let Ok(s) = settings::load(&db.pool).await else {
+        return Ok(DiskSpace { free_bytes: None });
+    };
     let documents = crate::save_folder::documents_dir(&app);
     let probe = resolve_disk_probe_path(s.save_folder.as_deref(), documents, |p| p.exists());
     Ok(DiskSpace {

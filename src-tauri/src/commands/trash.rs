@@ -23,7 +23,9 @@ use crate::trash::{self, TrashEntry};
 /// `.sundayrec-trash` inside whatever the process's working directory is —
 /// the caller is about to move a recording somewhere.
 async fn save_dir(app: &AppHandle, db: &State<'_, Db>) -> AppResult<std::path::PathBuf> {
-    let s = settings::load(&db.pool).await.unwrap_or_default();
+    // Unreadable settings are an error too: the default folder's trash is a
+    // DIFFERENT trash, and a recording moved there would be lost to the app.
+    let s = settings::load(&db.pool).await?;
     crate::save_folder::resolve(app, s.save_folder.as_deref())
 }
 

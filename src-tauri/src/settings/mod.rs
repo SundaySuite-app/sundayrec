@@ -240,6 +240,56 @@ mod tests {
         Err(AppError::Validation("save_folder_test: refused".into()))
     }
 
+    /// «Could not read the settings» must not quietly become «factory settings»:
+    /// an empty plan skipped a due recording, and the default folder is another
+    /// trash. The files below fall back ON PURPOSE; a new one has to argue for it.
+    #[test]
+    fn unreadable_settings_become_defaults_only_where_that_is_the_safe_answer() {
+        const ALLOWED: &[&str] = &[
+            // A volunteer who presses record gets a recording, whatever the database says.
+            "commands/recorder.rs",
+            // Only looks and reports; the ffmpeg and disk checks still mean something.
+            "preflight/mod.rs",
+            // The default makes the separate file: one too many beats one too few.
+            "recorder/recovery.rs",
+            // Only the language of a notification.
+            "window.rs",
+        ];
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        walk(&root, &mut files);
+        let mut found = Vec::new();
+        for f in files {
+            let src: String = std::fs::read_to_string(&f)
+                .unwrap()
+                .split_whitespace()
+                .collect();
+            let hit = src
+                .split(concat!("settings::", "load("))
+                .skip(1)
+                .any(|rest| {
+                    let call = rest.split(';').next().unwrap_or("");
+                    call.contains(".await.unwrap_or_default()")
+                });
+            if hit {
+                let rel = f.strip_prefix(&root).unwrap().to_string_lossy();
+                found.push(rel.replace('\\', "/"));
+            }
+        }
+        found.sort();
+        assert_eq!(found, ALLOWED);
+    }
+
     #[tokio::test]
     async fn the_folder_vet_never_runs_on_the_async_runtime() {
         // `#[tokio::test]` is a single-threaded runtime on THIS thread, so a

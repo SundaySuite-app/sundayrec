@@ -412,7 +412,9 @@ pub(super) fn spawn_leftover_sweep(app: AppHandle) {
         let Some(record) = recorded_take(&db.pool).await else {
             return;
         };
-        let settings = settings::load(&db.pool).await.unwrap_or_default();
+        let Ok(settings) = settings::load(&db.pool).await else {
+            return; // the folder is not known: next start asks again
+        };
         let Ok(folder) = crate::save_folder::resolve(&app, settings.save_folder.as_deref()) else {
             return;
         };
