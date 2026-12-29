@@ -695,6 +695,45 @@ fn a_chain_change_racing_a_seek_or_the_end_is_harmless() {
     d.p.close();
 }
 
+/// A source whose reads are slow to start, as ffmpeg's are: commands pile up meanwhile.
+#[derive(Clone)]
+struct SlowToOpen(Synth);
+
+impl PcmOpener for SlowToOpen {
+    type Stream = SynthStream;
+    fn open(&mut self, source_frame: u64) -> io::Result<SynthStream> {
+        std::thread::sleep(Duration::from_millis(150));
+        self.0.open(source_frame)
+    }
+}
+
+/// A jump with a chain change right behind it, both waiting while the producer is busy: the
+/// jump must survive. It was dropped as «an older seek in the burst», and the callback then
+/// waited in silence for a start that never came.
+#[test]
+fn a_seek_followed_by_a_chain_change_in_the_same_burst_still_lands() {
+    let rate = 48_000;
+    let synth = SlowToOpen(Synth {
+        f: sine300,
+        rate,
+        len: 6 * u64::from(rate),
+    });
+    let plan = CutPlan::whole(6.0, rate);
+    let mut d = headless(synth, plan, Chain::default(), rate, 1);
+    d.p.play();
+    // The producer is inside the first (slow) open now.
+    std::thread::sleep(Duration::from_millis(50));
+    let r#gen = d.p.seek_program(2.0);
+    d.p.set_chain(gain_chain(6.0, false));
+    d.until_seeked(r#gen);
+    d.play_paced(9_600);
+    let hi = d.out[d.out.len() - 4_800..]
+        .iter()
+        .fold(0.0f32, |m, v| m.max(v.abs()));
+    assert!((hi - 0.8).abs() < 0.01, "the newest chain plays: {hi}");
+    d.p.close();
+}
+
 /// Real time, the way a sound card asks: 480 frames every 10 ms of the wall clock, while the
 /// chain is changed twice a second and Før/Etter flips every 300 ms. No underrun. (The margin
 /// the producer has is the ring's lead, 0.5 s; this test only needs the machine to keep up with

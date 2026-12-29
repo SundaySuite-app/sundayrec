@@ -217,6 +217,7 @@ export function startPlay(): void {
 
   void (async () => {
     const wasOpen = engineIsOpen();
+    const openedWith = cuts.peek();
     const ok = await openEngine(from);
     // Stoppet, eller startet på nytt, mens lydkortet åpnet.
     if (gen !== playGen || !E.isPlaying) return;
@@ -229,7 +230,9 @@ export function startPlay(): void {
     setPlaybackSource("original");
     watchEngine();
     watchCuts();
-    flushCuts();
+    // Et kutt lagt inn mens lydkortet åpnet, er ikke med i det motoren fikk, og `watchCuts` ser
+    // bare det som kommer etterpå.
+    flushCuts(!wasOpen && cuts.peek() !== openedWith);
     if (wasOpen && Math.abs(engineAt - from) > 0.02) sendSeek(from);
     else engineAt = from;
     // Avspillingen venter ALDRI på kjeden (å måle hele programmet tar minutter på lange filer,
@@ -346,13 +349,13 @@ function watchCuts(): void {
       return;
     }
     cancelCutsTimer();
-    cutsTimer = setTimeout(flushCuts, CUTS_DEBOUNCE_MS);
+    cutsTimer = setTimeout(() => flushCuts(), CUTS_DEBOUNCE_MS);
   });
 }
 
-/** Send kuttlista til motoren nå, hvis den er åpen og noe venter. */
-function flushCuts(): void {
-  const pending = cutsTimer !== null;
+/** Send kuttlista til motoren nå, hvis den er åpen og noe venter (eller `force` sier det). */
+function flushCuts(force = false): void {
+  const pending = force || cutsTimer !== null;
   cancelCutsTimer();
   if (!pending || !engineIsOpen()) return;
   const kept = E.duration - E.cuts.reduce((s, c) => s + (c.end - c.start), 0);
