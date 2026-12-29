@@ -37,7 +37,10 @@ ytelse, med tester som beviser at utdataene er identiske.
 
 ## Tatt med
 
-`src/**` (alle filer), `tests/loudness_oracle.rs`, `README.md`, `LICENSE-MIT`,
+Fra `src/`: effektfilene `channel`, `declick`, `dynamics`, `eq`, `essential`,
+`restoration`, `stft` og `premiere_tests`, og `biquad`, `fft`, `loudness`,
+`oversample` og `smooth`. Resten ble fjernet 2026-12-29, se punkt 5 under.
+Ellers `tests/loudness_oracle.rs`, `README.md`, `LICENSE-MIT`,
 `LICENSE-APACHE`, `NOTICE`, og oppstrøms `rustfmt.toml` / `clippy.toml`.
 
 Bare `audio-dsp`-craten. Den har ingen avhengigheter. Ikke tatt med:
@@ -47,9 +50,9 @@ utenfor denne craten. Ingenting annet fra oppstrøms ligger i treet.
 
 ## Lokale endringer
 
-Hver endring mot oppstrøms står her. Kildefilene under `src/` er **uendret**
-bortsett fra at `cargo fmt` (med oppstrøms `rustfmt.toml`) ble kjørt; det ga
-ingen endring i `src/`.
+Hver endring mot oppstrøms står her. Lydbehandlingen i filene som er igjen under
+`src/` er **uendret**. Bare registeret, testene og lista over moduler er kortet
+ned (punkt 5).
 
 1. `Cargo.toml` skrevet om: `version`, `edition` (2024), `license` og
    `rust-version` (1.95) er fastsatt i stedet for å arve fra oppstrøms
@@ -73,6 +76,13 @@ ingen endring i `src/`.
 4. Rot-`Cargo.toml` fikk `[profile.dev.package.filmcraft-audio-dsp] opt-level = 3`
    (oppstrøms har samme linje) fordi sanntidsfaktor- og spektraltestene er
    minutter tregere uten.
+5. Fjernet det appen ikke bruker (2026-12-29). Hele filer: `channels`, `design`,
+   `ducking`, `remix`, `resample`, `sync`, og effektene `filters`, `modulation`,
+   `multiband`, `pitch`, `reverbs`, `special`, `time` og `util`. Følgeendringer:
+   registeret og kategoriene i `effects/mod.rs`, `pub mod`-lista og `flush32` i
+   `lib.rs`, testene av fjernede effekter i `premiere_tests.rs`, og `reverb` er
+   tatt ut av hastighetstesten i `essential.rs`. Trengs en effekt igjen, hentes
+   fila fra den låste commiten.
 
 ## Oppdatere
 
