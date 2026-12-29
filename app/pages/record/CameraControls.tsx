@@ -56,10 +56,11 @@ export function CameraControls({
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLSpanElement | null>(null);
 
-  // Kameralista leses først når noen åpner valget eller slår tillegget på.
+  // Kameralista leses på nytt hver gang noen åpner valget: kameraet kan være
+  // koblet til etter at appen startet. (Siden leser den når tillegget slås på.)
   useEffect(() => {
-    if ((open || on) && videoDevices.peek() === null) void loadVideoDevices();
-  }, [open, on]);
+    if (open) void loadVideoDevices();
+  }, [open]);
 
   // Utenfor-klikk og Esc lukker popoveren.
   useLayoutEffect(() => {
@@ -180,8 +181,11 @@ function CameraPicker() {
   const devices = videoDevices.value ?? [];
   const save = usePatch();
   const [capability, setCapability] = useState<string | null>(null);
-  const current =
-    devices.find((d) => d.name === (s.videoDeviceName ?? "")) ?? devices[0];
+  const saved = (s.videoDeviceName ?? "").trim();
+  // Bare det som faktisk ER valgt vises som valgt. Sto det første kameraet her uten å være
+  // lagret, kunne det ikke velges heller: en `<select>` melder ikke fra når man trykker på
+  // valget den alt viser, og opptaket gikk uten bilde.
+  const current = devices.find((d) => d.name === saved);
 
   // Si hva kameraet leverer, og si det ÆRLIG når vi ikke får spurt.
   useEffect(() => {
@@ -232,10 +236,20 @@ function CameraPicker() {
       {(ids) => (
         <Select
           value={String(current?.index ?? "")}
-          options={devices.map((d) => ({
-            value: String(d.index),
-            label: d.name,
-          }))}
+          options={[
+            ...(current
+              ? []
+              : [
+                  {
+                    value: "",
+                    label: saved
+                      ? tf("app.plan.options.deviceMissing", { name: saved })
+                      : t("app.setup.camera.choose"),
+                    disabled: true,
+                  },
+                ]),
+            ...devices.map((d) => ({ value: String(d.index), label: d.name })),
+          ]}
           onChange={(next) => void choose(next)}
           disabled={save.busy || devices.length === 0}
           labelId={ids.labelId}

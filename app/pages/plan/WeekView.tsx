@@ -1361,11 +1361,12 @@ function SlotEditor({
     startRef.current?.focus();
   }, []);
 
-  // Enhetslistene leses først når noen åpner «Flere valg».
+  // Enhetslistene leses når noen åpner «Flere valg», også om de er lest før:
+  // det som ble koblet til siden sist skal være med.
   useEffect(() => {
     if (!more) return;
-    if (audioDevices.value === null) void loadAudioDevices();
-    if (videoDevices.value === null) void loadVideoDevices();
+    void loadAudioDevices();
+    void loadVideoDevices();
   }, [more]);
 
   const validTimes = isValidTime(start) && isValidTime(stop);
