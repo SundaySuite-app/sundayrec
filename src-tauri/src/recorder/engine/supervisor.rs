@@ -443,6 +443,9 @@ async fn run_session(
         // deliverable must share it for the -c copy concat.
         let mut pinned_rate: Option<u32> = Some(child.spec.sample_rate);
         let opened_device: Option<String> = child.device_name.clone();
+        // False from a split whose next part could not be opened until a reopen
+        // has succeeded: that part has no sound in it yet (`close_session_at`).
+        let mut part_opened = true;
         // A START match may have settled for a looser candidate than the stored
         // device (reconnects never do). Say so, once, before the first block —
         // the recording may be from a microphone the user did not pick.
@@ -482,7 +485,8 @@ async fn run_session(
             )
             .await;
 
-            match outcome {
+            // Why the capture has to be opened again, for the reconnect below.
+            let (last_error, stream_fault) = match outcome {
                 SegmentOutcome::GracefulStop
                 | SegmentOutcome::AutoStop
                 | SegmentOutcome::SilenceStop
@@ -509,8 +513,13 @@ async fn run_session(
                         },
                         |next: String| {
                             let (ctx, plan) = (&ctx, video_plan.as_ref());
-                            // new deliverable — free to renegotiate the rate
-                            async move { spawn_capture(ctx, &next, None, None, plan).await }
+                            // A new deliverable is free to renegotiate the rate, but
+                            // never the DEVICE: the same exact-name rule as a
+                            // reconnect. The fuzzy ladder could swap the mixer for the
+                            // laptop mic here, and its «not found» is a class the
+                            // recovery policy gives up on.
+                            let reopen_name = opened_device.as_deref();
+                            async move { spawn_capture(ctx, &next, None, reopen_name, plan).await }
                         },
                         async |closed: &[ClosedDeliverable]| {
                             room_for_background_delivery(&ctx, &cap_dir, closed).await
@@ -529,26 +538,24 @@ async fn run_session(
                         Ok(_) => {
                             deliverable_bytes = 0;
                             pinned_rate = Some(child.spec.sample_rate);
+                            continue 'session;
                         }
                         Err(e) => {
-                            tracing::error!("recorder: split respawn failed: {e}");
-                            emit_failure(&ctx.app, "device_error", &e.to_string());
-                            emit_state(RecorderState::Failed, session.reconnect_count());
-                            // A failing exit keeps the manifest either way (only the
-                            // clean stop deletes it), so the verdict is moot here.
-                            let _ = finish_deliveries(
-                                &mut deliveries,
-                                finalize_pending_with_first(
-                                    &ctx,
-                                    &session,
-                                    &mut finalized,
-                                    now_ms(),
-                                    &telemetry,
-                                    &delivered_bytes,
-                                ),
-                            )
-                            .await;
-                            break 'run;
+                            // The next part could not be opened (a USB mixer that
+                            // did not answer at once, a camera stack still letting
+                            // go). That is a dropout like any other, not the end of
+                            // the recording: the same reconnect takes over, inside
+                            // the new part. What the split closed is still pending
+                            // and is delivered at the next split or the end.
+                            tracing::warn!(
+                                code = ?e.code,
+                                "recorder: split respawn failed, reconnecting: {e}"
+                            );
+                            deliverable_bytes = 0;
+                            // A new part is free to be at another rate.
+                            pinned_rate = None;
+                            part_opened = false;
+                            (Some(e.code), None)
                         }
                     }
                 }
@@ -556,317 +563,300 @@ async fn run_session(
                     last_error,
                     stream_fault,
                 } => {
-                    // A3b: a native segment that died because the device's
-                    // format changed (macOS: its nominal rate) reopens at what
-                    // the device is NOW, not at the deliverable's pin. Forcing
-                    // the pin would make cpal re-clock the device straight back
-                    // — fighting whoever changed it (Audio MIDI Setup, a DAW,
-                    // OBS) — and the rate-mismatch check below would never see
-                    // the change. The pin itself stays: a fragment that comes
-                    // back at another rate still closes this deliverable.
-                    let respawn_rate = if reconnect_keeps_rate_pin(stream_fault) {
-                        pinned_rate
-                    } else {
-                        tracing::info!(
-                            ?stream_fault,
-                            "recorder: stream invalidated — reopening at the device's current rate"
-                        );
-                        None
-                    };
                     // The dead fragment stays part of the CURRENT deliverable —
                     // its bytes count toward the native RIFF-cap forced split.
                     deliverable_bytes =
                         deliverable_bytes.saturating_add(segment_bytes.load(Ordering::Relaxed));
-                    // Consult the pure recovery policy.
-                    match session.on_unexpected_exit(now_ms(), last_error) {
-                        RecoveryDecision::GiveUp => {
-                            let code = last_error
-                                .map(error_code_str)
-                                .unwrap_or("device_disconnected");
-                            emit_error(
-                                &ctx.app,
-                                code,
-                                &AlertText::RecordingNotRecovered.text(crate::ui_lang::current()),
-                            );
-                            emit_state(RecorderState::Failed, session.reconnect_count());
-                            // Fail-stop keeps the manifest (no delete on this path).
-                            let _ = finish_deliveries(
-                                &mut deliveries,
-                                finalize_pending_with_first(
-                                    &ctx,
-                                    &session,
-                                    &mut finalized,
-                                    now_ms(),
-                                    &telemetry,
-                                    &delivered_bytes,
-                                ),
-                            )
-                            .await;
-                            // Best-effort: only removes it if empty (a failed final
-                            // delivery leaves its WAV/MKV behind on purpose — the
-                            // capture survives as a playback/recovery source).
-                            let _ = tokio::fs::remove_dir(&cap_dir).await;
-                            tracing::error!("recorder: giving up — fail-stop");
-                            break 'run;
-                        }
-                        RecoveryDecision::Reconnect {
-                            delay_ms,
-                            attempt,
-                            next_segment,
-                            degraded_for_ms,
-                        } => {
-                            // Respawn loop. A FAILED respawn is treated as just another
-                            // unexpected exit: re-consult the pure policy and try again
-                            // with its fresh delay/segment — so respawn failures draw on
-                            // the SAME reconnect budget as device exits. (This replaces a
-                            // hand-inlined duplicate of this match that gave up after
-                            // exactly one respawn retry.)
-                            // (A video session's exits are the SOUND's: an encoder
-                            // that fails never ends a segment — the video track
-                            // falls back to libx264 on its own, see
-                            // `native_capture::video`.)
-                            let mut delay_ms = delay_ms;
-                            let mut attempt = attempt;
-                            let mut next_segment = next_segment;
-                            let mut degraded_for_ms = degraded_for_ms;
-                            loop {
-                                emit_state(RecorderState::Reconnecting, session.reconnect_count());
-                                let _ = ctx.app.emit(
-                                    RECONNECTING_EVENT,
-                                    RecordingEvent {
-                                        code: "reconnecting".into(),
-                                        message: reconnecting_message(attempt, degraded_for_ms),
-                                    },
-                                );
-                                tracing::warn!(attempt, delay_ms, degraded_for_ms, segment = %next_segment, "recorder: reconnecting");
-                                // The back-off must stay stop-responsive: with a dead
-                                // child there is nothing to wind down, so a stop (or
-                                // app quit) during the wait goes STRAIGHT to the
-                                // graceful finalize instead of respawning first. It is
-                                // also cut short when the OS reports a device-list
-                                // change — the device is back, so waiting out the
-                                // remaining seconds only lengthens the gap in the
-                                // recording (`audio::device_watch`).
-                                match crate::audio::device_watch::wait_reconnect_backoff(
-                                    Duration::from_millis(delay_ms),
-                                    &device_signal,
-                                    &mut stop_rx,
-                                )
-                                .await
-                                {
-                                    BackoffOutcome::Elapsed => {}
-                                    BackoffOutcome::DeviceChanged => {
-                                        tracing::info!(
-                                            "recorder: OS reported a device-list change — retrying now"
-                                        );
-                                    }
-                                    BackoffOutcome::Stopped => {
-                                        tracing::info!(
-                                            "recorder: stop requested during reconnect back-off — finalizing"
-                                        );
-                                        break 'session;
-                                    }
-                                }
+                    (last_error, stream_fault)
+                }
+            };
 
-                                // The native engine re-resolves the device by NAME
-                                // inside its own spawn — and a RECONNECT matches by
-                                // exact name only (the device the first segment
-                                // opened, case-insensitive): the fuzzy ladder would
-                                // swap a dropped USB mixer for the laptop mic on a
-                                // shared word like "microphone" and record the rest
-                                // of the service from it. No exact hit = "not back
-                                // yet", and the back-off goes on.
-                                let reopen_name = opened_device.as_deref();
-                                let respawned = spawn_capture(
-                                    &ctx,
+            // A3b: a native segment that died because the device's
+            // format changed (macOS: its nominal rate) reopens at what
+            // the device is NOW, not at the deliverable's pin. Forcing
+            // the pin would make cpal re-clock the device straight back
+            // — fighting whoever changed it (Audio MIDI Setup, a DAW,
+            // OBS) — and the rate-mismatch check below would never see
+            // the change. The pin itself stays: a fragment that comes
+            // back at another rate still closes this deliverable.
+            let mut respawn_rate = if reconnect_keeps_rate_pin(stream_fault) {
+                pinned_rate
+            } else {
+                tracing::info!(
+                    ?stream_fault,
+                    "recorder: stream invalidated — reopening at the device's current rate"
+                );
+                None
+            };
+            // Consult the pure recovery policy.
+            match session.on_unexpected_exit(now_ms(), last_error) {
+                RecoveryDecision::GiveUp => {
+                    let code = last_error
+                        .map(error_code_str)
+                        .unwrap_or("device_disconnected");
+                    emit_error(
+                        &ctx.app,
+                        code,
+                        &AlertText::RecordingNotRecovered.text(crate::ui_lang::current()),
+                    );
+                    emit_state(RecorderState::Failed, session.reconnect_count());
+                    // Fail-stop keeps the manifest (no delete on this path).
+                    let end_ms = close_session_at(&mut session, part_opened, now_ms());
+                    let _ = finish_deliveries(
+                        &mut deliveries,
+                        finalize_pending_with_first(
+                            &ctx,
+                            &session,
+                            &mut finalized,
+                            end_ms,
+                            &telemetry,
+                            &delivered_bytes,
+                        ),
+                    )
+                    .await;
+                    // Best-effort: only removes it if empty (a failed final
+                    // delivery leaves its WAV/MKV behind on purpose — the
+                    // capture survives as a playback/recovery source).
+                    let _ = tokio::fs::remove_dir(&cap_dir).await;
+                    tracing::error!("recorder: giving up — fail-stop");
+                    break 'run;
+                }
+                RecoveryDecision::Reconnect {
+                    delay_ms,
+                    attempt,
+                    next_segment,
+                    degraded_for_ms,
+                } => {
+                    // Respawn loop. A FAILED respawn is treated as just another
+                    // unexpected exit: re-consult the pure policy and try again
+                    // with its fresh delay/segment — so respawn failures draw on
+                    // the SAME reconnect budget as device exits. (This replaces a
+                    // hand-inlined duplicate of this match that gave up after
+                    // exactly one respawn retry.)
+                    // (A video session's exits are the SOUND's: an encoder
+                    // that fails never ends a segment — the video track
+                    // falls back to libx264 on its own, see
+                    // `native_capture::video`.)
+                    let mut delay_ms = delay_ms;
+                    let mut attempt = attempt;
+                    let mut next_segment = next_segment;
+                    let mut degraded_for_ms = degraded_for_ms;
+                    loop {
+                        emit_state(RecorderState::Reconnecting, session.reconnect_count());
+                        let _ = ctx.app.emit(
+                            RECONNECTING_EVENT,
+                            RecordingEvent {
+                                code: "reconnecting".into(),
+                                message: reconnecting_message(attempt, degraded_for_ms),
+                            },
+                        );
+                        tracing::warn!(attempt, delay_ms, degraded_for_ms, segment = %next_segment, "recorder: reconnecting");
+                        // The back-off must stay stop-responsive: with a dead
+                        // child there is nothing to wind down, so a stop (or
+                        // app quit) during the wait goes STRAIGHT to the
+                        // graceful finalize instead of respawning first. It is
+                        // also cut short when the OS reports a device-list
+                        // change — the device is back, so waiting out the
+                        // remaining seconds only lengthens the gap in the
+                        // recording (`audio::device_watch`).
+                        match crate::audio::device_watch::wait_reconnect_backoff(
+                            Duration::from_millis(delay_ms),
+                            &device_signal,
+                            &mut stop_rx,
+                        )
+                        .await
+                        {
+                            BackoffOutcome::Elapsed => {}
+                            BackoffOutcome::DeviceChanged => {
+                                tracing::info!(
+                                    "recorder: OS reported a device-list change — retrying now"
+                                );
+                            }
+                            BackoffOutcome::Stopped => {
+                                tracing::info!(
+                                    "recorder: stop requested during reconnect back-off — finalizing"
+                                );
+                                break 'session;
+                            }
+                        }
+
+                        // The native engine re-resolves the device by NAME
+                        // inside its own spawn — and a RECONNECT matches by
+                        // exact name only (the device the first segment
+                        // opened, case-insensitive): the fuzzy ladder would
+                        // swap a dropped USB mixer for the laptop mic on a
+                        // shared word like "microphone" and record the rest
+                        // of the service from it. No exact hit = "not back
+                        // yet", and the back-off goes on.
+                        let reopen_name = opened_device.as_deref();
+                        let respawned = spawn_capture(
+                            &ctx,
+                            &next_segment,
+                            // an _rN fragment must match its siblings —
+                            // unless the device's format changed (above)
+                            respawn_rate,
+                            reopen_name,
+                            video_plan.as_ref(),
+                        )
+                        .await;
+                        let respawned = match respawned {
+                            Ok(mut c)
+                                if pinned_rate.is_some_and(|pin| c.spec.sample_rate != pin) =>
+                            {
+                                // The device may have come back at a
+                                // DIFFERENT rate than the deliverable's pinned
+                                // one — a -c copy _rN join would then corrupt.
+                                // Close the deliverable and continue in a NEW
+                                // one (the split machinery) instead.
+                                tracing::warn!(
+                                    pinned = ?pinned_rate,
+                                    got = c.spec.sample_rate,
+                                    "recorder: device rate changed across reconnect — starting a new deliverable"
+                                );
+                                crate::recorder::native_capture::segment::abort_native_segment(
+                                    &mut c,
                                     &next_segment,
-                                    // an _rN fragment must match its siblings —
-                                    // unless the device's format changed (above)
-                                    respawn_rate,
-                                    reopen_name,
-                                    video_plan.as_ref(),
                                 )
                                 .await;
-                                match respawned {
-                                    Ok(mut c) => {
-                                        // The device may have come back at a
-                                        // DIFFERENT rate than the deliverable's pinned
-                                        // one — a -c copy _rN join would then corrupt.
-                                        // Close the deliverable and continue in a NEW
-                                        // one (the split machinery) instead.
-                                        if pinned_rate.is_some_and(|pin| c.spec.sample_rate != pin)
-                                        {
-                                            tracing::warn!(
-                                                pinned = ?pinned_rate,
-                                                got = c.spec.sample_rate,
-                                                "recorder: device rate changed across reconnect — starting a new deliverable"
-                                            );
-                                            crate::recorder::native_capture::segment::abort_native_segment(
-                                                    &mut c,
-                                                    &next_segment,
-                                                )
-                                                .await;
-                                            // The wrong-rate `_rN` is a fragment
-                                            // of the deliverable being closed
-                                            // (and may hold audio, so the abort
-                                            // kept it): left there, the `-c copy`
-                                            // join below would splice two rates.
-                                            discard_wrong_rate_fragment(
-                                                &mut session,
-                                                &next_segment,
-                                            )
-                                            .await;
-                                            // The session CONTINUES in a new
-                                            // deliverable — the same split as the
-                                            // timer's (X1): the device reopens
-                                            // first (it must: its rate changed),
-                                            // and this deliverable is delivered in
-                                            // the background after, never inside
-                                            // the gap. Its verdict reaches the
-                                            // clean stop through the chain.
-                                            let split = split_without_gap(
-                                                &mut c,
-                                                &mut session,
-                                                &mut finalized,
-                                                now_ms(),
-                                                &ctx.loudness,
-                                                &mut deliveries,
-                                                async |s: &RecordingSession| {
-                                                    persist_manifest(
-                                                        &ctx,
-                                                        &session_id,
-                                                        s,
-                                                        start_ms,
-                                                        &delivery_encode,
-                                                    )
-                                                    .await
-                                                },
-                                                |next: String| {
-                                                    let (ctx, plan) = (&ctx, video_plan.as_ref());
-                                                    async move {
-                                                        spawn_capture(
-                                                            ctx,
-                                                            &next,
-                                                            None,
-                                                            reopen_name,
-                                                            plan,
-                                                        )
-                                                        .await
-                                                    }
-                                                },
-                                                async |closed: &[ClosedDeliverable]| {
-                                                    room_for_background_delivery(
-                                                        &ctx, &cap_dir, closed,
-                                                    )
-                                                    .await
-                                                },
-                                                |closed| {
-                                                    finalize_closed(
-                                                        ctx.clone(),
-                                                        closed,
-                                                        Arc::clone(&telemetry),
-                                                        Arc::clone(&delivered_bytes),
-                                                    )
-                                                },
-                                            )
-                                            .await;
-                                            match split {
-                                                Ok(_) => {
-                                                    deliverable_bytes = 0;
-                                                }
-                                                Err(e) => {
-                                                    emit_failure(
-                                                        &ctx.app,
-                                                        "device_error",
-                                                        &e.to_string(),
-                                                    );
-                                                    emit_state(
-                                                        RecorderState::Failed,
-                                                        session.reconnect_count(),
-                                                    );
-                                                    break 'run;
-                                                }
-                                            }
+                                // The wrong-rate `_rN` is a fragment
+                                // of the deliverable being closed
+                                // (and may hold audio, so the abort
+                                // kept it): left there, the `-c copy`
+                                // join below would splice two rates.
+                                discard_wrong_rate_fragment(&mut session, &next_segment).await;
+                                // The session CONTINUES in a new
+                                // deliverable — the same split as the
+                                // timer's (X1): the device reopens
+                                // first (it must: its rate changed),
+                                // and this deliverable is delivered in
+                                // the background after, never inside
+                                // the gap. Its verdict reaches the
+                                // clean stop through the chain.
+                                let split = split_without_gap(
+                                    &mut c,
+                                    &mut session,
+                                    &mut finalized,
+                                    now_ms(),
+                                    &ctx.loudness,
+                                    &mut deliveries,
+                                    async |s: &RecordingSession| {
+                                        persist_manifest(
+                                            &ctx,
+                                            &session_id,
+                                            s,
+                                            start_ms,
+                                            &delivery_encode,
+                                        )
+                                        .await
+                                    },
+                                    |next: String| {
+                                        let (ctx, plan) = (&ctx, video_plan.as_ref());
+                                        async move {
+                                            spawn_capture(ctx, &next, None, reopen_name, plan).await
                                         }
-                                        pinned_rate = Some(c.spec.sample_rate);
-                                        child = c;
-                                        // The capture is alive again: close the
-                                        // reconnect STREAK. Both the time budget and
-                                        // the back-off ladder start over, so a long
-                                        // service that survives repeated brief dropouts
-                                        // can never accumulate its way to the hard cap
-                                        // (see `RecordingSession::on_reconnect_success`).
-                                        session.on_reconnect_success();
-                                        let _ = ctx.app.emit(
-                                            RECONNECTED_EVENT,
-                                            RecordingEvent {
-                                                code: "reconnected".into(),
-                                                message:
-                                                    "Tilkobling gjenopprettet — fortsetter opptak"
-                                                        .into(),
-                                            },
+                                    },
+                                    async |closed: &[ClosedDeliverable]| {
+                                        room_for_background_delivery(&ctx, &cap_dir, closed).await
+                                    },
+                                    |closed| {
+                                        finalize_closed(
+                                            ctx.clone(),
+                                            closed,
+                                            Arc::clone(&telemetry),
+                                            Arc::clone(&delivered_bytes),
+                                        )
+                                    },
+                                )
+                                .await;
+                                deliverable_bytes = 0;
+                                // The new part is free to be at another rate —
+                                // also when this reopen failed and the next
+                                // attempt opens it.
+                                pinned_rate = None;
+                                respawn_rate = None;
+                                part_opened = false;
+                                split.map(|_| c)
+                            }
+                            other => other,
+                        };
+                        match respawned {
+                            Ok(c) => {
+                                part_opened = true;
+                                pinned_rate = Some(c.spec.sample_rate);
+                                child = c;
+                                // The capture is alive again: close the
+                                // reconnect STREAK. Both the time budget and
+                                // the back-off ladder start over, so a long
+                                // service that survives repeated brief dropouts
+                                // can never accumulate its way to the hard cap
+                                // (see `RecordingSession::on_reconnect_success`).
+                                session.on_reconnect_success();
+                                let _ = ctx.app.emit(
+                                    RECONNECTED_EVENT,
+                                    RecordingEvent {
+                                        code: "reconnected".into(),
+                                        message: "Tilkobling gjenopprettet — fortsetter opptak"
+                                            .into(),
+                                    },
+                                );
+                                emit_state(RecorderState::Recording, session.reconnect_count());
+                                break;
+                            }
+                            Err(e) => {
+                                tracing::warn!(
+                                    code = ?e.code,
+                                    "recorder: reconnect respawn failed: {e}"
+                                );
+                                // M1R #4: the reopen's TYPED cause reaches the
+                                // policy, so a refused permission ends the session
+                                // with its sentence instead of "reconnecting" for
+                                // the whole time budget. A missing device arrives
+                                // as the transient `DeviceDisconnected`.
+                                match session.on_unexpected_exit(now_ms(), Some(e.code)) {
+                                    RecoveryDecision::Reconnect {
+                                        delay_ms: next_delay,
+                                        attempt: next_attempt,
+                                        next_segment: seg,
+                                        degraded_for_ms: next_degraded,
+                                    } => {
+                                        delay_ms = next_delay;
+                                        attempt = next_attempt;
+                                        next_segment = seg;
+                                        degraded_for_ms = next_degraded;
+                                    }
+                                    RecoveryDecision::GiveUp => {
+                                        emit_failure(
+                                            &ctx.app,
+                                            error_code_str(e.code),
+                                            &e.to_string(),
                                         );
                                         emit_state(
-                                            RecorderState::Recording,
+                                            RecorderState::Failed,
                                             session.reconnect_count(),
                                         );
-                                        break;
-                                    }
-                                    Err(e) => {
-                                        tracing::warn!(
-                                            code = ?e.code,
-                                            "recorder: reconnect respawn failed: {e}"
+                                        // Fail-stop keeps the manifest.
+                                        let end_ms =
+                                            close_session_at(&mut session, part_opened, now_ms());
+                                        let _ = finish_deliveries(
+                                            &mut deliveries,
+                                            finalize_pending_with_first(
+                                                &ctx,
+                                                &session,
+                                                &mut finalized,
+                                                end_ms,
+                                                &telemetry,
+                                                &delivered_bytes,
+                                            ),
+                                        )
+                                        .await;
+                                        // Best-effort: only removes it if empty
+                                        // (a failed final delivery leaves its
+                                        // WAV/MKV behind on purpose).
+                                        let _ = tokio::fs::remove_dir(&cap_dir).await;
+                                        tracing::error!(
+                                            "recorder: giving up — respawn budget exhausted"
                                         );
-                                        // M1R #4: the reopen's TYPED cause reaches the
-                                        // policy, so a refused permission ends the session
-                                        // with its sentence instead of "reconnecting" for
-                                        // the whole time budget. A missing device arrives
-                                        // as the transient `DeviceDisconnected`.
-                                        match session.on_unexpected_exit(now_ms(), Some(e.code)) {
-                                            RecoveryDecision::Reconnect {
-                                                delay_ms: next_delay,
-                                                attempt: next_attempt,
-                                                next_segment: seg,
-                                                degraded_for_ms: next_degraded,
-                                            } => {
-                                                delay_ms = next_delay;
-                                                attempt = next_attempt;
-                                                next_segment = seg;
-                                                degraded_for_ms = next_degraded;
-                                            }
-                                            RecoveryDecision::GiveUp => {
-                                                emit_failure(
-                                                    &ctx.app,
-                                                    error_code_str(e.code),
-                                                    &e.to_string(),
-                                                );
-                                                emit_state(
-                                                    RecorderState::Failed,
-                                                    session.reconnect_count(),
-                                                );
-                                                // Fail-stop keeps the manifest.
-                                                let _ = finish_deliveries(
-                                                    &mut deliveries,
-                                                    finalize_pending_with_first(
-                                                        &ctx,
-                                                        &session,
-                                                        &mut finalized,
-                                                        now_ms(),
-                                                        &telemetry,
-                                                        &delivered_bytes,
-                                                    ),
-                                                )
-                                                .await;
-                                                // Best-effort: only removes it if empty
-                                                // (a failed final delivery leaves its
-                                                // WAV/MKV behind on purpose).
-                                                let _ = tokio::fs::remove_dir(&cap_dir).await;
-                                                tracing::error!(
-                                                    "recorder: giving up — respawn budget exhausted"
-                                                );
-                                                break 'run;
-                                            }
-                                        }
+                                        break 'run;
                                     }
                                 }
                             }
@@ -883,6 +873,7 @@ async fn run_session(
         // last part — in order, and with every verdict in `all_delivered`.
         // The held-back parts and the last one are owed too: the engine's stop
         // backstop scales with what is pending (E3).
+        let end_ms = close_session_at(&mut session, part_opened, now_ms());
         deliveries.owe_more(session.deliverables().len().saturating_sub(finalized));
         let (ok, first) = finish_deliveries(
             &mut deliveries,
@@ -890,7 +881,7 @@ async fn run_session(
                 &ctx,
                 &session,
                 &mut finalized,
-                now_ms(),
+                end_ms,
                 &telemetry,
                 &delivered_bytes,
             ),
@@ -958,6 +949,24 @@ async fn run_session(
         &own_state,
         &delivered_bytes,
     );
+}
+
+/// When the session's last part ends, for its history row and the truth
+/// measurement: `now` — unless a split opened that part and the device never came
+/// back to fill it (`part_opened` false). Such a part holds no sound, so it is
+/// taken out instead of being delivered as an «empty recording», and the part
+/// before it ended when the split began.
+fn close_session_at(session: &mut RecordingSession, part_opened: bool, now: u64) -> u64 {
+    if part_opened {
+        return now;
+    }
+    match session.discard_unopened_part() {
+        Some(split_ms) => {
+            tracing::warn!("recorder: the part after the split was never opened — left out");
+            split_ms
+        }
+        None => now,
+    }
 }
 
 /// A reconnect came back at a different sample rate: take its `_rN` fragment out
@@ -1063,6 +1072,50 @@ mod tests {
         })
         .await;
         assert_eq!(*g.last_state.lock().unwrap(), RecorderState::Recording);
+    }
+
+    /// Every reopen INSIDE a session asks for the device the session opened, by
+    /// exact name. Without it a device that is away for a moment is
+    /// `DeviceNotFound`, which the recovery policy treats as final.
+    #[test]
+    fn no_reopen_inside_a_session_searches_for_another_device() {
+        let src = include_str!("supervisor.rs");
+        let code = &src[..src.find("#[cfg(test)]").expect("the tests come last")];
+        let run = &code[code.find("'session: loop").expect("the session loop")..];
+        let calls: Vec<String> = run
+            .split("spawn_capture(")
+            .skip(1)
+            .map(|c| c.split(".await").next().unwrap_or("").to_string())
+            .collect();
+        assert_eq!(calls.len(), 3, "timer split, reconnect, wrong-rate split");
+        for c in calls {
+            assert!(c.contains("reopen_name"), "{c}");
+        }
+        use sundayrec_core::recorder::{RecoveryDecision, is_fatal_reconnect_error};
+        let gone = NativeStartError::new(RecordingErrorCode::DeviceNotFound, "gone");
+        assert!(is_fatal_reconnect_error(gone.code));
+        let mut s = RecordingSession::new("/cap/sermon.wav", 0);
+        assert!(matches!(
+            s.on_unexpected_exit(1, Some(gone.for_reopen().code)),
+            RecoveryDecision::Reconnect { .. }
+        ));
+    }
+
+    /// The device was gone at a split and never came back: the empty new part is
+    /// left out (it used to be delivered as an «empty recording»), and the part
+    /// before it ended at the split. A part that DID open is never touched.
+    #[test]
+    fn a_part_that_never_opened_is_left_out_when_the_session_ends() {
+        let mut s = RecordingSession::new("/cap/sermon.wav", 0);
+        s.begin_split_segment(60_000);
+        s.on_unexpected_exit(60_100, None);
+        assert_eq!(close_session_at(&mut s, true, 90_000), 90_000);
+        assert_eq!(s.deliverables().len(), 2);
+        assert_eq!(close_session_at(&mut s, false, 90_000), 60_000);
+        assert_eq!(s.deliverables().len(), 1);
+        // The recording's own first part is never thrown away.
+        assert_eq!(close_session_at(&mut s, false, 90_000), 90_000);
+        assert_eq!(s.deliverables().len(), 1);
     }
 
     /// A reconnect that came back at another sample rate must not leave its `_rN`

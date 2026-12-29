@@ -90,6 +90,8 @@ export const WARNING_BANNER_KEYS: Record<string, BackendWarningKey> = {
   level_weak: "backend-level-weak",
   // M3R #11: videofila var ulesbar; opptaket er levert med lyd alene.
   video_dropped: "backend-video-dropped",
+  // Lydfila ved siden av videoen kunne ikke lages; lyden er i videoen.
+  separate_audio_failed: "backend-separate-audio",
 };
 
 /** Katalognøkkelens suffiks under `notify.*` for en kjent kode. */
@@ -107,6 +109,7 @@ export const WARNING_SUFFIXES: Record<string, string> = {
   level_weak: "levelWeak",
   // M3R #11.
   video_dropped: "videoDropped",
+  separate_audio_failed: "separateAudioFailed",
 };
 
 /** Byte per GB, 1024³ — det samme tallet forhåndssjekken og disken bruker. */

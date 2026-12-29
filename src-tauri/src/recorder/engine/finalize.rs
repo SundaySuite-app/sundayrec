@@ -407,12 +407,15 @@ async fn finalize_one(
     // the raw capture keeps the audio but is NOT a delivery — the manifest must
     // survive so the next launch can retry the transcode.
     let mut delivered = true;
+    // How much sound from BEFORE the record press the file begins with.
+    let mut preroll_ms = 0u64;
     let final_path =
         match finalize_deliverable_noted(deliverable, preroll_path, Some(&delivery_spec)).await {
             Ok(f) => {
                 if f.video_dropped {
                     warn_video_dropped(Some(&ctx.app), &f.path);
                 }
+                preroll_ms = f.preroll_ms;
                 f.path
             }
             Err(e) => {
@@ -450,8 +453,13 @@ async fn finalize_one(
     // Truth measurement, part 2: how much audio the delivered file REALLY
     // holds. An unprobeable file contributes 0 measured seconds — which shows
     // up as loss, the correct failure direction.
-    if let Some(media_sec) = crate::media::ffmpeg::probe_duration_secs(&final_path).await {
-        lock_recover(telemetry).measured_sec += media_sec;
+    // The file is measured WITH its pre-roll, so what it should hold includes it
+    // too: left out, up to that many seconds of lost sound passed as «complete».
+    {
+        let media_sec = crate::media::ffmpeg::probe_duration_secs(&final_path).await;
+        let mut t = lock_recover(telemetry);
+        t.expected_sec += preroll_ms as f64 / 1000.0;
+        t.measured_sec += media_sec.unwrap_or(0.0);
     }
     delivered_bytes.fetch_add(byte_size.unwrap_or(0).max(0) as u64, Ordering::Relaxed);
 
@@ -466,7 +474,7 @@ async fn finalize_one(
         return (delivered, landed);
     };
     let started_at = deliverable.started_at_ms;
-    let duration_ms = end_ms.saturating_sub(started_at) as f64;
+    let duration_ms = row_duration_ms(started_at, end_ms, preroll_ms);
     let row = RecordingRow {
         // D3: measured on the writer thread while the take ran; `None` for a
         // deliverable nothing measured (a crash-recovered one never reaches here).
@@ -495,15 +503,27 @@ async fn finalize_one(
     // finished file is only the source when the delivery failed and the WAV was
     // not kept).
     if ctx.opts.keep_separate_audio && with_video {
-        extract_separate_audio(
+        let made = extract_separate_audio_for(
             pool,
             &final_path,
             kept_wav.as_deref().unwrap_or(&final_path),
             started_at,
             duration_ms,
-            &ctx.opts,
+            &SeparateAudio::from_opts(&ctx.opts),
         )
         .await;
+        if !made && let Some(w) = &kept_wav {
+            separate_audio_fell_back(
+                Some(&ctx.app),
+                pool,
+                &final_path,
+                w,
+                started_at,
+                duration_ms,
+                &ctx.opts.audio_device_name,
+            )
+            .await;
+        }
     }
     if let Some(w) = &kept_wav {
         remove_capture(w).await;
@@ -511,28 +531,99 @@ async fn finalize_one(
     (delivered, landed)
 }
 
-/// Make a standalone audio sidecar for a finished VIDEO recording and write a
-/// second history row for it. Runs a one-shot ffmpeg `-vn -map 0:a:0` through the
-/// SAME `audio_encode_args` seam the recorder uses (so channels/sample-rate/bitrate
-/// match the recording's settings), writing `<stem>.<format>` via `make_unique_path`
-/// so it never clobbers an existing file. Validated with the same `output_is_valid`
-/// gate as the main file; a failed/empty extract is logged and skipped, never fatal.
-///
-/// `final_path` names the file (and the folder) the sidecar goes beside;
-/// `source` is what it is encoded FROM — the lossless capture WAV (C3a), or the
-/// finished file when the WAV was not kept.
-///
-/// ⚠️ HARDWARE-UNVERIFIED — spawns ffmpeg against a real finished file.
-async fn extract_separate_audio(
+/// How long the library says the recording is: the deliverable's own span plus the
+/// pre-roll its file begins with.
+fn row_duration_ms(started_at: u64, end_ms: u64, preroll_ms: u64) -> f64 {
+    (end_ms.saturating_sub(started_at) + preroll_ms) as f64
+}
+
+/// The separate audio file could not be made in the chosen format. The lossless
+/// sound it was to be made from is still here (`wav`), so THAT becomes the separate
+/// file, beside the video and in the library. Only when even that fails is the
+/// person told: then the sound is in the video alone.
+pub(crate) async fn separate_audio_fell_back(
+    app: Option<&AppHandle>,
     pool: &SqlitePool,
     final_path: &str,
-    source: &str,
+    wav: &str,
     started_at: u64,
     duration_ms: f64,
-    opts: &RecordingOpts,
-) {
-    let sep = SeparateAudio::from_opts(opts);
-    extract_separate_audio_for(pool, final_path, source, started_at, duration_ms, &sep).await;
+    device_name: &str,
+) -> bool {
+    let kept =
+        keep_capture_as_separate_audio(pool, final_path, wav, started_at, duration_ms, device_name)
+            .await;
+    if !kept && let Some(app) = app {
+        let short = std::path::Path::new(final_path)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(final_path)
+            .to_string();
+        crate::notify::warn(
+            app,
+            sundayrec_core::notify::BackendWarning::warn(
+                sundayrec_core::notify::code::SEPARATE_AUDIO_FAILED,
+            )
+            .msg("The separate audio file could not be made. The sound is in the video.")
+            .param("file", short),
+        );
+    }
+    kept
+}
+
+async fn keep_capture_as_separate_audio(
+    pool: &SqlitePool,
+    final_path: &str,
+    wav: &str,
+    started_at: u64,
+    duration_ms: f64,
+    device_name: &str,
+) -> bool {
+    if !output_is_valid(std::path::Path::new(wav)).await {
+        return false;
+    }
+    let want = std::path::Path::new(final_path)
+        .with_extension("wav")
+        .to_string_lossy()
+        .into_owned();
+    let to =
+        sundayrec_core::filename::make_unique_path(&want, |p| std::path::Path::new(p).exists());
+    // The capture folder is inside the save folder, so this is a rename.
+    if let Err(e) = tokio::fs::rename(wav, &to).await {
+        tracing::error!("recorder: could not keep the capture as the separate audio file: {e}");
+        return false;
+    }
+    tracing::warn!(file = %to, "recorder: the separate audio file is kept as WAV instead");
+    insert_separate_audio_row(pool, to, started_at, duration_ms, device_name).await
+}
+
+async fn insert_separate_audio_row(
+    pool: &SqlitePool,
+    file_path: String,
+    started_at: u64,
+    duration_ms: f64,
+    device_name: &str,
+) -> bool {
+    let byte_size = tokio::fs::metadata(&file_path)
+        .await
+        .map(|m| m.len() as i64)
+        .ok();
+    let row = RecordingRow {
+        integrated_lufs: None,
+        id: String::new(),
+        file_path,
+        device_name: Some(device_name.to_string()),
+        started_at: started_at as f64,
+        duration_ms: Some(duration_ms),
+        byte_size,
+        created_at: 0.0,
+        note: Some("Separat lydfil".to_string()),
+    };
+    if let Err(e) = insert_recording(pool, row).await {
+        tracing::error!("recorder: failed to write separate-audio history row: {e}");
+        return false;
+    }
+    true
 }
 
 /// What a separate audio file is made with: the live stop reads it from the
@@ -567,8 +658,21 @@ impl SeparateAudio {
     }
 }
 
-/// [`extract_separate_audio`] with the settings spelled out. Returns whether a
-/// file was made and given a row.
+/// Make a standalone audio sidecar for a finished VIDEO recording and write a
+/// second history row for it. Runs a one-shot ffmpeg `-vn -map 0:a:0` through the
+/// SAME `audio_encode_args` seam the recorder uses (so channels/sample-rate/bitrate
+/// match the recording's settings), writing `<stem>.<format>` via `make_unique_path`
+/// so it never clobbers an existing file. Validated with the same `output_is_valid`
+/// gate as the main file; a failed/empty extract is logged and skipped, never fatal.
+///
+/// `final_path` names the file (and the folder) the sidecar goes beside;
+/// `source` is what it is encoded FROM — the lossless capture WAV (C3a), or the
+/// finished file when the WAV was not kept.
+///
+/// ⚠️ HARDWARE-UNVERIFIED — spawns ffmpeg against a real finished file.
+///
+/// Returns whether a file was made and given a row. A failed extract leaves no
+/// half-written file behind in the person's folder.
 pub(crate) async fn extract_separate_audio_for(
     pool: &SqlitePool,
     final_path: &str,
@@ -592,7 +696,17 @@ pub(crate) async fn extract_separate_audio_for(
     let sep_path =
         sundayrec_core::filename::make_unique_path(&want, |p| std::path::Path::new(p).exists());
 
-    let args = build_separate_audio_args_for(source, &sep_path, sep);
+    if !encode_separate_audio(source, &sep_path, sep).await {
+        let _ = tokio::fs::remove_file(&sep_path).await;
+        return false;
+    }
+    insert_separate_audio_row(pool, sep_path, started_at, duration_ms, &sep.device_name).await
+}
+
+/// The ffmpeg half of [`extract_separate_audio_for`]: `source` → `sep_path`,
+/// bounded and validated.
+async fn encode_separate_audio(source: &str, sep_path: &str, sep: &SeparateAudio) -> bool {
+    let args = build_separate_audio_args_for(source, sep_path, sep);
     let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
     tracing::info!(?arg_refs, "recorder: extracting separate audio sidecar");
     let mut child = match crate::util::hidden_command(crate::media::ffmpeg::ffmpeg_path())
@@ -628,31 +742,11 @@ pub(crate) async fn extract_separate_audio_for(
         }
     }
 
-    if !output_is_valid(std::path::Path::new(&sep_path)).await {
+    if !output_is_valid(std::path::Path::new(sep_path)).await {
         tracing::error!(
             file = %sep_path,
             "recorder: separate audio file is missing/empty/undecodable — no history row"
         );
-        return false;
-    }
-
-    let byte_size = tokio::fs::metadata(&sep_path)
-        .await
-        .map(|m| m.len() as i64)
-        .ok();
-    let row = RecordingRow {
-        integrated_lufs: None,
-        id: String::new(),
-        file_path: sep_path,
-        device_name: Some(sep.device_name.clone()),
-        started_at: started_at as f64,
-        duration_ms: Some(duration_ms),
-        byte_size,
-        created_at: 0.0,
-        note: Some("Separat lydfil".to_string()),
-    };
-    if let Err(e) = insert_recording(pool, row).await {
-        tracing::error!("recorder: failed to write separate-audio history row: {e}");
         return false;
     }
     true
@@ -718,6 +812,71 @@ mod tests {
             video_flip: false,
             video_quality: Default::default(),
         }
+    }
+
+    #[test]
+    fn the_library_length_includes_the_pre_roll() {
+        assert_eq!(row_duration_ms(1_000, 61_000, 0), 60_000.0);
+        assert_eq!(row_duration_ms(1_000, 61_000, 15_000), 75_000.0);
+        // A clock set back mid-recording never makes a negative length.
+        assert_eq!(row_duration_ms(61_000, 1_000, 0), 0.0);
+    }
+
+    /// The extract fails (here: a format ffmpeg cannot write): no half file is
+    /// left, and the lossless sound becomes the separate file instead of being
+    /// deleted without a word.
+    #[allow(clippy::await_holding_lock)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failed_separate_audio_file_falls_back_to_the_lossless_sound() {
+        let Some(_pin) = crate::media::ffmpeg::tests::sidecar_or_skip() else {
+            eprintln!("SKIP: no fetched ffmpeg/ffprobe sidecar (run `npm run ffmpeg`)");
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let pool = crate::db::store::open_pool(&dir.path().join("t.db"))
+            .await
+            .unwrap();
+        let cap = dir.path().join(".cap");
+        std::fs::create_dir(&cap).unwrap();
+        let wav = cap.join("service.wav").to_string_lossy().into_owned();
+        let ok = std::process::Command::new(crate::media::ffmpeg::ffmpeg_path())
+            .args(["-v", "error", "-f", "lavfi", "-i", "sine=d=1", &wav])
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        let video = dir
+            .path()
+            .join("service.mp4")
+            .to_string_lossy()
+            .into_owned();
+        let sep = SeparateAudio {
+            ext: "nosuchformat".into(),
+            channels: 2,
+            sample_rate: None,
+            bitrate_kbps: 192,
+            device_name: "Mixer".into(),
+        };
+
+        assert!(!extract_separate_audio_for(&pool, &video, &wav, 1, 1_000.0, &sep).await);
+        assert!(!dir.path().join("service.nosuchformat").exists());
+
+        assert!(separate_audio_fell_back(None, &pool, &video, &wav, 1, 1_000.0, "Mixer").await);
+        let kept = dir.path().join("service.wav");
+        assert!(kept.is_file(), "the sound is beside the video");
+        let rows = crate::db::store::list_recordings(&pool).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].file_path, kept.to_string_lossy());
+        assert_eq!(rows[0].note.as_deref(), Some("Separat lydfil"));
+
+        // Nothing left to fall back on: says so, makes no row.
+        assert!(!separate_audio_fell_back(None, &pool, &video, &wav, 1, 1_000.0, "Mixer").await);
+        assert_eq!(
+            crate::db::store::list_recordings(&pool)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     #[test]

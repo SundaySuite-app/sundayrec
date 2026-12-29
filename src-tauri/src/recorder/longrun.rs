@@ -2244,7 +2244,16 @@ mod tests {
             );
             // The video ends early by at most the conformer's decide delay
             // (0.5 s) plus what the encoder still held when it died.
-            assert!(v > 0.0 && v <= a + 0.1, "video {v:.2} s, audio {a:.2} s");
+            // The other way round it can be LONGER: the encoder writes every frame as
+            // it comes, while the sound reaches the disk every `FLUSH_EVERY`. So the
+            // picture may outlive the sound by one flush, plus the writer thread's
+            // own lateness on a loaded machine (0.33 s seen on a CI runner).
+            let unflushed =
+                crate::recorder::native_capture::writer::FLUSH_EVERY.as_secs_f64() + 0.25;
+            assert!(
+                v > 0.0 && v <= a + unflushed,
+                "video {v:.2} s, audio {a:.2} s"
+            );
             assert!(
                 a - v < 2.0,
                 "the picture survives up to the kill: video {v:.2} s, audio {a:.2} s"
