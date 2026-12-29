@@ -56,7 +56,13 @@ async fn tick(app: &AppHandle) {
     let Some(db) = app.try_state::<Db>() else {
         return; // pre-setup; the next tick will find it
     };
-    let s = settings::load(&db.pool).await.unwrap_or_default();
+    let s = match settings::load(&db.pool).await {
+        Ok(s) => s,
+        Err(e) => {
+            tracing::warn!("trash: auto-purge skipped, settings unreadable: {e}");
+            return;
+        }
+    };
     // The canonical resolver (R3). The pre-R3 fallback was the BARE Documents
     // directory — this sweep then purged `<Documents>/.sundayrec-trash`, the
     // PARENT of the folder the recorder writes into, not the recordings trash.

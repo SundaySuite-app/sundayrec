@@ -441,7 +441,13 @@ pub fn copy_then_delete(from: &Path, to: &Path) -> std::io::Result<()> {
     if let Some(parent) = to.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::copy(from, to)?;
+    if let Err(e) = std::fs::copy(from, to) {
+        // A copy that stopped halfway (the trash volume filled up) leaves a file
+        // at `to`, and [`list`] would take it for the recording. `to` is always a
+        // name nothing else had, so removing it can only remove our own half.
+        let _ = std::fs::remove_file(to);
+        return Err(e);
+    }
     if let Err(e) = std::fs::remove_file(from) {
         // The copy landed but the source would not let go. Remove the copy
         // rather than leave two live copies (one the caller thinks moved, one
@@ -559,10 +565,11 @@ fn move_items_into_trash(
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| raw.clone());
 
-        // Sidecars are shared by every file with the same stem (a video and its
-        // separate-audio sibling), so the first entry of such a group takes
-        // them and the second gets none — never the same file twice.
-        let mut related = Vec::new();
+        // Where each sidecar will go. Sidecars are shared by every file with the
+        // same stem (a video and its separate-audio sibling), so the first entry
+        // of such a group takes them and the second gets none — never the same
+        // file twice.
+        let mut related: Vec<TrashItem> = Vec::new();
         for side in sidecars_of(&media) {
             if claimed.contains(&side) {
                 continue;
@@ -571,30 +578,22 @@ fn move_items_into_trash(
             // cannot be named in the trash. Unreachable through today's
             // `sidecars_of` (it always joins `stem+suffix`), but this loop runs
             // inside a user-triggered delete — a panic here would abort the
-            // whole command over a cache file. Skip-with-log, like the
-            // unmovable-sidecar arm below.
+            // whole command over a cache file.
             let Some(side_name) = side.file_name().map(|n| n.to_string_lossy().into_owned()) else {
                 tracing::warn!("trash: skipping unnameable sidecar {}", side.display());
                 continue;
             };
-            let target = trash_target(&dir, stamp, &side_name);
-            match move_file(&side, &target) {
-                Ok(()) => {
-                    claimed.push(side.clone());
-                    related.push(TrashItem {
-                        original_path: side.to_string_lossy().into_owned(),
-                        trashed_path: target.to_string_lossy().into_owned(),
-                    });
-                }
-                // A sidecar we cannot move is a cache or a note, never the
-                // recording — say so in the log and take the recording anyway.
-                Err(e) => tracing::warn!("trash: leaving {} behind: {e}", side.display()),
-            }
+            related.push(TrashItem {
+                original_path: side.to_string_lossy().into_owned(),
+                trashed_path: trash_target(&dir, stamp, &side_name)
+                    .to_string_lossy()
+                    .into_owned(),
+            });
         }
 
         let byte_size = std::fs::metadata(&media).ok().map(|m| m.len() as i64);
         let target = trash_target(&dir, stamp, &name);
-        let entry = TrashEntry {
+        let mut entry = TrashEntry {
             id: store::new_id(),
             original_path: media.to_string_lossy().into_owned(),
             trashed_path: target.to_string_lossy().into_owned(),
@@ -609,8 +608,43 @@ fn move_items_into_trash(
         manifest.push(entry.clone());
         write_manifest_locked(save_dir, &manifest)?;
 
-        move_file(&media, &target).map_err(AppError::Io)?;
+        // The RECORDING before its sidecars. If it will not move (a player on
+        // Windows still has it open) nothing else has been touched: the cuts and
+        // the notes stay beside the recording the person still has. They used to
+        // go first, and were then stranded in the trash with no entry.
+        if let Err(e) = move_file(&media, &target) {
+            manifest.pop();
+            // Best-effort: a stale entry names a file that is not there, which
+            // [`list`] drops anyway (invariant 3).
+            if let Err(w) = write_manifest_locked(save_dir, &manifest) {
+                tracing::warn!("trash: could not take back the entry of a failed move: {w}");
+            }
+            return Err(AppError::Io(e));
+        }
         claimed.push(media.clone());
+
+        let planned = entry.related.len();
+        entry.related.retain(|item| {
+            let side = PathBuf::from(&item.original_path);
+            match move_file(&side, Path::new(&item.trashed_path)) {
+                Ok(()) => {
+                    claimed.push(side);
+                    true
+                }
+                // A sidecar we cannot move is a cache or a note, never the
+                // recording — say so in the log and keep the recording's move.
+                Err(e) => {
+                    tracing::warn!("trash: leaving {} behind: {e}", side.display());
+                    false
+                }
+            }
+        });
+        if entry.related.len() != planned {
+            if let Some(last) = manifest.last_mut() {
+                *last = entry.clone();
+            }
+            write_manifest_locked(save_dir, &manifest)?;
+        }
         created.push(entry);
     }
 
@@ -1721,6 +1755,9 @@ mod tests {
         fs::create_dir(&locked).unwrap();
         let media = locked.join("take.mp3");
         fs::write(&media, b"audio bytes").unwrap();
+        // Its cuts, which CAN be moved on their own as far as reading goes.
+        let cuts = locked.join("take.cuts-draft.json");
+        fs::write(&cuts, b"{}").unwrap();
 
         // Unreadable file (so the copy fallback cannot open it) in an
         // unwritable directory (so `rename` cannot unlink it).
@@ -1732,22 +1769,57 @@ mod tests {
         if enforced {
             let err = move_into_trash(dir.path(), &[media.to_string_lossy().into_owned()]);
             assert!(err.is_err(), "the move should have refused");
-            assert_eq!(
-                read_manifest(dir.path()).len(),
-                1,
-                "the entry was journalled before the move — that is the point"
-            );
-            assert!(list(dir.path()).is_empty(), "…and the listing drops it");
             assert!(
                 read_manifest(dir.path()).is_empty(),
-                "…and the manifest was rewritten, not just filtered"
+                "the entry was journalled before the move and taken back after it failed"
             );
+            assert!(list(dir.path()).is_empty());
+            assert!(cuts.is_file(), "the cuts never left the recording's side");
         }
 
         // Put the modes back or the temp dir cannot clean itself up.
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
         fs::set_permissions(&media, fs::Permissions::from_mode(0o644)).unwrap();
         assert!(media.is_file(), "the recording never left the library");
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_recording_that_will_not_move_keeps_its_cuts_beside_it() {
+        // The Windows shape: ONLY the recording is held (a player has it open),
+        // its sidecars are free. An immutable file is the same on macOS. The cuts
+        // used to go to the trash first and were stranded there, unlisted.
+        let (dir, media) = fixture();
+        let flag = |f: &str| {
+            std::process::Command::new("chflags")
+                .arg(f)
+                .arg(&media)
+                .status()
+                .is_ok_and(|s| s.success())
+        };
+        assert!(flag("uchg"));
+        let moved = move_into_trash(dir.path(), &[media.to_string_lossy().into_owned()]);
+        assert!(flag("nouchg"));
+        assert!(moved.is_err(), "the recording is held");
+        assert!(media.is_file());
+        assert_eq!(
+            sidecars_of(&media).len(),
+            SIDECAR_SUFFIXES.len(),
+            "every sidecar is still beside the recording"
+        );
+        assert!(read_manifest(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn a_copy_that_fails_leaves_no_half_file_at_the_target() {
+        // A directory as the source: `copy` refuses it, whatever it had created.
+        let dir = tempfile::tempdir().unwrap();
+        let from = dir.path().join("not-a-file");
+        fs::create_dir(&from).unwrap();
+        let to = dir.path().join("trash").join("take.mp3");
+        assert!(copy_then_delete(&from, &to).is_err());
+        assert!(!to.exists());
+        assert!(from.is_dir());
     }
 
     #[test]
@@ -1777,19 +1849,11 @@ mod tests {
         if enforced {
             let entries = move_into_trash(dir.path(), &[media.to_string_lossy().into_owned()]);
             assert!(entries.is_err(), "the move should have refused");
-            assert_eq!(
-                read_manifest(dir.path()).len(),
-                1,
-                "journalled before the move, same as the other half"
-            );
-            assert!(
-                list(dir.path()).is_empty(),
-                "…and the listing drops it: trashed_path names nothing"
-            );
             assert!(
                 read_manifest(dir.path()).is_empty(),
-                "…the manifest was rewritten, not just filtered"
+                "journalled before the move, taken back after it failed"
             );
+            assert!(list(dir.path()).is_empty());
             // The load-bearing assertion: the fix undoes the copy. Without it
             // the trash directory holds a real file the (now-empty) manifest
             // no longer names — exactly the leak F2-5 reported.
