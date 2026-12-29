@@ -265,6 +265,7 @@ pub fn conclude(tried: Vec<(VideoEncoder, bool)>) -> EncoderSelection {
 /// Gå gjennom [`probe_order`] og stopp ved første koder `works` godtar. Finner
 /// ingen, blir det `Software`. Den synkrone formen av [`next_probe`] +
 /// [`conclude`] — det skallet gjør asynkront.
+#[cfg(test)]
 pub fn select_encoder(
     platform: Platform,
     mut works: impl FnMut(VideoEncoder) -> bool,

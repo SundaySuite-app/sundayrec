@@ -185,6 +185,7 @@ impl JobRegistry {
     }
 
     /// How many jobs are in flight (for diagnostics/tests).
+    #[cfg(test)]
     pub fn active_count(&self) -> usize {
         self.active.len()
     }

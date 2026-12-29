@@ -249,6 +249,7 @@ const BYTES_PER_GB: f64 = 1_073_741_824.0;
 /// `error`/`disk` finding whose message includes the free space as GB with one
 /// decimal (the `.toFixed(1)` formatting). At or above the threshold there is no
 /// finding.
+#[cfg(test)]
 pub fn disk_space_finding(free_bytes: u64, video_active: bool) -> Option<PreflightFinding> {
     disk_space_finding_for(free_bytes, video_active, None)
 }

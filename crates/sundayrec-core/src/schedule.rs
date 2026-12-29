@@ -49,6 +49,7 @@ pub const DEFAULT_STOP: &str = "12:00";
 /// Late-start grace window (ms): a slot whose start time passed at most this
 /// long ago is still considered "active now". 5 min — the Electron
 /// `slotActiveNow` default `windowMs`.
+#[cfg(test)]
 pub const DEFAULT_WINDOW_MS: i64 = 5 * 60_000;
 
 /// Window for late-starting an in-progress slot on a missed-check pass (ms).
@@ -91,14 +92,6 @@ pub const MAX_SUPERVISOR_SLEEP_MS: u64 = 5 * 60 * 1000;
 /// Cap a computed wait (ms) so the supervisor re-checks the clock periodically.
 pub fn capped_supervisor_sleep_ms(wait_ms: u64) -> u64 {
     wait_ms.min(MAX_SUPERVISOR_SLEEP_MS)
-}
-
-/// Whether a sleep of `capped_supervisor_sleep_ms(wait_ms)` will cover the WHOLE
-/// remaining wait — i.e. the event is due when that sleep ends (so we should
-/// fire), vs. a periodic re-check (so we should loop + recompute). Avoids needing
-/// a second clock read after the sleep.
-pub fn supervisor_should_fire(wait_ms: u64) -> bool {
-    wait_ms <= MAX_SUPERVISOR_SLEEP_MS
 }
 
 /// A hard max-duration BACKSTOP (minutes) for a scheduled recording: even if the
@@ -485,18 +478,6 @@ pub fn parse_hm(s: &str, fallback: (u32, u32)) -> (u32, u32) {
     }
 }
 
-fn parse_date(date: &str) -> Option<NaiveDate> {
-    NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()
-}
-
-/// Combine a `YYYY-MM-DD` date and `HH:MM` time into a wall-clock datetime,
-/// using the Electron `new Date(`${date}T${time || '11:00'}`)` fallback.
-pub fn parse_date_time(date: &str, time: &str, fallback: (u32, u32)) -> Option<NaiveDateTime> {
-    let d = parse_date(date)?;
-    let (h, m) = parse_hm(time, fallback);
-    d.and_hms_opt(h, m, 0)
-}
-
 /// Weekday of `dt` in the UI convention (0 = Monday … 6 = Sunday).
 pub fn weekday_mon0(dt: NaiveDateTime) -> u32 {
     dt.weekday().num_days_from_monday()
@@ -510,27 +491,9 @@ fn at_time(dt: NaiveDateTime, h: u32, m: u32) -> Option<NaiveDateTime> {
 //   Active-now (late-start) detection
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// True if `now` falls within `[start, start + window_ms]` on one of `days` and is
-/// still before `stop`. Direct port of `scheduler.ts` `slotActiveNow`.
-pub fn slot_active_now(
-    start: &str,
-    stop: &str,
-    days: &[u32],
-    now: NaiveDateTime,
-    window_ms: i64,
-) -> bool {
-    active_start_on_dates(
-        start,
-        stop,
-        |d| days.contains(&d.weekday().num_days_from_monday()),
-        now,
-        window_ms,
-    )
-    .is_some()
-}
-
 /// [`slot_active_now`] for a whole slot: honours a one-off `date` and the
 /// `skip_dates` (a skipped holiday does not late-start).
+#[cfg(test)]
 pub fn slot_is_active_now(slot: &ScheduleSlot, now: NaiveDateTime, window_ms: i64) -> bool {
     slot_active_start(slot, now, window_ms).is_some()
 }
@@ -1294,25 +1257,19 @@ mod tests {
     }
 
     #[test]
-    fn supervisor_sleep_is_capped_and_fire_decision_matches() {
-        // Far away: capped, do NOT fire (loop + recompute against the clock).
+    fn supervisor_sleep_is_capped() {
+        // Far away: capped, then recompute against the clock.
         let week = 7 * 24 * 60 * 60 * 1000;
         assert_eq!(capped_supervisor_sleep_ms(week), MAX_SUPERVISOR_SLEEP_MS);
-        assert!(!supervisor_should_fire(week));
-        // Within the cap: sleep the exact wait, then fire.
+        // Within the cap: sleep the exact wait.
         assert_eq!(capped_supervisor_sleep_ms(1234), 1234);
-        assert!(supervisor_should_fire(1234));
-        // Exactly at the cap boundary: one sleep covers it → fire.
+        // Exactly at the cap boundary: one sleep covers it.
         assert_eq!(
             capped_supervisor_sleep_ms(MAX_SUPERVISOR_SLEEP_MS),
             MAX_SUPERVISOR_SLEEP_MS
         );
-        assert!(supervisor_should_fire(MAX_SUPERVISOR_SLEEP_MS));
-        // Just over the cap: re-check, don't fire yet.
-        assert!(!supervisor_should_fire(MAX_SUPERVISOR_SLEEP_MS + 1));
-        // Due now: fire immediately.
+        // Due now: no sleep.
         assert_eq!(capped_supervisor_sleep_ms(0), 0);
-        assert!(supervisor_should_fire(0));
     }
 
     #[test]
@@ -1344,113 +1301,6 @@ mod tests {
         assert_eq!(parse_hm("25:00", (12, 0)), (12, 0)); // out of range → fallback
         assert_eq!(parse_hm("10:75", (12, 0)), (12, 0));
         assert_eq!(parse_hm("00:00", (11, 0)), (0, 0));
-    }
-
-    #[test]
-    fn slot_active_now_inside_and_outside_window() {
-        // Sunday slot 11:00–12:00; window 5 min.
-        let days = [6]; // Sun
-        // Exactly at start.
-        assert!(slot_active_now(
-            "11:00",
-            "12:00",
-            &days,
-            dt("2026-06-07 11:00"),
-            DEFAULT_WINDOW_MS
-        ));
-        // 4 min late → still active.
-        assert!(slot_active_now(
-            "11:00",
-            "12:00",
-            &days,
-            dt("2026-06-07 11:04"),
-            DEFAULT_WINDOW_MS
-        ));
-        // 6 min late → outside the start window.
-        assert!(!slot_active_now(
-            "11:00",
-            "12:00",
-            &days,
-            dt("2026-06-07 11:06"),
-            DEFAULT_WINDOW_MS
-        ));
-        // Before start.
-        assert!(!slot_active_now(
-            "11:00",
-            "12:00",
-            &days,
-            dt("2026-06-07 10:59"),
-            DEFAULT_WINDOW_MS
-        ));
-        // Wrong weekday (Monday).
-        assert!(!slot_active_now(
-            "11:00",
-            "12:00",
-            &days,
-            dt("2026-06-08 11:00"),
-            DEFAULT_WINDOW_MS
-        ));
-    }
-
-    #[test]
-    fn slot_active_now_respects_stop_even_with_wide_window() {
-        // A 60-min missed-window: at 11:30 the start is 30 min ago (inside the
-        // window) but we're still before the 12:00 stop → active.
-        assert!(slot_active_now(
-            "11:00",
-            "12:00",
-            &[6],
-            dt("2026-06-07 11:30"),
-            MISSED_WINDOW_MS
-        ));
-        // At 12:01 we're past stop → not active even though within 60 min of start.
-        assert!(!slot_active_now(
-            "11:00",
-            "12:00",
-            &[6],
-            dt("2026-06-07 12:01"),
-            MISSED_WINDOW_MS
-        ));
-    }
-
-    #[test]
-    fn slot_active_now_handles_midnight_crossing() {
-        // 2026-06-07 is a Sunday (mon0 day 6). A 23:00–01:00 slot: the stop is
-        // on MONDAY — the old same-day stop made `now < stop` false the moment
-        // the slot started, so a crossing slot could never late-start.
-        // 23:05 Sunday, 60-min window → active (stop is Monday 01:00).
-        assert!(slot_active_now(
-            "23:00",
-            "01:00",
-            &[6],
-            dt("2026-06-07 23:05"),
-            MISSED_WINDOW_MS
-        ));
-        // 00:10 MONDAY: the slot that started Sunday 23:00 is still running and
-        // 70 min late is outside the 60-min window → not a late-start …
-        assert!(!slot_active_now(
-            "23:00",
-            "01:00",
-            &[6],
-            dt("2026-06-08 00:10"),
-            MISSED_WINDOW_MS
-        ));
-        // … but 90-min window catches it (relaunch shortly after midnight).
-        assert!(slot_active_now(
-            "23:00",
-            "01:00",
-            &[6],
-            dt("2026-06-08 00:10"),
-            90 * 60 * 1000
-        ));
-        // Past the Monday 01:00 stop → never active.
-        assert!(!slot_active_now(
-            "23:00",
-            "01:00",
-            &[6],
-            dt("2026-06-08 01:05"),
-            i64::MAX / 4
-        ));
     }
 
     #[test]

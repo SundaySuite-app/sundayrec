@@ -125,16 +125,6 @@ pub struct CameraInfo {
 }
 
 impl CameraInfo {
-    /// An HDMI/SDI capture card posing as a camera.
-    pub fn is_capture_card(&self) -> bool {
-        self.kind == CameraKind::CaptureCard
-    }
-
-    /// Software posing as a camera.
-    pub fn is_virtual(&self) -> bool {
-        self.kind == CameraKind::Virtual
-    }
-
     /// `"FaceTime HD Camera (built-in)"` — for the diagnosis report.
     pub fn report_line(&self) -> String {
         format!("{} ({})", self.name, self.kind.report_label())
@@ -749,21 +739,6 @@ mod tests {
             Some((1, vec![1, 2, 3, 4]))
         );
         assert_eq!(f.byte_len(), Some(4));
-    }
-
-    #[test]
-    fn camera_info_flags_follow_the_kind() {
-        let mk = |kind| CameraInfo {
-            id: "x".into(),
-            name: "Cam".into(),
-            model_id: None,
-            kind,
-        };
-        assert!(mk(CameraKind::CaptureCard).is_capture_card());
-        assert!(!mk(CameraKind::CaptureCard).is_virtual());
-        assert!(mk(CameraKind::Virtual).is_virtual());
-        assert!(!mk(CameraKind::Camera).is_virtual());
-        assert_eq!(mk(CameraKind::BuiltIn).report_line(), "Cam (built-in)");
     }
 
     #[test]

@@ -145,6 +145,7 @@ impl PowerBlock {
     /// `false` on Linux (no mechanism) and on a platform call the OS refused.
     /// The live tests assert this is `true` on the two platforms that have a
     /// mechanism — that is what distinguishes "we asked" from "we compiled".
+    #[cfg(test)]
     pub fn is_active(&self) -> bool {
         self.release.is_some()
     }
@@ -250,6 +251,7 @@ impl KeepAwake {
     }
 
     /// Whether a block is currently held. The tests' observation point.
+    #[cfg(test)]
     pub fn is_held(&self) -> bool {
         self.held.is_some()
     }

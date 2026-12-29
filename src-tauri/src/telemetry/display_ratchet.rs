@@ -76,11 +76,6 @@ const EXEMPT: &[(&str, &str, &str)] = &[
     ),
     (
         "commands/path_guard.rs",
-        "cannot resolve the save folder",
-        "AppError::Validation → renderer; tells the operator their save-folder setting is broken",
-    ),
-    (
-        "commands/path_guard.rs",
         "path is outside the save folder",
         "AppError::Validation → renderer; the rejected path is the operator's own input",
     ),

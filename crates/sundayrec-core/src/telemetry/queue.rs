@@ -199,6 +199,7 @@ pub fn on_success(entries: &mut Vec<TelemetryEntry>, id: &str) -> bool {
 /// `error` is stored for the settings panel. Attempts are incremented by
 /// [`mark_sending`] BEFORE the attempt, so by the time this runs `attempts`
 /// already counts this try — the same convention as the cloud queue.
+#[cfg(test)]
 pub fn on_failure(entries: &mut [TelemetryEntry], id: &str, error: impl Into<String>, now_ms: i64) {
     on_failure_paced(entries, id, error, now_ms, None, 0.0);
 }

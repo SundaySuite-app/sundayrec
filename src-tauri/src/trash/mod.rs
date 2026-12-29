@@ -379,6 +379,7 @@ fn read_manifest_locked(save_dir: &Path) -> Vec<TrashEntry> {
 
 /// Write the manifest, creating the trash directory if needed. Atomic — see
 /// invariant 1 in the module header.
+#[cfg(test)]
 pub fn write_manifest(save_dir: &Path, entries: &[TrashEntry]) -> AppResult<()> {
     let _guard = manifest_guard();
     write_manifest_locked(save_dir, entries)
@@ -513,6 +514,7 @@ fn trash_target(dir: &Path, stamp: i64, name: &str) -> PathBuf {
 /// The whole loop runs under `MANIFEST_LOCK`: the manifest is read once and
 /// carried in memory, so a call with N recordings costs one read and N writes,
 /// not N reads of a file that is growing under it.
+#[cfg(test)]
 pub fn move_into_trash(save_dir: &Path, paths: &[String]) -> AppResult<Vec<TrashEntry>> {
     let items: Vec<(Option<String>, String)> = paths.iter().map(|p| (None, p.clone())).collect();
     move_items_into_trash(save_dir, &items)
@@ -827,6 +829,7 @@ pub fn purge(save_dir: &Path, ids: &[String]) -> AppResult<Vec<TrashEntry>> {
 /// twelve-hourly tick needs no lock of its own: taking `MANIFEST_LOCK` here
 /// is what keeps a sweep from landing between a delete's journal write and its
 /// file move.
+#[cfg(test)]
 pub fn purge_older_than(save_dir: &Path, days: i64, now_ms: f64) -> AppResult<Vec<TrashEntry>> {
     if days <= 0 {
         return Ok(Vec::new());

@@ -26,9 +26,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::ffmpeg::Platform;
-use crate::settings::ChannelMode;
-use crate::video_encoder::{VideoEncoder, push_encoder_args, resolve_encoder};
+use crate::video_encoder::{VideoEncoder, push_encoder_args};
 
 // ── The recording's video knobs (v0.15: constants, no longer settings) ────────
 //
@@ -191,38 +189,6 @@ pub fn audio_encode_args(
     a
 }
 
-/// The channel-select `pan` filter for a capture, or `None` for plain stereo (no
-/// remap). MonoL/MonoR pick ONE source channel; MonoMix averages both. Without
-/// this, every non-stereo mode collapsed to a bare `-ac 1` that let ffmpeg
-/// downmix arbitrarily — MonoL/MonoR produced the wrong channel or silence.
-pub fn channel_map_filter(mode: ChannelMode) -> Option<String> {
-    match mode {
-        ChannelMode::Stereo => None,
-        ChannelMode::MonoL => Some("pan=mono|c0=c0".into()),
-        ChannelMode::MonoR => Some("pan=mono|c0=c1".into()),
-        ChannelMode::MonoMix => Some("pan=mono|c0=0.5*c0+0.5*c1".into()),
-    }
-}
-
-/// Explicit per-channel `pan` for multi-channel mixers (e.g. an X32): record any
-/// two 0-based device input channels into a stereo file. Returns `Some(filter)`
-/// ONLY for `ChannelMode::Stereo` with a non-identity `(l, r)` pair — i.e. when
-/// the user picked channels other than the default `(0, 1)`. Mono modes keep
-/// [`channel_map_filter`]'s routing (device routing for mono picks is
-/// HARDWARE-UNVERIFIED, so we defer it). `None` means "use the mode default".
-pub fn custom_channel_map_filter(
-    mode: ChannelMode,
-    l: Option<i32>,
-    r: Option<i32>,
-) -> Option<String> {
-    match (mode, l, r) {
-        (ChannelMode::Stereo, Some(l), Some(r)) if (l, r) != (0, 1) => {
-            Some(format!("pan=stereo|c0=c{l}|c1=c{r}"))
-        }
-        _ => None,
-    }
-}
-
 /// A camera capture mode as the device advertises it: a resolution plus the
 /// frame rates supported at that resolution. Parsed from avfoundation's
 /// "Supported modes" block (see [`parse_avfoundation_modes`]).
@@ -337,39 +303,7 @@ pub fn resolution_dims(tag: &str) -> (u32, u32) {
     }
 }
 
-/// Push the video-encoder argument run (`-c:v … [-tag:v hvc1] [-b:v … -realtime 1
-/// | -preset veryfast] -pix_fmt yuv420p -r <fps> -fps_mode cfr`) the video
-/// track ([`crate::video_track::video_track_args`]) and the editor export use.
-/// Hardware (VideoToolbox) encoding is honoured ONLY on macOS — the realtime path
-/// for live 4K H.265; elsewhere (or when `hw_accel` is false) this falls back to
-/// software x264/x265. `iso_container` gates the `hvc1` FourCC tag: pass `false`
-/// for a Matroska capture (its own codec IDs; the tag belongs at the mp4/mov remux
-/// instead), `true` for a direct mp4/mov/m4v output.
-///
-/// `-r <fps> -fps_mode cfr` conforms the (variable-frame-rate) camera to TRUE
-/// constant frame rate — cameras drop fps in low light, and an uncorrected VFR
-/// timeline drifts against the audio clock over a whole service.
-pub fn push_video_encoder_args(
-    args: &mut Vec<String>,
-    platform: Platform,
-    hw_accel: bool,
-    video_codec: crate::editor::VideoCodec,
-    video_input: Option<VideoCaptureMode>,
-    framerate: u32,
-    iso_container: bool,
-) {
-    let encoder = resolve_encoder(platform, hw_accel, video_codec, None);
-    push_video_encoder_args_with(
-        args,
-        encoder,
-        video_codec,
-        video_input,
-        framerate,
-        iso_container,
-    );
-}
-
-/// [`push_video_encoder_args`] with the encoder already decided (C0a). The
+/// The video args for an encoder that is already decided (C0a). The
 /// decision itself — which hardware encoder this machine gets — lives in
 /// [`crate::video_encoder`]; this only shapes the argv: the encoder's own run
 /// ([`crate::video_encoder::push_encoder_args`]), then the shared
@@ -418,6 +352,29 @@ fn push_keyframe_interval_args(args: &mut Vec<String>, framerate: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ffmpeg::Platform;
+    use crate::video_encoder::resolve_encoder;
+
+    /// The argv with the encoder resolved the plain way.
+    fn push_video_encoder_args(
+        args: &mut Vec<String>,
+        platform: Platform,
+        hw_accel: bool,
+        video_codec: crate::editor::VideoCodec,
+        video_input: Option<VideoCaptureMode>,
+        framerate: u32,
+        iso_container: bool,
+    ) {
+        let encoder = resolve_encoder(platform, hw_accel, video_codec, None);
+        push_video_encoder_args_with(
+            args,
+            encoder,
+            video_codec,
+            video_input,
+            framerate,
+            iso_container,
+        );
+    }
 
     fn has_pair(args: &[String], a: &str, b: &str) -> bool {
         args.windows(2).any(|w| w[0] == a && w[1] == b)
@@ -553,47 +510,6 @@ mod tests {
         assert!(has_pair(&wav, "-c:a", "pcm_s16le"));
         assert!(!wav.iter().any(|a| a == "-b:a"));
         assert!(!wav.iter().any(|a| a == "-ar"));
-    }
-
-    #[test]
-    fn channel_map_filter_strings() {
-        assert_eq!(channel_map_filter(ChannelMode::Stereo), None);
-        assert_eq!(
-            channel_map_filter(ChannelMode::MonoL).as_deref(),
-            Some("pan=mono|c0=c0")
-        );
-        assert_eq!(
-            channel_map_filter(ChannelMode::MonoR).as_deref(),
-            Some("pan=mono|c0=c1")
-        );
-        assert_eq!(
-            channel_map_filter(ChannelMode::MonoMix).as_deref(),
-            Some("pan=mono|c0=0.5*c0+0.5*c1")
-        );
-    }
-
-    #[test]
-    fn custom_channel_map_filter_picks_explicit_stereo_channels() {
-        // A real multi-channel pick (X32 ch 17 & 18 → 0-based 16 & 17).
-        assert_eq!(
-            custom_channel_map_filter(ChannelMode::Stereo, Some(16), Some(17)).as_deref(),
-            Some("pan=stereo|c0=c16|c1=c17")
-        );
-        // The identity pair (0, 1) is just plain stereo → no filter.
-        assert_eq!(
-            custom_channel_map_filter(ChannelMode::Stereo, Some(0), Some(1)),
-            None
-        );
-        // A partial / missing pick falls through to the mode default.
-        assert_eq!(
-            custom_channel_map_filter(ChannelMode::Stereo, Some(2), None),
-            None
-        );
-        // Mono modes ignore the explicit pick (HARDWARE-UNVERIFIED, deferred).
-        assert_eq!(
-            custom_channel_map_filter(ChannelMode::MonoL, Some(4), Some(5)),
-            None
-        );
     }
 
     // ── `-realtime 1` on VideoToolbox (owner decision 2026-10-04) ──────────────

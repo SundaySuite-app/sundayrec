@@ -86,30 +86,6 @@ pub struct AsioDevice {
     pub supported_sample_rates: Vec<u32>,
 }
 
-/// One addressable input channel. `label` is human-readable. cpal reports channel
-/// *count*, not per-channel driver names, so v1 labels are `"Input N"`; true
-/// driver-supplied names would need the ASIO SDK's `ASIOGetChannelInfo` (TODO).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "AudioChannel.ts")]
-#[serde(rename_all = "camelCase")]
-pub struct AudioChannel {
-    /// 0-based channel index as the recorder addresses it.
-    pub index: u16,
-    /// Human-readable label, e.g. `"Input 1"`.
-    pub label: String,
-}
-
-/// Build `["Input 1", "Input 2", …]` channel labels for `n` input channels.
-/// Pure + unit-testable; shared by the real and stub paths.
-pub fn input_channels_for(count: u16) -> Vec<AudioChannel> {
-    (0..count)
-        .map(|index| AudioChannel {
-            index,
-            label: format!("Input {}", index + 1),
-        })
-        .collect()
-}
-
 /// How one OUTPUT channel is produced from the ASIO device's interleaved input
 /// frame. The cpal callback applies a `Vec<ChannelRoute>` per frame so the PCM it
 /// pushes into the pipe is ALREADY the recorded layout — ffmpeg then needs no
@@ -470,36 +446,6 @@ pub fn list_asio_devices() -> Vec<AsioDevice> {
     ASIO_CACHE.get_or_fill_at(Instant::now(), imp::list_asio_devices)
 }
 
-/// List the input channels of one ASIO device. Empty if the device is gone or
-/// ASIO is unavailable.
-///
-/// Reads the channel count out of [`list_asio_devices`] — so it shares the ONE
-/// memo, and cannot become a second, unconditional way to load every installed
-/// driver. It used to walk the ASIO host itself with its own `host.devices()`
-/// sweep; nothing in the shipped path calls it today (the channel count comes
-/// from `start_vu`'s negotiated reply — see [`crate::commands::audio`]), so that
-/// sweep was a landmine for whichever caller brought it back, not a live cost.
-///
-/// Same answer as the old walk: `summarise` derives `input_channels` from the
-/// same `supported_input_configs().map(channels).max()` this used to compute
-/// inline. Device names are matched case-insensitively, like everywhere else in
-/// this module.
-pub fn list_asio_input_channels(device_id: &str) -> Vec<AudioChannel> {
-    input_channels_of(&list_asio_devices(), device_id)
-}
-
-/// The lookup half of [`list_asio_input_channels`], with the device list passed
-/// in so it can be exercised without an ASIO driver. Empty for a name no device
-/// answers to.
-fn input_channels_of(devices: &[AsioDevice], device_id: &str) -> Vec<AudioChannel> {
-    let needle = device_id.to_lowercase();
-    devices
-        .iter()
-        .find(|d| d.id.to_lowercase() == needle || d.name.to_lowercase() == needle)
-        .map(|d| input_channels_for(d.input_channels))
-        .unwrap_or_default()
-}
-
 /// Case-insensitive device-name membership. Windows spells the same interface
 /// with different casing across its WASAPI and ASIO views.
 fn contains_name(names: &[String], name: &str) -> bool {
@@ -599,37 +545,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn input_channels_are_one_based_labels_zero_based_indices() {
-        let chans = input_channels_for(3);
-        assert_eq!(chans.len(), 3);
-        assert_eq!(
-            chans[0],
-            AudioChannel {
-                index: 0,
-                label: "Input 1".into()
-            }
-        );
-        assert_eq!(
-            chans[2],
-            AudioChannel {
-                index: 2,
-                label: "Input 3".into()
-            }
-        );
-    }
-
-    #[test]
-    fn input_channels_for_zero_is_empty() {
-        assert!(input_channels_for(0).is_empty());
-    }
-
-    #[test]
     fn enumeration_is_empty_without_asio() {
         // On the CI/dev machines (non-Windows or feature off) the stub returns
         // empty and never panics. On a Windows+asio rig this would be non-empty;
         // the contract here is only "does not panic / sane shape".
         let _ = list_asio_devices();
-        let _ = list_asio_input_channels("whatever");
         assert!(!is_asio_device("definitely not a device"));
     }
 
@@ -870,46 +790,6 @@ mod tests {
         assert!(contains_name(&names, "Soundcraft MADI USB"));
         assert!(contains_name(&names, "asio:madi-0"));
         assert!(!contains_name(&names, "USB Audio CODEC"));
-    }
-
-    #[test]
-    fn channel_listing_reads_the_memoised_device_list() {
-        // `list_asio_input_channels` used to run its own `host.devices()` sweep
-        // — a second, unconditional way to load every installed driver. It now
-        // looks the count up in the ONE memoised list, and gives the same
-        // answer the walk did.
-        let mut d = device("Soundcraft MADI USB");
-        d.input_channels = 32;
-        d.id = "asio:madi-0".into();
-        let devices = vec![d];
-
-        assert_eq!(
-            input_channels_of(&devices, "Soundcraft MADI USB").len(),
-            32,
-            "found by name"
-        );
-        assert_eq!(
-            input_channels_of(&devices, "asio:madi-0").len(),
-            32,
-            "and by id"
-        );
-        assert_eq!(
-            input_channels_of(&devices, "SOUNDCRAFT MADI USB").len(),
-            32,
-            "casing must not lose the device"
-        );
-        assert_eq!(
-            input_channels_of(&devices, "Mikrofon (Realtek(R) Audio)"),
-            Vec::new(),
-            "a device the ASIO host does not have has no ASIO channels"
-        );
-        assert!(input_channels_of(&[], "anything").is_empty());
-        // The labels are the shared ones, one-based.
-        assert_eq!(
-            input_channels_of(&devices, "asio:madi-0")[8].label,
-            "Input 9",
-            "channel 9/10 of the mixer is exactly what ASIO is here for"
-        );
     }
 
     #[test]

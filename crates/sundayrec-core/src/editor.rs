@@ -720,19 +720,6 @@ pub struct Chapter {
     pub title: String,
 }
 
-/// The chapter marker as the renderer's `.meta.json` sidecar stores it — the
-/// wire twin of [`Chapter`] (`time` in whole seconds from the start of the main
-/// content). Exported for the renderer's `RecordingMetadata.chapters`; the
-/// Rust export path reads the sidecar as opaque JSON and never deserialises
-/// this directly.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-#[ts(export, export_to = "ChapterMarker.ts")]
-pub struct ChapterMarker {
-    #[ts(type = "number")]
-    pub time: i64,
-    pub title: String,
-}
-
 /// Optional recording metadata for the export — title/speaker/description plus
 /// chapters. Mirrors the `RecordingMetadata` shape the editor consumed.
 ///
@@ -1210,33 +1197,6 @@ pub const MAX_EDIT_MS: u64 = 10 * 60 * 1000;
 /// killed a slow machine's heavy video encode half-way while it was moving
 /// steadily; a stall budget cannot, because every `-progress` tick resets it.
 pub const EXPORT_STALL_MS: u64 = MAX_EDIT_MS;
-
-/// Floor for a non-export editor ffmpeg op. Deliberately generous: a first-open
-/// waveform decode of a cold multi-gigabyte recording on a slow external volume
-/// is minutes of honest work, and killing THAT is a worse bug than the hang.
-pub const EDITOR_OP_FLOOR: std::time::Duration = std::time::Duration::from_secs(120);
-
-/// The kill-timer for a whole-file editor ffmpeg op that is NOT the export:
-/// the waveform decode, the playback-proxy transcode, the mastering
-/// loudness measure.
-///
-/// None of these had a timer at all, so a wedged ffmpeg (a stalled network
-/// volume, a half-mounted share) hung `editor_peaks` / the proxy / «Diagnostiser»
-/// forever with no cancel button anywhere near them — the editor simply never
-/// finished opening the file.
-///
-/// `duration_hint` is the media length in seconds when the caller cheaply knows
-/// it (a header-only ffprobe). The budget is `max(EDITOR_OP_FLOOR, 4× duration)`:
-/// every one of these ops reads the file at many times real time, so 4× is a
-/// wide margin that still bounds the hang. An unknown duration falls back to the
-/// floor. A non-finite or negative hint is ignored rather than trusted.
-pub fn editor_op_timeout(duration_hint: Option<f64>) -> std::time::Duration {
-    let scaled = duration_hint
-        .filter(|d| d.is_finite() && *d > 0.0)
-        .map(|d| std::time::Duration::from_secs_f64(d * 4.0))
-        .unwrap_or(EDITOR_OP_FLOOR);
-    scaled.max(EDITOR_OP_FLOOR)
-}
 
 // ── ffprobe / decode argv (the I/O seam runs these; the args are tested) ────────
 
@@ -3170,35 +3130,6 @@ mod tests {
             ),
             "/a_redigert.mp3"
         );
-    }
-
-    #[test]
-    fn editor_op_timeout_without_a_hint_is_the_floor() {
-        assert_eq!(editor_op_timeout(None), EDITOR_OP_FLOOR);
-    }
-
-    #[test]
-    fn editor_op_timeout_floors_short_media() {
-        // A 30 s clip's 4× is 2 minutes… which IS the floor; a 10 s clip's isn't.
-        assert_eq!(editor_op_timeout(Some(10.0)), EDITOR_OP_FLOOR);
-    }
-
-    #[test]
-    fn editor_op_timeout_scales_with_long_media() {
-        // 90-minute service → 4× = 6 h.
-        assert_eq!(
-            editor_op_timeout(Some(5400.0)),
-            std::time::Duration::from_secs(21_600)
-        );
-    }
-
-    #[test]
-    fn editor_op_timeout_ignores_a_nonsense_hint() {
-        // A failed probe must never produce a ZERO budget (instant kill) or
-        // panic `from_secs_f64` on a NaN/∞ — both fall back to the floor.
-        for bad in [0.0, -5.0, f64::NAN, f64::INFINITY] {
-            assert_eq!(editor_op_timeout(Some(bad)), EDITOR_OP_FLOOR, "{bad}");
-        }
     }
 
     // ── probe / decode argv ────────────────────────────────────────────────────

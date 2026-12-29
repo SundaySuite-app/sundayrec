@@ -8,7 +8,6 @@
 import type { ChannelMode } from '../bindings/ChannelMode'
 import type { FileFormat } from '../bindings/FileFormat'
 import type { FilenamePattern } from '../bindings/FilenamePattern'
-import type { ChapterMarker } from '../bindings/ChapterMarker'
 import type { UpdateChannel } from '../bindings/UpdateChannel'
 import type { Settings as SettingsGen } from '../bindings/Settings'
 import type { DeviceChannels } from '../bindings/DeviceChannels'
@@ -19,7 +18,6 @@ export type {
   FilenamePattern,
   DeviceChannels,
   ScheduleSlot,
-  ChapterMarker,
   UpdateChannel,
 }
 // ────────────────────────────────────────────────────────────────────────────
@@ -75,10 +73,8 @@ export interface WakeResult {
 }
 
 
-// ChapterMarker is generated (re-exported above): { time (sec from start of
-// main content), title }.
 /** The `<name>.meta.json` sidecar. (Until v0.15 it also carried
- *  `chapters: ChapterMarker[]`; the chapter UI left, and a sidecar that still
+ *  `chapters`; the chapter UI left, and a sidecar that still
  *  has the key passes through untouched — the loader assigns the raw object,
  *  the saver writes it back — it is simply not drawn or exported any more.) */
 export interface RecordingMetadata {

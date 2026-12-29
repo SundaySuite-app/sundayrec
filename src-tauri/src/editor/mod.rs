@@ -406,32 +406,6 @@ impl From<EditorSidecar> for sundayrec_core::editor::Sidecar {
     }
 }
 
-/// The result of probing a recording's streams for the editor — has_video /
-/// has_audio so the renderer can choose the audio-only vs video editor layout.
-/// Mirrors the Electron `editor-probe-streams` `MediaStreamInfo`.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq)]
-#[ts(export, export_to = "EditorStreamInfo.ts")]
-#[serde(rename_all = "camelCase")]
-pub struct EditorStreamInfo {
-    pub has_video: bool,
-    pub has_audio: bool,
-}
-
-/// The `editor-read-file` outcome: either the file is small enough to read its
-/// bytes inline, or it is over the 100 MB limit and the renderer must stream it
-/// via the peaks-extract path. Mirrors the `{ tooLarge, size }` shape.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq)]
-#[ts(export, export_to = "EditorFileRead.ts")]
-#[serde(rename_all = "camelCase")]
-pub struct EditorFileRead {
-    /// Over the inline limit — the renderer should stream instead.
-    pub too_large: bool,
-    /// The file's size in bytes (always reported).
-    pub size: u64,
-    /// The bytes, present only when within the inline limit.
-    pub bytes: Option<Vec<u8>>,
-}
-
 // ── Sidecar fs seam (P1 parity) — pure decisions in core, fs here ────────────────
 //
 // These compile in BOTH feature states (no ffmpeg) — the per-recording JSON
@@ -580,32 +554,6 @@ pub fn delete_sidecar(media_path: &str, sidecar: EditorSidecar) -> bool {
     match resolve_sidecar(media_path, sidecar) {
         Some(path) => std::fs::remove_file(&path).is_ok(),
         None => false,
-    }
-}
-
-/// Stat a media file and decide inline-vs-stream, mirroring `editor-read-file`.
-/// Reads the bytes only when within the 100 MB limit. A missing file surfaces
-/// as an error (the renderer should not have asked for an absent recording).
-pub fn read_file_guarded(media_path: &str) -> AppResult<EditorFileRead> {
-    use sundayrec_core::editor::{InlineDecision, inline_decision};
-    let meta = std::fs::metadata(media_path)
-        .map_err(|e| AppError::Validation(format!("file_not_found: {e}")))?;
-    let size = meta.len();
-    match inline_decision(size) {
-        InlineDecision::TooLarge => Ok(EditorFileRead {
-            too_large: true,
-            size,
-            bytes: None,
-        }),
-        InlineDecision::Inline => {
-            let bytes = std::fs::read(media_path)
-                .map_err(|e| AppError::Validation(format!("read_failed: {e}")))?;
-            Ok(EditorFileRead {
-                too_large: false,
-                size,
-                bytes: Some(bytes),
-            })
-        }
     }
 }
 
@@ -815,40 +763,6 @@ pub struct EditorMasterPreviewRequest {
     pub full_length_sec: Option<f64>,
 }
 
-/// The mastering-apply engine: the pure [`JobRegistry`](sundayrec_core::mastering::JobRegistry)
-/// bookkeeping (which ids are legitimately live) plus the real abort handles the
-/// seam kills on cancel. At most a handful of jobs run; the registry answers the
-/// same booleans the Electron `Map.has/.delete` did. The `children` field is only
-/// used feature-on (the ffmpeg handles) but the struct compiles either way — the
-/// same idiom as `StreamEngine`.
-/// Both mutexes are locked with `unwrap_or_else(|e| e.into_inner())`: they guard
-/// plain maps with no invariant a panic could half-break, so recovering a
-/// poisoned guard is correct — one panicked mastering job must not crash every
-/// later apply/cancel.
-pub struct MasterEngine {
-    /// Pure legitimacy bookkeeping — register/cancel/complete.
-    registry: std::sync::Mutex<sundayrec_core::mastering::JobRegistry>,
-    /// Real in-flight ffmpeg children keyed by job id (feature-on only).
-    #[cfg_attr(not(feature = "editor"), allow(dead_code))]
-    children: std::sync::Mutex<std::collections::HashMap<String, tokio::process::Child>>,
-}
-
-impl Default for MasterEngine {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl MasterEngine {
-    /// A fresh engine with no jobs in flight.
-    pub fn new() -> Self {
-        Self {
-            registry: std::sync::Mutex::new(sundayrec_core::mastering::JobRegistry::new()),
-            children: std::sync::Mutex::new(std::collections::HashMap::new()),
-        }
-    }
-}
-
 /// An export progress tick, emitted on the `editor://export-progress` event
 /// (the renderer subscribes through the shim channel `editor-export-progress`).
 /// `pct` is 0–100 and monotonically non-decreasing within one export; `phase`
@@ -895,7 +809,7 @@ pub const EXPORT_PHASE_ENCODING: &str = "encoding";
 /// so rather than because a button was assumed to be disabled (see
 /// `ExportEngine::try_begin`).
 /// The mutex is recovered with `unwrap_or_else(|e| e.into_inner())` for the same
-/// reason `MasterEngine`'s are — it guards a plain `Option` with no invariant a
+/// reason the other engines do — it guards a plain `Option` with no invariant a
 /// panic could half-break, and one panicked export must not poison every later
 /// export/cancel.
 pub struct ExportEngine {
@@ -1200,12 +1114,6 @@ fn disabled<T>(verb: &str) -> AppResult<T> {
     )))
 }
 
-/// Probe just has_video/has_audio for the editor's audio-vs-video layout choice.
-#[cfg(not(feature = "editor"))]
-pub async fn probe_streams(_input_path: &str) -> AppResult<EditorStreamInfo> {
-    disabled("probeStreams")
-}
-
 /// No level plan without the editor.
 #[cfg(not(feature = "editor"))]
 pub async fn level_plan<P>(
@@ -1228,31 +1136,6 @@ pub async fn prepare_listen(
     Ok(false)
 }
 
-/// Abort an in-flight mastering apply by job id. Returns whether it was live.
-/// Compiles in both states — the registry bookkeeping is pure, so even the
-/// default build answers "nothing to cancel" rather than erroring.
-pub async fn master_cancel(engine: &MasterEngine, job_id: &str) -> AppResult<bool> {
-    // Drop the legitimacy record first (returns whether it was live).
-    let was_live = engine
-        .registry
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .cancel(job_id);
-    // Then kill the real child if we are holding one (feature-on).
-    #[cfg(feature = "editor")]
-    {
-        let child = engine
-            .children
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(job_id);
-        if let Some(mut c) = child {
-            let _ = c.kill().await;
-        }
-    }
-    Ok(was_live)
-}
-
 /// Probe a recording's duration/streams for the editor's first paint.
 #[cfg(not(feature = "editor"))]
 pub async fn load_recording(_input_path: &str) -> AppResult<EditorMediaInfo> {
@@ -1266,14 +1149,6 @@ where
     F: Fn(f32),
 {
     disabled("peaks")
-}
-
-/// Sample-peak probe over the original file (Normalize's honest basis). Named
-/// for the `probeTruePeak` disabled-feature code it still returns, not for what
-/// it measures — see the full impl's doc comment below.
-#[cfg(not(feature = "editor"))]
-pub async fn probe_true_peak_db(_input_path: &str) -> AppResult<Option<f64>> {
-    disabled("probeTruePeak")
 }
 
 /// Grant the webview's `asset://` scope read access to ONE media file.
@@ -1504,45 +1379,6 @@ where
     grant(path)
 }
 
-/// SAMPLE-peak probe over the ORIGINAL file (`volumedetect` → null muxer) — the
-/// honest basis for Normalize when the in-memory buffer is the 8 kHz waveform
-/// extract (its peaks under-read the real peak; the EXPORT runs on the
-/// original, so normalizing from extract peaks risked clipping). `None` when
-/// the probe fails — the caller falls back to buffer peaks.
-///
-/// F2-C-E: despite the function's name (kept as-is — it is the
-/// `probeTruePeak`-keyed command the shell already calls), `volumedetect`'s
-/// `max_volume` is a raw-sample peak, not an oversampled ITU-R BS.1770
-/// true-peak reading. See [`sundayrec_core::editor::peak_probe_args`]'s doc
-/// comment for the same correction at the core.
-#[cfg(feature = "editor")]
-pub async fn probe_true_peak_db(input_path: &str) -> AppResult<Option<f64>> {
-    use sundayrec_core::editor::{parse_max_volume_db, peak_probe_args};
-
-    if !std::path::Path::new(input_path).exists() {
-        return Err(AppError::Validation("file_not_found".into()));
-    }
-    let args = peak_probe_args(input_path);
-    let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    count_analysis_decode(input_path, Decode::PeakProbe);
-    let mut child = crate::media::ffmpeg::spawn_ffmpeg(&arg_refs).await?;
-    let drain = child.stderr.take().map(|mut stderr| {
-        tauri::async_runtime::spawn(async move {
-            use tokio::io::AsyncReadExt;
-            let mut bytes = Vec::new();
-            let _ = stderr.read_to_end(&mut bytes).await;
-            String::from_utf8_lossy(&bytes).into_owned()
-        })
-    });
-    let _ = tokio::time::timeout(std::time::Duration::from_secs(300), child.wait()).await;
-    let _ = child.start_kill();
-    let stderr_buf = match drain {
-        Some(h) => h.await.unwrap_or_default(),
-        None => String::new(),
-    };
-    Ok(parse_max_volume_db(&stderr_buf))
-}
-
 /// How old a leaked `sundayrec-editor-*` temp dir must be before the sweep
 /// removes it. A day is well past any live use and safely past a concurrent
 /// instance of an older build still holding one open.
@@ -1671,17 +1507,6 @@ fn dead_side_of(levels: Option<sundayrec_core::levels::ChannelLevels>) -> Option
         }
         .to_string(),
     )
-}
-
-/// Probe just has_video/has_audio — reuses the full load probe and projects the
-/// two booleans the editor's layout choice needs. HARDWARE-UNVERIFIED.
-#[cfg(feature = "editor")]
-pub async fn probe_streams(input_path: &str) -> AppResult<EditorStreamInfo> {
-    let info = load_recording(input_path).await?;
-    Ok(EditorStreamInfo {
-        has_video: info.has_video,
-        has_audio: info.has_audio,
-    })
 }
 
 /// What a listen request resolves to: the export's chain and the programme's level plan.
@@ -2188,8 +2013,6 @@ pub(crate) enum Decode {
     /// The programme loudness ([`pcm::measure_program`]): the same, measured and thrown away; what
     /// the preview levels against. Cached per request ([`LOUD_BOOK`]).
     Programme,
-    /// [`probe_true_peak_db`] (`volumedetect` over the file). No caller in the app today.
-    PeakProbe,
 }
 
 /// How many times each recording has been read for ANALYSIS in this process, by path and kind.
@@ -4111,18 +3934,6 @@ mod tests {
         assert!(!is_hard_abort(&Ok("stderr tail".into())));
     }
 
-    #[cfg(not(feature = "editor"))]
-    #[tokio::test]
-    async fn probe_disabled_without_feature() {
-        assert!(
-            probe_streams("/x.mp4")
-                .await
-                .unwrap_err()
-                .to_string()
-                .contains("feature_disabled")
-        );
-    }
-
     // ── sidecar fs round-trip (gated to neither feature — pure fs) ────────────────
 
     fn tmp_media() -> (tempfile::TempDir, String) {
@@ -4172,21 +3983,6 @@ mod tests {
             read_sidecar(&media, EditorSidecar::Meta).unwrap().unwrap(),
             meta
         );
-    }
-
-    #[test]
-    fn read_file_guarded_returns_bytes_for_small_file() {
-        let (_dir, media) = tmp_media();
-        let r = read_file_guarded(&media).unwrap();
-        assert!(!r.too_large);
-        assert_eq!(r.size, b"not really audio".len() as u64);
-        assert_eq!(r.bytes.unwrap(), b"not really audio");
-    }
-
-    #[test]
-    fn read_file_guarded_errors_on_missing() {
-        let err = read_file_guarded("/no/such/file.mp3").unwrap_err();
-        assert!(err.to_string().contains("file_not_found"));
     }
 
     #[test]
@@ -5246,16 +5042,6 @@ mod tests {
         assert!(!leaked.exists());
         assert!(mine.exists(), "the proxy sweep owns those, not this one");
         assert!(innocent.exists(), "unrelated temp dirs must survive");
-    }
-
-    #[test]
-    fn master_cancel_unknown_job_is_false() {
-        let engine = MasterEngine::new();
-        let was = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(master_cancel(&engine, "never-started"))
-            .unwrap();
-        assert!(!was);
     }
 
     #[test]
@@ -7145,7 +6931,6 @@ mod tests {
                     );
                 });
             });
-            assert_eq!(analysis_decodes_by(&src, Decode::PeakProbe), 0);
             assert_eq!(analysis_decodes_of(&src), 3);
         }
 

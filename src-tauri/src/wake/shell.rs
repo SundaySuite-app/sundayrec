@@ -23,6 +23,7 @@ pub struct CmdOutput {
 
 impl CmdOutput {
     /// Exit 0 with this stdout.
+    #[cfg(test)]
     pub fn ok(stdout: &str) -> Self {
         Self {
             code: Some(0),
@@ -32,6 +33,7 @@ impl CmdOutput {
     }
 
     /// A non-zero exit carrying this stderr.
+    #[cfg(test)]
     pub fn failed(code: i32, stderr: &str) -> Self {
         Self {
             code: Some(code),

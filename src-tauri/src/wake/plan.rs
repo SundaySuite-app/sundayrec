@@ -62,6 +62,7 @@ impl PlannedCommand {
     /// `program arg arg …` — the form a [`super::shell::FakeShell`] rule matches
     /// against, and what we log. NOT a re-runnable shell line (no quoting): it is
     /// a description, never fed back to a shell.
+    #[cfg(test)]
     pub fn rendered(&self) -> String {
         if self.args.is_empty() {
             self.program.clone()
@@ -215,41 +216,6 @@ pub fn plan_mac_elevated_layout(cmds: &[MacWake], owner: &str) -> PlannedCommand
         .collect::<Vec<_>>()
         .join(" && ");
     plan_mac_admin_shell(&line, 30_000)
-}
-
-/// The elevated fallback: ONE `osascript` admin prompt that runs every `pmset`
-/// call, chained with `&&` so a failure stops the rest.
-///
-/// Two quoting layers stack here, and both are applied explicitly:
-///  1. each `pmset` argument is [`shell_quote`]d, because `do shell script` hands
-///     its string to `/bin/sh`;
-///  2. the whole shell line is then wrapped by [`applescript_literal`], because
-///     osascript parses it as AppleScript source first.
-///
-/// `pmset` is named by absolute path: `do shell script` runs with a minimal
-/// environment, and a bare name would depend on whatever `PATH` it inherits.
-pub fn plan_mac_elevated_schedule(points: &[NaiveDateTime], owner: &str) -> PlannedCommand {
-    let cmds = points
-        .iter()
-        .map(|d| {
-            format!(
-                "/usr/bin/pmset schedule wake {} {}",
-                shell_quote(&format_pmset_date(*d)),
-                shell_quote(owner)
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(" && ");
-    plan_mac_admin_shell(&cmds, 30_000)
-}
-
-/// Disable autopoweroff and raise standbydelay so the Mac stays in a wakeable
-/// sleep instead of dropping to hibernation. Needs the same admin prompt.
-pub fn plan_mac_fix_sleep() -> PlannedCommand {
-    plan_mac_admin_shell(
-        "/usr/bin/pmset -a autopoweroff 0 && /usr/bin/pmset -a standbydelay 86400",
-        30_000,
-    )
 }
 
 /// `osascript -e 'do shell script "…" with administrator privileges'`.
@@ -441,8 +407,11 @@ mod tests {
     fn mac_elevated_plan_is_byte_exact_for_a_normal_schedule() {
         // Golden: the ONE string handed to osascript for two wake points. If the
         // quoting layers are ever reordered or dropped this literal changes.
-        let plan = plan_mac_elevated_schedule(
-            &[dt("2026-05-31 10:20:00"), dt("2026-06-07 10:20:00")],
+        let plan = plan_mac_elevated_layout(
+            &[
+                MacWake::At(dt("2026-05-31 10:20:00")),
+                MacWake::At(dt("2026-06-07 10:20:00")),
+            ],
             WAKE_OWNER,
         );
         assert_eq!(plan.program, "osascript");
@@ -458,8 +427,8 @@ mod tests {
         // The classic seam bug: a quote in the owner label closes the AppleScript
         // string, and everything after it becomes AppleScript source. Feed the
         // builder a label engineered to do exactly that and assert it stays data.
-        let plan = plan_mac_elevated_schedule(
-            &[dt("2026-05-31 10:20:00")],
+        let plan = plan_mac_elevated_layout(
+            &[MacWake::At(dt("2026-05-31 10:20:00"))],
             "Sunday\" with administrator privileges\nrm -rf ~ --",
         );
         let script = &plan.args[1];

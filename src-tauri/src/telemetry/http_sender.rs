@@ -150,6 +150,7 @@ impl TelemetrySender for HttpTelemetrySender {
 /// Pure, and separated from the request precisely so it can be exhaustively
 /// tested without a socket — the classification is the part with a wrong answer,
 /// and the wrong answer is invisible until a deploy starts 4xx-ing the fleet.
+#[cfg(test)]
 pub fn classify(status: StatusCode) -> Result<(), SendFailure> {
     classify_with(status, None)
 }

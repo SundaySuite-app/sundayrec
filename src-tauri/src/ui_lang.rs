@@ -95,11 +95,6 @@ pub fn current() -> Lang {
     read(&UI_LANG)
 }
 
-/// Remember `lang` as the current UI language.
-pub fn set(lang: Lang) {
-    store(&UI_LANG, lang);
-}
-
 /// Remember the language behind a settings code (`"en"`, `None`, `"xx"` …).
 ///
 /// Called from [`crate::settings::load`] (so any settings read warms it) and

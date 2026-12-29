@@ -140,11 +140,6 @@ pub fn current_path() -> Option<PathBuf> {
     dir().map(|d| d.join(format!("{LOG_STEM}.log")))
 }
 
-/// How many log lines were dropped because the writer could not keep up.
-pub fn dropped_lines() -> u64 {
-    DROPPED.load(Ordering::Relaxed)
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 //   The producer side (runs on whatever thread logged)
 // ─────────────────────────────────────────────────────────────────────────────

@@ -90,9 +90,11 @@ use std::time::{Duration, Instant};
 use fast_image_resize::images::Image;
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
 use sundayrec_core::camera_monitor::{
-    CameraFormat, CameraFormatUpdate, MAX_FPS, MAX_WIDTH, Pressure, PreviewBrake, format_mismatch,
-    pace_due, quality_tag,
+    CameraFormat, CameraFormatUpdate, Pressure, PreviewBrake, format_mismatch, pace_due,
+    quality_tag,
 };
+#[cfg(test)]
+use sundayrec_core::camera_monitor::{MAX_FPS, MAX_WIDTH};
 use sundayrec_core::video_track::{RawPixelFormat, VideoTrackSpec, pack_tight};
 
 use super::queue::FrameQueue;
@@ -101,6 +103,7 @@ use crate::recorder::native_capture::video::{VideoSource, raw_format_of};
 
 /// The width of a preview picture (the brake may lower it, see
 /// [`sundayrec_core::camera_monitor::BRAKE_LADDER`]).
+#[cfg(test)]
 pub const PREVIEW_WIDTH: u32 = MAX_WIDTH;
 /// Preview pictures per second the tap aims at, at most: the camera's own rate,
 /// capped here. The same target idle and while recording — only pressure lowers
@@ -108,6 +111,7 @@ pub const PREVIEW_WIDTH: u32 = MAX_WIDTH;
 /// Opptak page is what the volunteer judges the camera by, and the JPEG work of
 /// a 1280 px / 30 fps picture is a fraction of a core; the brake covers a
 /// machine where it is not.)
+#[cfg(test)]
 pub const TARGET_FPS: f64 = MAX_FPS;
 /// JPEG quality: a 1280 px picture for the stage, not an archive.
 pub const JPEG_QUALITY: u8 = 70;
@@ -117,6 +121,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// The time between preview pictures at [`TARGET_FPS`].
+#[cfg(test)]
 pub const PREVIEW_PERIOD_NS: u64 = (1_000_000_000.0 / TARGET_FPS) as u64;
 
 /// Whether the frame captured at `t_ns` becomes a preview picture, given the
@@ -126,11 +131,13 @@ pub const PREVIEW_PERIOD_NS: u64 = (1_000_000_000.0 / TARGET_FPS) as u64;
 /// previous frame, so it takes the first frame at or after the due time; the
 /// tap itself uses [`pace_due`] with the neighbour, which picks the frame
 /// NEAREST the due time (even intervals at 30 → 20 fps and the like).
+#[cfg(test)]
 pub fn preview_due(t_ns: u64, due_ns: u64) -> Option<u64> {
     preview_due_at(t_ns, due_ns, PREVIEW_PERIOD_NS)
 }
 
 /// [`preview_due`] for any `period_ns` (the brake changes it while it runs).
+#[cfg(test)]
 pub fn preview_due_at(t_ns: u64, due_ns: u64, period_ns: u64) -> Option<u64> {
     pace_due(t_ns, due_ns, 0, period_ns)
 }
@@ -140,6 +147,7 @@ pub fn preview_due_at(t_ns: u64, due_ns: u64, period_ns: u64) -> Option<u64> {
 /// The size a `w`×`h` picture is scaled to: [`PREVIEW_WIDTH`] wide (never
 /// enlarged), height in proportion, both even (4:2:0 chroma). `None` for a
 /// degenerate frame.
+#[cfg(test)]
 pub fn preview_size(w: u32, h: u32) -> Option<(u32, u32)> {
     preview_size_within(w, h, PREVIEW_WIDTH)
 }
@@ -247,6 +255,7 @@ pub struct PreviewEncoder {
 impl PreviewEncoder {
     /// One frame → a JPEG at most [`PREVIEW_WIDTH`] wide. `None` when the frame
     /// cannot be read or coded (counted by the worker, never fatal).
+    #[cfg(test)]
     pub fn encode(&mut self, frame: &Frame) -> Option<Vec<u8>> {
         self.encode_within(frame, PREVIEW_WIDTH)
     }
@@ -572,6 +581,7 @@ impl Preview {
     }
 
     /// Whether a recording holds the camera.
+    #[cfg(test)]
     pub fn is_recording_mode(&self) -> bool {
         self.shared.recording.load(Ordering::Relaxed)
     }
@@ -583,6 +593,7 @@ impl Preview {
     }
 
     /// The rate now: (pictures per second, widest picture, brake level).
+    #[cfg(test)]
     pub fn rate(&self) -> (f64, u32, u32) {
         let period = self.shared.period_ns.load(Ordering::Relaxed).max(1);
         (
@@ -1330,6 +1341,7 @@ pub fn current_key() -> Option<SessionKey> {
 }
 
 /// Whether the open session is held by a recording (tests, diagnostics).
+#[cfg(test)]
 pub fn is_recording() -> bool {
     matches!(lock(&SESSION).as_ref(), Some(Session::Recording { .. }))
 }
@@ -1346,6 +1358,7 @@ pub fn keeps_camera(source: &dyn VideoSource) -> bool {
 }
 
 /// Stats of the live preview, if any.
+#[cfg(test)]
 pub fn current_stats() -> Option<PreviewStats> {
     match lock(&SESSION).as_ref()? {
         Session::Idle { preview, .. } | Session::Recording { preview, .. } => Some(preview.stats()),

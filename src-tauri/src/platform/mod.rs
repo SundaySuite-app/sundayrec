@@ -54,13 +54,6 @@ pub fn guard_child_processes() {
     imp::guard_child_processes();
 }
 
-/// Whether an orphan guard is active this session (Windows: kill-on-close Job
-/// Object; macOS/Linux: the detached reaper process). Surfaced by the diagnose
-/// tool. `false` on failure.
-pub fn orphan_guard_active() -> bool {
-    ORPHAN_GUARD.load(std::sync::atomic::Ordering::Relaxed)
-}
-
 /// Take the kill-on-close teeth out of the Job Object, so a child started
 /// AFTER this call survives our exit. Windows-only; see the module docs for
 /// the one caller that needs it ([`crate::update::relaunch_now`], immediately

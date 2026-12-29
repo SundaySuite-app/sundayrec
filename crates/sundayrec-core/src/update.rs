@@ -113,21 +113,6 @@ pub enum UpdateStatus {
 }
 
 impl UpdateStatus {
-    /// The `update.<key>` i18n key this status renders under, so the renderer
-    /// (and tests) can map a status to its localized string without a `match`.
-    /// `Idle` → the "check hint"; the rest mirror the Electron event names.
-    pub fn i18n_key(&self) -> &'static str {
-        match self {
-            UpdateStatus::Idle => "update.checkHint",
-            UpdateStatus::Checking => "update.checking",
-            UpdateStatus::UpToDate => "update.upToDate",
-            UpdateStatus::Available { .. } => "update.available",
-            UpdateStatus::Downloading { .. } => "update.downloading",
-            UpdateStatus::ReadyToInstall { .. } => "update.readyInstall",
-            UpdateStatus::Error { .. } => "update.error",
-        }
-    }
-
     /// Whether this status represents a finished, installable download — the
     /// only state in which the "restart & install" action is meaningful.
     pub fn is_ready_to_install(&self) -> bool {
@@ -295,48 +280,6 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn idle_maps_to_the_check_hint() {
-        assert_eq!(UpdateStatus::Idle.i18n_key(), "update.checkHint");
-    }
-
-    #[test]
-    fn each_phase_maps_to_its_electron_event_key() {
-        assert_eq!(UpdateStatus::Checking.i18n_key(), "update.checking");
-        assert_eq!(UpdateStatus::UpToDate.i18n_key(), "update.upToDate");
-        assert_eq!(
-            UpdateStatus::Available {
-                version: "1.2.3".into(),
-                notes: None,
-            }
-            .i18n_key(),
-            "update.available"
-        );
-        assert_eq!(
-            UpdateStatus::Downloading {
-                version: "1.2.3".into(),
-                percent: 40
-            }
-            .i18n_key(),
-            "update.downloading"
-        );
-        assert_eq!(
-            UpdateStatus::ReadyToInstall {
-                version: "1.2.3".into(),
-                notes: None,
-            }
-            .i18n_key(),
-            "update.readyInstall"
-        );
-        assert_eq!(
-            UpdateStatus::Error {
-                message: "boom".into()
-            }
-            .i18n_key(),
-            "update.error"
-        );
-    }
 
     #[test]
     fn only_ready_to_install_is_installable() {

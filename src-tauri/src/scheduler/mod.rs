@@ -233,14 +233,6 @@ impl SchedulerEngine {
         spawn_wake_watch(self.resumed.clone(), self.notify.clone());
     }
 
-    /// A4: the machine resumed from sleep (or the clock jumped). Wakes the
-    /// supervisor with a signal that ALWAYS runs the missed-recording net — it
-    /// cannot rely on its own oversleep arithmetic, which a short nap defeats.
-    pub fn notify_resume(&self) {
-        self.resumed.store(true, Ordering::SeqCst);
-        self.notify.notify_one();
-    }
-
     /// Wake the supervisor to recompute its timers (e.g. after settings save).
     pub fn reschedule(&self) {
         self.notify.notify_one();

@@ -65,6 +65,7 @@ pub async fn load_queue(pool: &SqlitePool) -> AppResult<Vec<TelemetryEntry>> {
 }
 
 /// Insert or replace one entry (keyed by id).
+#[cfg(test)]
 pub async fn upsert_entry(pool: &SqlitePool, e: &TelemetryEntry) -> AppResult<()> {
     sqlx::query(
         "INSERT INTO telemetry_queue

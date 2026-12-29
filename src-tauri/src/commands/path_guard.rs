@@ -189,10 +189,6 @@ pub(crate) fn identity(_path: &Path) -> Option<(u64, u64)> {
     None
 }
 
-fn deny_sensitive(canonical: &Path) -> AppResult<()> {
-    deny_sensitive_for_home(canonical, home_dir().as_deref())
-}
-
 /// [`deny_sensitive`] with the home folder passed in, so the tests can give it
 /// one without touching the process environment other tests read.
 fn deny_sensitive_for_home(canonical: &Path, home: Option<&Path>) -> AppResult<()> {
@@ -362,56 +358,6 @@ pub(crate) fn resolved_with_missing_tail(path: &Path) -> Option<PathBuf> {
         }
         tail.push(probe.file_name()?);
         probe = probe.parent()?;
-    }
-}
-
-/// Validate a path that must resolve INSIDE `root` (the configured save
-/// folder). The target itself may not exist yet — a sidecar written beside a
-/// recording is the motivating case — but `..` is rejected and the deepest
-/// existing ancestor must canonicalise under the canonical `root`, so neither
-/// traversal nor a symlink can point the write outside.
-///
-/// A `root` that does not exist is a hard reject: nothing can be inside it, and
-/// silently degrading to "allow" would turn a first-run misconfiguration into an
-/// open door.
-pub fn checked_under_root(raw: &str, root: &Path) -> AppResult<()> {
-    let path = require_absolute(raw)?;
-    reject_traversal(path, raw)?;
-    let canonical_root = root.canonicalize().map_err(|e| {
-        AppError::Validation(format!(
-            "cannot resolve the save folder {}: {e}",
-            root.display()
-        ))
-    })?;
-    let canonical = deepest_existing_canonical(path, raw)?;
-    if !canonical.starts_with(&canonical_root) {
-        return Err(AppError::Validation(format!(
-            "path is outside the save folder ({}): {raw}",
-            canonical_root.display()
-        )));
-    }
-    deny_sensitive(&canonical)
-}
-
-/// Which rule a command's path parameter is held to. Every guarded command
-/// names one in its doc-comment so the policy is reviewable without reading the
-/// body — see the table in the module docs for the reasoning behind each.
-#[derive(Debug, Clone, Copy)]
-pub enum PathPolicy<'a> {
-    /// An existing file the user picked in a native OPEN dialog.
-    UserChosenRead,
-    /// A destination the user picked in a native SAVE dialog (may not exist).
-    UserChosenWrite,
-    /// Must resolve inside the configured save folder.
-    RecordingsRooted(&'a Path),
-}
-
-/// Apply a [`PathPolicy`] to `raw`.
-pub fn check(raw: &str, policy: PathPolicy<'_>) -> AppResult<()> {
-    match policy {
-        PathPolicy::UserChosenRead => checked_input_file(raw),
-        PathPolicy::UserChosenWrite => checked_path(raw),
-        PathPolicy::RecordingsRooted(root) => checked_under_root(raw, root),
     }
 }
 
@@ -693,72 +639,6 @@ mod tests {
     }
 
     // ── E1.2: root scoping ───────────────────────────────────────────────────
-
-    #[test]
-    fn under_root_accepts_inside_and_rejects_outside() {
-        let root = std::env::temp_dir().join("sundayrec-root-test/recordings");
-        std::fs::create_dir_all(&root).unwrap();
-        let inside = root.join("2026-08-06.mp3");
-        std::fs::write(&inside, b"x").unwrap();
-        checked_under_root(inside.to_str().unwrap(), &root).unwrap();
-        // A sidecar that does not exist yet is still inside.
-        let sidecar = root.join("nested/2026-08-06.transcript.json");
-        checked_under_root(sidecar.to_str().unwrap(), &root).unwrap();
-
-        // A sibling directory is not inside, even though it shares a prefix.
-        let sibling = std::env::temp_dir().join("sundayrec-root-test/recordings-evil/x.mp3");
-        std::fs::create_dir_all(sibling.parent().unwrap()).unwrap();
-        std::fs::write(&sibling, b"x").unwrap();
-        assert_validation(checked_under_root(sibling.to_str().unwrap(), &root));
-        // And neither is an absolute path somewhere else entirely.
-        assert_validation(checked_under_root("/etc/passwd", &root));
-    }
-
-    #[test]
-    fn under_root_rejects_traversal_and_relative_paths() {
-        let root = std::env::temp_dir().join("sundayrec-root-test/recordings");
-        std::fs::create_dir_all(&root).unwrap();
-        let escape = format!("{}/../../etc/passwd", root.to_str().unwrap());
-        assert_validation(checked_under_root(&escape, &root));
-        assert_validation(checked_under_root("relative.mp3", &root));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn under_root_rejects_a_symlink_that_escapes() {
-        // The case canonicalisation exists for: a link INSIDE the save folder
-        // whose target is not. A lexical prefix check would wave this through.
-        let root = std::env::temp_dir().join("sundayrec-root-symlink/recordings");
-        std::fs::create_dir_all(&root).unwrap();
-        let outside = std::env::temp_dir().join("sundayrec-root-symlink/outside.mp3");
-        std::fs::write(&outside, b"x").unwrap();
-        let link = root.join("innocent.mp3");
-        let _ = std::fs::remove_file(&link);
-        std::os::unix::fs::symlink(&outside, &link).unwrap();
-        assert_validation(checked_under_root(link.to_str().unwrap(), &root));
-    }
-
-    #[test]
-    fn a_missing_save_folder_fails_closed() {
-        // Degrading to "allow" on a first-run/unmounted save folder would turn a
-        // misconfiguration into an open door.
-        let root = std::env::temp_dir().join("sundayrec-root-that-does-not-exist");
-        let _ = std::fs::remove_dir_all(&root);
-        assert_validation(checked_under_root("/tmp/anything.mp3", &root));
-    }
-
-    #[test]
-    fn the_policy_dispatcher_matches_its_named_guard() {
-        let dir = std::env::temp_dir().join("sundayrec-policy-test");
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("service.mp3");
-        std::fs::write(&file, b"x").unwrap();
-        let raw = file.to_str().unwrap();
-        check(raw, PathPolicy::UserChosenRead).unwrap();
-        check(raw, PathPolicy::UserChosenWrite).unwrap();
-        check(raw, PathPolicy::RecordingsRooted(&dir)).unwrap();
-        assert_validation(check("relative.mp3", PathPolicy::UserChosenRead));
-    }
 
     #[test]
     fn sensitive_home_subpaths_are_denied() {

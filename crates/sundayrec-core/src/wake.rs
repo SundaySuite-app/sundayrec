@@ -642,31 +642,6 @@ pub struct WakeFailureEntry {
     pub delta_sec: Option<i64>,
 }
 
-/// Map a test-wake delta to the [`WakeFailureKind`] + a reason, mirroring the
-/// Electron `testWake` resume handler: within tolerance ⇒ `test_ok`, too late ⇒
-/// `test_fail`/`too_late`. A `None` delta means no resume was observed at all
-/// ⇒ `test_fail`/`no_resume`.
-pub fn test_wake_outcome(delta_sec: Option<i64>) -> (WakeFailureKind, Option<String>) {
-    match delta_sec {
-        None => (WakeFailureKind::TestFail, Some("no_resume".into())),
-        Some(d) => match classify_test_wake_delta(d) {
-            TestWakeVerdict::Ok => (WakeFailureKind::TestOk, None),
-            TestWakeVerdict::TooLate => (WakeFailureKind::TestFail, Some("too_late".into())),
-        },
-    }
-}
-
-/// Prepend `entry` to `history` (newest-first) and trim to [`WAKE_FAILURE_MAX`].
-/// Pure mirror of the Electron `addWakeFailureEntry` (`unshift` + `slice(0,MAX)`).
-pub fn cap_failure_history(
-    mut history: Vec<WakeFailureEntry>,
-    entry: WakeFailureEntry,
-) -> Vec<WakeFailureEntry> {
-    history.insert(0, entry);
-    history.truncate(WAKE_FAILURE_MAX);
-    history
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 //   Observed-wake parsing + tolerance match
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1194,51 +1169,6 @@ mod tests {
         assert_eq!(classify_test_wake_delta(30), TestWakeVerdict::Ok);
         assert_eq!(classify_test_wake_delta(31), TestWakeVerdict::TooLate);
         assert_eq!(classify_test_wake_delta(-5), TestWakeVerdict::Ok); // woke early
-    }
-
-    #[test]
-    fn test_wake_outcome_maps_delta() {
-        assert_eq!(test_wake_outcome(Some(10)), (WakeFailureKind::TestOk, None));
-        assert_eq!(
-            test_wake_outcome(Some(120)),
-            (WakeFailureKind::TestFail, Some("too_late".into()))
-        );
-        assert_eq!(
-            test_wake_outcome(None),
-            (WakeFailureKind::TestFail, Some("no_resume".into()))
-        );
-    }
-
-    fn fail_entry(ts: i64) -> WakeFailureEntry {
-        WakeFailureEntry {
-            timestamp: ts,
-            scheduled_at: "2026-06-01T10:00:00Z".into(),
-            kind: WakeFailureKind::TestOk,
-            label: "Test-wake".into(),
-            reason: None,
-            delta_sec: Some(2),
-        }
-    }
-
-    #[test]
-    fn cap_failure_history_prepends_newest_first() {
-        let h = vec![fail_entry(1), fail_entry(2)];
-        let out = cap_failure_history(h, fail_entry(3));
-        assert_eq!(out[0].timestamp, 3); // newest first
-        assert_eq!(out.len(), 3);
-    }
-
-    #[test]
-    fn cap_failure_history_trims_to_max() {
-        let mut h = Vec::new();
-        for i in 0..WAKE_FAILURE_MAX {
-            h.push(fail_entry(i as i64));
-        }
-        let out = cap_failure_history(h, fail_entry(999));
-        assert_eq!(out.len(), WAKE_FAILURE_MAX);
-        assert_eq!(out[0].timestamp, 999); // newest kept
-        assert_eq!(out.last().unwrap().timestamp, (WAKE_FAILURE_MAX - 2) as i64);
-        // oldest trimmed
     }
 
     #[test]

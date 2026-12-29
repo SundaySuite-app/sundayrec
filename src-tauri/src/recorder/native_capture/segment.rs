@@ -56,6 +56,7 @@ use sundayrec_core::wav::WavSpec;
 use tauri::{AppHandle, Emitter};
 
 use crate::audio::asio::build_route_plan;
+#[cfg(test)]
 use crate::error::AppResult;
 use crate::recorder::context::{SegmentCounters, SessionContext};
 use crate::recorder::engine::{
@@ -337,6 +338,7 @@ fn futures_lite_now<T>(h: tokio::task::JoinHandle<Option<T>>) -> Option<T> {
 /// `-c copy`-join its siblings. The supervisor compares the resulting
 /// [`NativeSegment::spec`] against the pin and converts a mismatch into a new
 /// deliverable.
+#[cfg(test)]
 pub async fn spawn_native_segment(
     host: CpalHostKind,
     opts: &RecordingOpts,

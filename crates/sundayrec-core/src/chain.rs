@@ -282,17 +282,6 @@ impl Chain {
         self
     }
 
-    /// A plain gain stage in front of everything (the editor's "Normalize"
-    /// volume, which goes first so the chain's limiter keeps the last word over
-    /// the peak). A gain that is zero or not finite adds nothing.
-    pub fn with_leading_gain(mut self, gain_db: Option<f64>) -> Chain {
-        if let Some(g) = gain_db.filter(|g| g.is_finite() && g.abs() > f64::EPSILON) {
-            self.stages
-                .insert(0, Stage::fx("amplify", &[("gain", g as f32)]));
-        }
-        self
-    }
-
     /// The loudness plan the export applies after the chain ([`GainPlan`]: a linear gain, then
     /// the true-peak limiter when the peaks need one), as stages at the END of this chain.
     ///
@@ -1203,20 +1192,6 @@ mod tests {
         let mut got = Vec::new();
         rd.read_to_end(&mut got).unwrap();
         assert_eq!(got.len(), x.len() * 4);
-    }
-
-    #[test]
-    fn a_leading_gain_goes_first_and_zero_adds_nothing() {
-        let c = Chain::from_filter_string("highpass=f=80")
-            .unwrap()
-            .with_leading_gain(Some(6.0));
-        assert_eq!(c.stages()[0].id(), "amplify");
-        assert_eq!(c.stages()[0].param("gain"), Some(6.0));
-        assert_eq!(c.stages().len(), 2);
-        let c = Chain::default().with_leading_gain(Some(0.0));
-        assert!(c.is_empty());
-        let c = Chain::default().with_leading_gain(Some(f64::NAN));
-        assert!(c.is_empty());
     }
 
     #[test]
