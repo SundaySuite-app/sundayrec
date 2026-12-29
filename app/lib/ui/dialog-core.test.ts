@@ -2,12 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   buildAlert,
   buildConfirm,
-  buildPrompt,
-  buildSelect,
-  cancelButton,
-  defaultButton,
   nextFocusIndex,
+  type DialogSpec,
 } from "./dialog-core";
+
+const defaultButton = (spec: DialogSpec) =>
+  spec.buttons.find((b) => b.isDefault);
+const cancelButton = (spec: DialogSpec) => spec.buttons.find((b) => b.isCancel);
 
 describe("buildConfirm", () => {
   it("puts cancel first and confirm last", () => {
@@ -120,55 +121,6 @@ describe("buildAlert", () => {
   it("marks error-tone alerts as danger for the red accent", () => {
     expect(buildAlert({ title: "x", tone: "error" }).danger).toBe(true);
     expect(buildAlert({ title: "x" }).danger).toBe(false);
-  });
-});
-
-describe("buildPrompt", () => {
-  it("seeds the input from defaultValue and defaults to single-line", () => {
-    const spec = buildPrompt({ title: "Navn", defaultValue: "Gudstjeneste" });
-    expect(spec.input).toEqual({
-      value: "Gudstjeneste",
-      placeholder: "",
-      multiline: false,
-    });
-  });
-
-  it("honours multiline", () => {
-    expect(buildPrompt({ title: "x", multiline: true }).input?.multiline).toBe(
-      true,
-    );
-  });
-
-  it("defaults to OK on Enter, cancels on Escape", () => {
-    const spec = buildPrompt({ title: "x" });
-    expect(defaultButton(spec)?.id).toBe("ok");
-    expect(cancelButton(spec)?.id).toBe("cancel");
-  });
-});
-
-describe("buildSelect", () => {
-  const options = [
-    { id: "a", label: "Skjerm 1", detail: "2560×1440" },
-    { id: "b", label: "Skjerm 2" },
-  ];
-
-  it("carries the options through untouched", () => {
-    expect(buildSelect({ title: "Velg skjerm", options }).options).toEqual(
-      options,
-    );
-  });
-
-  it("offers only a cancel button — picking a row is the confirmation", () => {
-    const spec = buildSelect({ title: "x", options });
-    expect(spec.buttons.map((b) => b.id)).toEqual(["cancel"]);
-    expect(defaultButton(spec)).toBeNull();
-    expect(cancelButton(spec)?.id).toBe("cancel");
-  });
-
-  it("accepts an empty option list without inventing buttons", () => {
-    const spec = buildSelect({ title: "x", options: [] });
-    expect(spec.options).toEqual([]);
-    expect(spec.buttons).toHaveLength(1);
   });
 });
 

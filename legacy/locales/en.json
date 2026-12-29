@@ -32,11 +32,6 @@
       "cancel": "Cancel",
       "close": "Close"
     },
-    "vu": {
-      "hear": "We hear sound",
-      "nothing": "We hear nothing",
-      "loud": "Too loud"
-    },
     "library": {
       "note": {
         "separateAudio": "Separate audio file",
@@ -710,10 +705,6 @@
     "editor": "Edit"
   },
   "status": {
-    "warning": "Needs attention",
-    "warningDevice": "{warning}: {name}",
-    "recording": "Recording now",
-    "noSchedule": "No recording scheduled",
     "preflightCode": {
       "ffmpegMissing": "The ffmpeg binary is missing. SundayRec must be installed again.",
       "deviceMissing": "The sound source selected in settings is not connected.",
@@ -733,13 +724,7 @@
     }
   },
   "home": {
-    "readyTitle": "All set",
-    "untilStart": "until start",
-    "readyTitleDay": "Everything ready for {day} at {time}",
-    "readyNoSchedule": "Ready — set up a schedule to start recordings automatically",
     "wakesBefore": "The computer wakes automatically at {time}",
-    "nextShort": "next",
-    "recordingCountdown": "{recording} · {next}: {base}",
     "wakesLead": "({min} min before)",
     "wakesNotArmed": "The machine must be on or asleep when the recording starts — no wake-up has been confirmed."
   },
@@ -777,10 +762,6 @@
       "one": "+ {n} related file",
       "other": "+ {n} related files"
     }
-  },
-  "schedule": {
-    "atTime": "at",
-    "nextPreviewPrefix": "Next recording"
   },
   "audio": {
     "guardDevice": "Switch the sound source"

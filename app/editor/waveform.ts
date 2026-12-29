@@ -46,7 +46,7 @@ function palette(canvas: HTMLCanvasElement): (name: string) => string {
  * La lerretets bakgrunnslager følge boksen sin.
  *
  * Å skrive `canvas.width` NULLSTILLER lerretet, så det skjer bare når tallet
- * faktisk er et annet. Samme regel som `VuMeter`.
+ * faktisk er et annet.
  */
 export function syncCanvasSize(canvas: HTMLCanvasElement): void {
   const dpr = window.devicePixelRatio || 1;

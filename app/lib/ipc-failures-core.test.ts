@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   createIpcFailureState,
-  failureSummary,
   noteSurfaced,
   recentFailures,
   recordFailure,
@@ -39,23 +38,6 @@ describe("the IPC failure ring", () => {
     // …and it keeps the NEWEST, not the first ones it happened to see.
     expect(s.ring[s.ring.length - 1].error).toBe(`e${RING_MAX * 3 - 1}`);
     expect(s.ring[0].error).toBe(`e${RING_MAX * 2}`);
-  });
-
-  it("summarises count, distinct commands and the newest timestamp", () => {
-    const s = createIpcFailureState();
-    expect(failureSummary(s)).toEqual({
-      count: 0,
-      commands: [],
-      newestAt: null,
-    });
-    recordFailure(s, "b_cmd", "x", 10);
-    recordFailure(s, "a_cmd", "y", 20);
-    recordFailure(s, "b_cmd", "z", 30);
-    expect(failureSummary(s)).toEqual({
-      count: 3,
-      commands: ["a_cmd", "b_cmd"],
-      newestAt: 30,
-    });
   });
 });
 

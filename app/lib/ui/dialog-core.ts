@@ -12,7 +12,7 @@
  * resting position.
  */
 
-export type DialogKind = "confirm" | "alert" | "prompt" | "select";
+export type DialogKind = "confirm" | "alert";
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 
 export interface DialogButton {
@@ -26,24 +26,12 @@ export interface DialogButton {
   isCancel: boolean;
 }
 
-/** One row in a `selectDialog` list. */
-export interface DialogOption {
-  id: string;
-  label: string;
-  /** Second line under the label — a path, a resolution, an NDI address. */
-  detail?: string;
-}
-
 export interface DialogSpec {
   kind: DialogKind;
   title: string;
   /** Optional body copy. Rendered as plain text, never as HTML. */
   message?: string;
   buttons: DialogButton[];
-  /** prompt only. */
-  input?: { value: string; placeholder: string; multiline: boolean };
-  /** select only. */
-  options?: DialogOption[];
   /** Destructive framing: red confirm button, red title accent. */
   danger: boolean;
 }
@@ -75,19 +63,6 @@ export interface AlertOpts extends CommonOpts {
   okLabel?: string;
   /** Alerts that report a failure get the red accent but no danger button. */
   tone?: "info" | "error";
-}
-
-export interface PromptOpts extends CommonOpts {
-  defaultValue?: string;
-  placeholder?: string;
-  multiline?: boolean;
-  confirmLabel?: string;
-  cancelLabel?: string;
-}
-
-export interface SelectOpts extends CommonOpts {
-  options: DialogOption[];
-  cancelLabel?: string;
 }
 
 /** Fallback labels. Callers pass translated strings; these keep the builders
@@ -145,67 +120,6 @@ export function buildAlert(o: AlertOpts): DialogSpec {
       },
     ],
   };
-}
-
-export function buildPrompt(o: PromptOpts): DialogSpec {
-  return {
-    kind: "prompt",
-    title: o.title,
-    message: o.message,
-    danger: false,
-    input: {
-      value: o.defaultValue ?? "",
-      placeholder: o.placeholder ?? "",
-      multiline: o.multiline === true,
-    },
-    buttons: [
-      {
-        id: "cancel",
-        label: o.cancelLabel ?? FALLBACK.cancel,
-        variant: "ghost",
-        isDefault: false,
-        isCancel: true,
-      },
-      {
-        id: "ok",
-        label: o.confirmLabel ?? FALLBACK.ok,
-        variant: "primary",
-        isDefault: true,
-        isCancel: false,
-      },
-    ],
-  };
-}
-
-export function buildSelect(o: SelectOpts): DialogSpec {
-  return {
-    kind: "select",
-    title: o.title,
-    message: o.message,
-    danger: false,
-    options: o.options,
-    // No confirm button: picking a row IS the confirmation. One click instead of
-    // the old prompt()'s "read the list, type the number, press OK".
-    buttons: [
-      {
-        id: "cancel",
-        label: o.cancelLabel ?? FALLBACK.cancel,
-        variant: "ghost",
-        isDefault: false,
-        isCancel: true,
-      },
-    ],
-  };
-}
-
-/** The button Enter activates, or null when the spec has none. */
-export function defaultButton(spec: DialogSpec): DialogButton | null {
-  return spec.buttons.find((b) => b.isDefault) ?? null;
-}
-
-/** The button Escape and backdrop-click activate, or null. */
-export function cancelButton(spec: DialogSpec): DialogButton | null {
-  return spec.buttons.find((b) => b.isCancel) ?? null;
 }
 
 /**

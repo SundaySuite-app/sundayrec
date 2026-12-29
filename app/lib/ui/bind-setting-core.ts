@@ -37,31 +37,6 @@ export const SAVE_COALESCE_MS = 120;
 /** How long the inline «Lagret ✓» chip stays up — matches the channel grid. */
 export const SAVED_CHIP_MS = 1600;
 
-/** The minimal description of a control needed to classify it. */
-export interface ControlShape {
-  /** Lower- or upper-case tag name; case is not significant. */
-  tag: string;
-  /** `input.type`, when the tag is an input. */
-  type?: string | null;
-}
-
-/**
- * Classify a control from its tag + type. `radio` is reported for radio inputs
- * even though they are normally bound as a group — the group binder passes the
- * same kind through, so the commit plan is identical either way.
- */
-export function controlKindOf(shape: ControlShape): ControlKind {
-  const tag = (shape.tag || "").toLowerCase();
-  if (tag === "select") return "select";
-  if (tag === "textarea") return "textarea";
-  const type = (shape.type || "text").toLowerCase();
-  if (type === "checkbox") return "toggle";
-  if (type === "radio") return "radio";
-  if (type === "range") return "slider";
-  if (type === "number") return "number";
-  return "text";
-}
-
 /** When a change commits, and which DOM events can trigger it. */
 export interface CommitPlan {
   /** 0 = commit on the event itself. */
@@ -103,85 +78,6 @@ export function planCommit(
   // alone (no blur, no Enter) would never commit at all.
   const events = discrete ? ["change"] : ["input", "change"];
   return { debounceMs, events };
-}
-
-/** The raw DOM state a control exposes, without importing the DOM. */
-export interface RawControlValue {
-  value: string;
-  checked?: boolean;
-}
-
-/**
- * Turn a control's raw state into the value that belongs in Settings.
- *
- * Numeric controls return `null` (not `NaN`) for an unparseable value, so the
- * caller can tell "the user cleared the field" from "the user typed 0" — the
- * distinction the old `parseInt(x) || 0` idiom threw away.
- */
-export function coerceValue(
-  kind: ControlKind,
-  raw: RawControlValue,
-): SettingValue {
-  if (kind === "toggle") return !!raw.checked;
-  if (kind === "number" || kind === "slider") {
-    const trimmed = (raw.value ?? "").trim();
-    if (trimmed === "") return null;
-    const n = Number(trimmed);
-    return Number.isFinite(n) ? n : null;
-  }
-  return raw.value ?? "";
-}
-
-/** Why a numeric value was rejected — translated by the DOM layer. */
-export type NumberIssue = "nan" | "below" | "above" | "notInteger";
-
-export interface NumberRule {
-  min?: number;
-  max?: number;
-  /** Reject non-integers instead of rounding them. */
-  integer?: boolean;
-  /** Clamp instead of rejecting — used where a hard bound is safe to apply. */
-  clamp?: boolean;
-}
-
-export interface NumberCheck {
-  ok: boolean;
-  /** The value to use when `ok` — clamped when the rule asks for clamping. */
-  value: number | null;
-  issue?: NumberIssue;
-  /** The bound that was hit, for a message like "minimum er 500". */
-  bound?: number;
-}
-
-/**
- * Validate (and optionally clamp) a numeric setting.
- *
- * Kept separate from `coerceValue` because rejection and coercion are different
- * decisions: the bitrate field clamps (any number is safe, out-of-range ones
- * just aren't), while «slett etter N dager» must reject rather than quietly
- * pick a number that deletes recordings on a schedule nobody asked for.
- */
-export function validateNumber(
-  value: SettingValue,
-  rule: NumberRule = {},
-): NumberCheck {
-  if (typeof value !== "number" || !Number.isFinite(value)) {
-    return { ok: false, value: null, issue: "nan" };
-  }
-  if (rule.integer && !Number.isInteger(value)) {
-    return { ok: false, value: null, issue: "notInteger" };
-  }
-  if (rule.min !== undefined && value < rule.min) {
-    return rule.clamp
-      ? { ok: true, value: rule.min, bound: rule.min }
-      : { ok: false, value: null, issue: "below", bound: rule.min };
-  }
-  if (rule.max !== undefined && value > rule.max) {
-    return rule.clamp
-      ? { ok: true, value: rule.max, bound: rule.max }
-      : { ok: false, value: null, issue: "above", bound: rule.max };
-  }
-  return { ok: true, value };
 }
 
 /**

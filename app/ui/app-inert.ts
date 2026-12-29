@@ -29,8 +29,3 @@ export function lockApp(): () => void {
     apply();
   };
 }
-
-/** Antall låser nå (for tester). */
-export function appLockCount(): number {
-  return locks;
-}

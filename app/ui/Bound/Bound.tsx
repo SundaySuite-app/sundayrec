@@ -35,8 +35,6 @@ import {
   type UseSettingOpts,
 } from "../../settings/use-setting";
 import type { Settings } from "../../state/settings";
-import { RadioCards, type RadioOption } from "../RadioCards/RadioCards";
-import { Select, type SelectOption } from "../Select/Select";
 import { SettingRow } from "../SettingRow/SettingRow";
 import { Toggle } from "../Toggle/Toggle";
 
@@ -47,7 +45,7 @@ interface BoundBase<K extends ScalarSettingKey> {
   description?: string;
   /** Forklaringen som verktøytips — se `SettingRow`. */
   quiet?: boolean;
-  /** Slår av kontrollen uten å påstå hvorfor — bruk `Gate` for grunnen. */
+  /** Slår av kontrollen uten å påstå hvorfor. */
   disabled?: boolean;
   /** Spør først. `recordingImminentGuard(...)` er den vanlige. */
   confirmIf?: UseSettingOpts<Settings[K]>["confirmIf"];
@@ -77,83 +75,6 @@ export function BoundToggle<K extends ScalarSettingKey>({
       {(ids) => (
         <Toggle
           checked={bound.draft === true}
-          onChange={(next) => bound.set(next)}
-          disabled={disabled || bound.busy}
-          labelId={ids.labelId}
-          describedBy={ids.describedBy}
-          testId={testId ? `${testId}-control-input` : undefined}
-        />
-      )}
-    </SettingRow>
-  );
-}
-
-export function BoundSelect<K extends ScalarSettingKey>({
-  setting,
-  label,
-  description,
-  options,
-  disabled = false,
-  confirmIf,
-  testId,
-}: BoundBase<K> & { options: readonly SelectOption[] }) {
-  const bound = useSetting(setting, { kind: "select", confirmIf });
-  return (
-    <SettingRow
-      label={label}
-      description={description}
-      receipt={bound.receipt}
-      error={bound.error}
-      disabled={disabled}
-      testId={testId}
-    >
-      {(ids) => (
-        <Select
-          value={String(bound.draft ?? "")}
-          options={options}
-          onChange={(next) => bound.set(next)}
-          disabled={disabled || bound.busy}
-          labelId={ids.labelId}
-          describedBy={ids.describedBy}
-          testId={testId ? `${testId}-control-input` : undefined}
-        />
-      )}
-    </SettingRow>
-  );
-}
-
-export function BoundRadioCards<K extends ScalarSettingKey>({
-  setting,
-  label,
-  description,
-  options,
-  columns,
-  stacked = false,
-  disabled = false,
-  confirmIf,
-  testId,
-}: BoundBase<K> & {
-  options: readonly RadioOption[];
-  columns?: 1 | 2;
-  /** Kortene i full bredde under teksten — se `SettingRow`. */
-  stacked?: boolean;
-}) {
-  const bound = useSetting(setting, { kind: "radio", confirmIf });
-  return (
-    <SettingRow
-      label={label}
-      description={description}
-      receipt={bound.receipt}
-      error={bound.error}
-      disabled={disabled}
-      stacked={stacked}
-      testId={testId}
-    >
-      {(ids) => (
-        <RadioCards
-          value={String(bound.draft ?? "")}
-          options={options}
-          columns={columns}
           onChange={(next) => bound.set(next)}
           disabled={disabled || bound.busy}
           labelId={ids.labelId}

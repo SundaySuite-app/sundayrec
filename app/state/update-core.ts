@@ -210,8 +210,6 @@ export const UPDATE_CHANNELS = [
   "update-error",
 ] as const;
 
-export type UpdateChannel = (typeof UPDATE_CHANNELS)[number];
-
 /** Payloaden shimmen sender med, slik den faktisk ser ut. */
 export interface UpdateEventPayload {
   version?: string;

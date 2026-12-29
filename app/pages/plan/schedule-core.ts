@@ -21,16 +21,7 @@
  * en kveldsgudstjeneste 23:30 + 90 min er 01:00, ikke et negativt tall.
  */
 
-import type { ScheduleSlot } from "@legacy/bindings/ScheduleSlot";
-
 import type { Settings } from "../../state/settings";
-import {
-  addDaysIso,
-  newSlot,
-  optionsOf,
-  skipDatesOnDays,
-  weekdayOfIso,
-} from "./slot-options-core";
 
 /**
  * Er automatisk opptak PÅ akkurat nå?
@@ -51,18 +42,8 @@ export function autoRecordOn(settings: Settings): boolean {
  * Bare de faste tidene, gatet av flagget — nøyaktig hva bakenden gjør:
  * `scheduler/mod.rs` sender `settings.active_slots()` inn i `next_recording`.
  *
- * Finnes her, ved siden av regelen den bygger på, fordi den har mer enn én
- * leser: `state/next-recording.ts` fyller `hasAnySchedule` med den, og
- * `@lib/status/next-recording-core`s `formatNextTitle` velger «Alt er klart»
- * kontra «Klar — sett opp en tidsplan» på den. Uttrykket der var
- * «(slots ?? []).length > 0», altså tidene UTEN flagget: en app med bryteren
- * av og tidene i behold ville sagt «Alt er klart» om en søndag ingenting kom
- * til å skje.
- *
- * ⚠️ `formatNextTitle` har ingen kallsted i skallet i dag — helten på TA OPP
- * viser «neste tid» direkte. Feilen var derfor latent, ikke synlig, og det er
- * nettopp derfor den fortjener en tabell i stedet for en skjerm: den venter
- * på den første siden som leser den.
+ * Tidene UTEN flagget er ikke nok: en app med bryteren av og tidene i behold
+ * ville sagt at noe var planlagt en søndag ingenting kom til å skje.
  */
 export function anythingScheduled(settings: Settings): boolean {
   return autoRecordOn(settings);
@@ -128,69 +109,4 @@ export function durationBetween(start: string, stop: string): number {
   const b = minutesOfDay(stop);
   if (a === null || b === null) return DEFAULT_PLAN.minutes;
   return b > a ? b - a : 1440 - a + b;
-}
-
-/**
- * Planen `settings.slots` beskriver, eller `null` når automatisk opptak er av.
- *
- * Leser BARE den første sloten: nivå 1 eier én ukentlig tid, og en profil med
- * flere er noe Avansert skal vise (fase P1b). Dagen er den første valgte —
- * en slot kan i prinsippet ha flere dager, og da er det ærligere å vise den
- * første enn å finne på et sammendrag.
- */
-export function planFromSlots(
-  slots: readonly ScheduleSlot[] | null | undefined,
-): WeeklyPlan | null {
-  const first = slots?.[0];
-  if (!first) return null;
-  // En engangs-slot er på datoens ukedag, hva `days` enn sier (Rust gjør det
-  // samme: datoen bestemmer).
-  const day =
-    (first.date ? weekdayOfIso(first.date) : null) ??
-    (first.days ?? []).find((d) => d >= 0 && d <= 6);
-  return {
-    day: (day ?? DEFAULT_PLAN.day) as Weekday,
-    start: isValidTime(first.start) ? first.start : DEFAULT_PLAN.start,
-    minutes: durationBetween(first.start, first.stop),
-  };
-}
-
-/**
- * Slot-listen en plan gir, med alt annet urørt.
- *
- * De øvrige slotene beholdes med vilje: de er ikke nivå 1 sine, og en skjerm
- * skal ikke slette data den ikke viser. `max` nullstilles: opptaket varer
- * til stopptiden, og en gammel `max` er usynlig i visningen.
- */
-export function slotsFromPlan(
-  plan: WeeklyPlan,
-  existing: readonly ScheduleSlot[] | null | undefined,
-): ScheduleSlot[] {
-  const rest = (existing ?? []).slice(1);
-  const first = existing?.[0];
-  // Den første sloten bygges om fra dag, start og lengde — men det den bærer
-  // utover dem er ikke planens å kaste: egne valg følger med, og er den en
-  // engangs-slot flytter datoen seg med dagen (ellers sto den igjen på
-  // gammel dato mens ukedagen sa noe annet).
-  const day = first ? planFromSlots([first])?.day : undefined;
-  const moved =
-    first?.date && day !== undefined
-      ? addDaysIso(first.date, plan.day - day)
-      : (first?.date ?? null);
-  const fresh = newSlot(
-    moved ? [] : [plan.day],
-    plan.start,
-    stopFor(plan.start, plan.minutes),
-  );
-  return [
-    {
-      ...fresh,
-      options: first ? optionsOf(first) : fresh.options,
-      date: moved,
-      skipDates: first
-        ? skipDatesOnDays(first.skipDates, [plan.day])
-        : fresh.skipDates,
-    },
-    ...rest,
-  ];
 }

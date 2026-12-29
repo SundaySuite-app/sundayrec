@@ -21,7 +21,7 @@
  *
  * ## Modulnivå, ikke en lukning
  *
- * `VuMeter` har `source` i avhengighetslista si. En ny funksjon per render
+ * `StereoMeter` abonnerer på denne. En ny funksjon per render
  * ville revet abonnementet opp og satt det opp igjen 60 ganger i sekundet —
  * på den ene flaten der et tapt abonnement betyr en død måler over et opptak
  * som går.
@@ -30,7 +30,7 @@
 import { VU_FLOOR_DB } from "@lib/audio/vu-feed-core";
 import type { RecordingLevels } from "@legacy/bindings/RecordingLevels";
 
-import type { VuSource } from "../../ui/VuMeter/VuMeter";
+import type { VuSource } from "../../audio/vu-source";
 
 export const recordingLevelsSource: VuSource = (emit) => {
   const off = window.api.on("recording-levels", (payload: unknown) => {

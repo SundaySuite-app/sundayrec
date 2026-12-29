@@ -24,8 +24,7 @@
  * ## Vakten (ukjent bakgrunn)
  *
  * `off` = ingen strøm åpnes (ingen kilde valgt, eller det tas opp): stolpene
- * står tomme og sier det de vet. MONTERINGEN er også vakten, som for
- * `VuMeter`: ingen måler i treet, ingen `start_vu`.
+ * står tomme og sier det de vet. MONTERINGEN er også vakten: ingen måler i treet, ingen `start_vu`.
  */
 
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -35,7 +34,7 @@ import { createLevelSmoother } from "@lib/audio/smoothing";
 import { VU_FLOOR_DB } from "@lib/audio/vu-feed-core";
 
 import { levelFraction } from "../../audio/level-words";
-import type { VuSource } from "../../ui/VuMeter/VuMeter";
+import type { VuSource } from "../../audio/vu-source";
 import { recordingLevelsSource } from "./recording-levels";
 import styles from "./StereoMeter.module.css";
 

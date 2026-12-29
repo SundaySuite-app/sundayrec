@@ -69,6 +69,7 @@ if [ -n "$(git status --porcelain -- legacy/bindings)" ]; then
 fi
 
 step "command reachability regression"; npm run reachability
+step "unused exports"; npm run unused-exports
 
 # The feature-off degradation path must keep COMPILING and stay clippy-clean
 # (ci.yml's "cargo clippy (feature-off build)" step). Clippy, not just check:

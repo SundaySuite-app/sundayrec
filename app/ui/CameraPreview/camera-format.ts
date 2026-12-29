@@ -31,12 +31,6 @@ function apply(raw: unknown): void {
   cameraFormat.value = next.format;
 }
 
-/** Test-only: glem alt som er sett. */
-export function __resetCameraFormat(): void {
-  state.value = NO_FORMAT;
-  cameraFormat.value = null;
-}
-
 /**
  * Abonner. `on` registrerer lytteren asynkront, så spørringen venter til den
  * er på plass (ellers kunne en endring mellom spørring og registrering gå

@@ -165,12 +165,6 @@ export function deleteCut(index: number): void {
   commit(E.cuts.filter((_, i) => i !== index));
 }
 
-/** «Fjern alle kutt». */
-export function clearCuts(): void {
-  if (E.cuts.length === 0) return;
-  commit([]);
-}
-
 /**
  * Angre.
  *

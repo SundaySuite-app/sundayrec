@@ -62,11 +62,6 @@ export function planSave(
   };
 }
 
-/** Er den ventende skrivningen forfalt? */
-export function isDue(state: SaveTimerState, nowMs: number): boolean {
-  return state.dueAtMs !== null && nowMs >= state.dueAtMs;
-}
-
 export interface FlushPlan {
   /** `send` = skriv nå; `none` = det var ingenting som ventet. */
   action: "send" | "none";

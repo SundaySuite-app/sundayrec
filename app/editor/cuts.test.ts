@@ -15,7 +15,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   addCut,
-  clearCuts,
   clearDraft,
   redoCut,
   restoreDraftCuts,
@@ -166,24 +165,6 @@ describe("angre mens et vindushåndtak er i bevegelse", () => {
     redoCut();
     expect(cuts.value).toHaveLength(0);
     dragWindow.value = null;
-  });
-});
-
-describe("«Fjern alle kutt»", () => {
-  it("tømmer lista, og Angre henter kuttene tilbake", () => {
-    addCut(600, 900);
-    addCut(1200, 1500);
-    clearCuts();
-    expect(cuts.value).toHaveLength(0);
-
-    undoCut();
-    expect(cuts.value).toHaveLength(2);
-  });
-
-  it("gjør ingenting når det ikke er noen kutt", () => {
-    clearDirty();
-    clearCuts();
-    expect(dirty.value).toBe(false);
   });
 });
 

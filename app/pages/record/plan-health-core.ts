@@ -7,7 +7,6 @@
  * DOM, ingen invoke — alt er testet i `plan-health-core.test.ts`.
  */
 
-import type { HealthFix } from "@legacy/bindings/HealthFix";
 import type { PlanHealthReport } from "@legacy/bindings/PlanHealthReport";
 import type { TakeOutcome } from "@legacy/bindings/TakeOutcome";
 import type { TestReceipt } from "@legacy/bindings/TestReceipt";
@@ -31,16 +30,6 @@ export function dotTone(
 /** Skal banneret «varsler er av» stå på TA OPP? */
 export function notificationsOff(report: PlanHealthReport | null): boolean {
   return report?.items.some((i) => i.code === "notifications_off") ?? false;
-}
-
-/** Katalognøkkel under `app.strip.health.fix.` for en knapp. */
-export function fixKey(fix: HealthFix): string {
-  return fix;
-}
-
-/** Ordet for hvordan et planlagt opptak endte (`app.strip.health.outcome.*`). */
-export function outcomeKey(outcome: TakeOutcome): string {
-  return outcome;
 }
 
 /** `true` for utfall som er en feil å se på (rød/gul i loggen). */

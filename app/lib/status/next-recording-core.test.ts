@@ -3,14 +3,6 @@ import {
   buildNext,
   computeWake,
   emptyState,
-  formatCountdown,
-  formatMissed,
-  formatMissedBanner,
-  formatNextDate,
-  formatNextTitle,
-  formatPreflightHeadline,
-  formatSchedulePreview,
-  formatSidebarStatus,
   formatWakeHint,
   intlParts,
   parseLocalIso,
@@ -71,9 +63,6 @@ const parts = (ms: number): DateParts => ({
 
 const NOW = 1_000_000;
 const ctx = (nowMs = NOW): FormatCtx => ({ t, tf, tn, parts, nowMs });
-
-/** Countdown duration stub — the app injects `fmtCountdown`. */
-const duration = (ms: number): string => `DUR(${ms})`;
 
 function stateWith(patch: Partial<NextRecordingState>): NextRecordingState {
   return { ...emptyState(), ...patch };
@@ -158,116 +147,6 @@ describe("shouldRefreshWake", () => {
   });
 });
 
-describe("formatNextTitle", () => {
-  const cases: Array<[string, NextRecordingState, string]> = [
-    ["no schedule at all", stateWith({}), "home.readyNoSchedule"],
-    [
-      "schedule exists but nothing ahead",
-      stateWith({ hasAnySchedule: true }),
-      "home.readyTitle",
-    ],
-    [
-      "a next start",
-      stateWith({ hasAnySchedule: true, next: buildNext(AT) }),
-      `home.readyTitleDay`,
-    ],
-  ];
-
-  for (const [name, state, expected] of cases) {
-    it(name, () => {
-      const out = formatNextTitle(state, ctx());
-      expect(out).toContain(expected);
-      if (expected === "home.readyTitleDay") {
-        // Placeholders are substituted, so none may survive into the UI.
-        expect(out).toContain(`LONG@${AT_MS}`);
-        expect(out).toContain(`TIME@${AT_MS}`);
-        expect(out).not.toContain("{day}");
-        expect(out).not.toContain("{time}");
-      }
-    });
-  }
-});
-
-describe("formatNextDate", () => {
-  it("is an em-dash when nothing is scheduled", () => {
-    expect(formatNextDate(stateWith({}), ctx())).toBe("—");
-  });
-
-  it("is the long date for a slot start", () => {
-    expect(formatNextDate(stateWith({ next: buildNext(AT) }), ctx())).toBe(
-      `DATE@${AT_MS}`,
-    );
-  });
-});
-
-describe("formatCountdown", () => {
-  it("is empty when nothing is scheduled", () => {
-    expect(formatCountdown(stateWith({}), ctx(), duration)).toBe("");
-  });
-
-  it("is empty once the start has passed", () => {
-    const state = stateWith({ next: buildNext(AT) });
-    expect(formatCountdown(state, ctx(AT_MS), duration)).toBe("");
-    expect(formatCountdown(state, ctx(AT_MS + 1), duration)).toBe("");
-  });
-
-  it("counts down while idle", () => {
-    const state = stateWith({ next: buildNext(AT) });
-    const out = formatCountdown(state, ctx(AT_MS - 60_000), duration);
-    expect(out).toContain("DUR(60000)");
-    expect(out).toContain("home.untilStart");
-    expect(out).not.toContain("status.recording");
-  });
-
-  it("KEEPS TICKING during a recording, prefixed with the take", () => {
-    const state = stateWith({ next: buildNext(AT), isRecording: true });
-    const out = formatCountdown(state, ctx(AT_MS - 60_000), duration);
-    expect(out).toContain("status.recording");
-    expect(out).toContain("home.nextShort");
-    expect(out).toContain("DUR(60000)");
-  });
-});
-
-describe("formatSidebarStatus", () => {
-  it("a running take wins over everything", () => {
-    const state = stateWith({ isRecording: true, next: buildNext(AT) });
-    const out = formatSidebarStatus(state, ctx(), {
-      connected: false,
-      name: "Qu-5",
-    });
-    expect(out.dot).toBe("recording");
-    expect(out.text).toContain("status.recording");
-  });
-
-  it("a missing device names itself", () => {
-    const out = formatSidebarStatus(stateWith({ next: buildNext(AT) }), ctx(), {
-      connected: false,
-      name: "Qu-5",
-    });
-    expect(out.dot).toBe("warn");
-    expect(out.text).toContain("status.warning");
-    expect(out.text.endsWith(": Qu-5")).toBe(true);
-  });
-
-  it("falls back to the plain warning when the device has no name", () => {
-    const out = formatSidebarStatus(stateWith({}), ctx(), { connected: false });
-    expect(out.dot).toBe("warn");
-    // Exactly the warning, with no ": <device>" tail appended.
-    expect(out.text).toBe(t("status.warning", "Trenger oppmerksomhet"));
-  });
-
-  it("shows the short weekday + time when idle with a next start", () => {
-    const out = formatSidebarStatus(stateWith({ next: buildNext(AT) }), ctx());
-    expect(out).toEqual({ text: `SHORT@${AT_MS} TIME@${AT_MS}`, dot: "" });
-  });
-
-  it("says so when nothing is planned", () => {
-    const out = formatSidebarStatus(stateWith({}), ctx());
-    expect(out.dot).toBe("");
-    expect(out.text).toContain("status.noSchedule");
-  });
-});
-
 describe("formatWakeHint", () => {
   it("is null without a schedule", () => {
     expect(formatWakeHint(stateWith({}), ctx())).toBeNull();
@@ -317,107 +196,6 @@ describe("formatWakeHint", () => {
       const state = stateWith({ next, wake: computeWake(next, false, armed) });
       expect(formatWakeHint(state, ctx())).toBeNull();
     }
-  });
-});
-
-describe("formatSchedulePreview", () => {
-  it("is empty when nothing is scheduled", () => {
-    expect(formatSchedulePreview(stateWith({}), ctx())).toBe("");
-  });
-
-  it("names the day and the time of the next start", () => {
-    const next = buildNext(AT);
-    const out = formatSchedulePreview(stateWith({ next }), ctx());
-    expect(out).toContain(`DATE@${AT_MS}`);
-    expect(out).toContain(`TIME@${AT_MS}`);
-  });
-});
-
-describe("missed + preflight formatting", () => {
-  it("has no banner when nothing was missed", () => {
-    expect(formatMissedBanner(stateWith({}), ctx())).toBeNull();
-  });
-
-  it("uses singular vs plural copy", () => {
-    const one = stateWith({ missed: [{ at: AT, label: "Gudstjeneste" }] });
-    const two = stateWith({
-      missed: [
-        { at: AT, label: "Gudstjeneste" },
-        { at: AT, label: "Kveldsmøte" },
-      ],
-    });
-    expect(formatMissedBanner(one, ctx())).toContain("missed.banner.one");
-    const many = formatMissedBanner(two, ctx())!;
-    expect(many).toContain("missed.banner.other");
-    expect(many).toContain("2");
-    expect(many).not.toContain("{n}");
-  });
-
-  it("renders a missed row with its time and label", () => {
-    const out = formatMissed({ at: AT, label: "Gudstjeneste" }, ctx());
-    expect(out).toContain(`DATE@${AT_MS}`);
-    expect(out).toContain(`TIME@${AT_MS}`);
-    expect(out).toContain("Gudstjeneste");
-  });
-
-  it("degrades to the bare label when the timestamp is unusable", () => {
-    expect(formatMissed({ at: "garbage", label: "Gudstjeneste" }, ctx())).toBe(
-      "Gudstjeneste",
-    );
-  });
-
-  it("has no preflight headline for zero findings", () => {
-    expect(formatPreflightHeadline([], ctx())).toBeNull();
-  });
-
-  it("lets an error outrank warnings", () => {
-    const out = formatPreflightHeadline(
-      [
-        {
-          severity: "warn",
-          category: "disk",
-          message: "a",
-          code: null,
-          params: {},
-        },
-        {
-          severity: "error",
-          category: "device",
-          message: "b",
-          code: null,
-          params: {},
-        },
-      ],
-      ctx(),
-    )!;
-    expect(out.severity).toBe("error");
-    expect(out.text).toContain("status.preflightErrors.one");
-    expect(out.text).toContain("1");
-  });
-
-  it("counts warnings when there is no error", () => {
-    const out = formatPreflightHeadline(
-      [
-        {
-          severity: "warn",
-          category: "disk",
-          message: "a",
-          code: null,
-          params: {},
-        },
-        {
-          severity: "warn",
-          category: "wake",
-          message: "b",
-          code: null,
-          params: {},
-        },
-      ],
-      ctx(),
-    )!;
-    expect(out.severity).toBe("warn");
-    expect(out.text).toContain("status.preflightWarns.other");
-    expect(out.text).toContain("2");
   });
 });
 

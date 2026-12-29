@@ -3,9 +3,6 @@ import { describe, expect, it } from "vitest";
 import type { ScheduleSlot } from "@legacy/bindings/ScheduleSlot";
 
 import {
-  isoDate,
-  slotDay,
-  slotRows,
   testWakeWord,
   wakeArmWord,
   wakeWord,
@@ -30,12 +27,6 @@ function slot(day: number, start: string, stop: string): ScheduleSlot {
 }
 
 describe("slot list", () => {
-  it("keeps the stored order, so the level-1 time stays first", () => {
-    const slots = [slot(6, "11:00", "12:30"), slot(2, "19:00", "20:00")];
-    expect(slotRows(slots).map((r) => r.index)).toEqual([0, 1]);
-    expect(slotRows(slots)[0].value.start).toBe("11:00");
-  });
-
   it("adds a time with the duration turned into a stop", () => {
     const out = withSlot([], 6, "23:30", 90);
     expect(out).toHaveLength(1);
@@ -51,26 +42,6 @@ describe("slot list", () => {
     expect(withoutIndex(slots, 7)).toEqual(slots);
     expect(withoutIndex(slots, -1)).toEqual(slots);
     expect(withoutIndex(null, 0)).toEqual([]);
-  });
-
-  it("reads the first chosen weekday, and says null when there is none", () => {
-    expect(slotDay(slot(3, "10:00", "11:00"))).toBe(3);
-    expect(slotDay(S([], "10:00", "11:00", null))).toBeNull();
-    expect(slotDay(S([9], "10:00", "11:00", null))).toBeNull();
-    // En engangs-slot har ingen `days`; ukedagen kommer fra datoen (2026-12-24 = torsdag).
-    expect(
-      slotDay({ ...S([], "10:00", "11:00", null), date: "2026-12-24" }),
-    ).toBe(3);
-  });
-});
-
-describe("isoDate", () => {
-  it("is LOCAL, not UTC", () => {
-    // 1 January at 00:30 local is still 1 January. `toISOString()` would say
-    // 31 December anywhere west of Greenwich, i.e. «today» would be yesterday
-    // every evening.
-    expect(isoDate(new Date(2026, 0, 1, 0, 30))).toBe("2026-01-01");
-    expect(isoDate(new Date(2026, 11, 24, 23, 59))).toBe("2026-12-24");
   });
 });
 

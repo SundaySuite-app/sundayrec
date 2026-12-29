@@ -12,31 +12,13 @@
 import type { ScheduleSlot } from "@legacy/bindings/ScheduleSlot";
 
 import { stopFor, type Weekday } from "./schedule-core";
-import {
-  newSlot,
-  optionsOf,
-  type SlotPatch,
-  weekdayOfIso,
-} from "./slot-options-core";
+import { newSlot, optionsOf, type SlotPatch } from "./slot-options-core";
 
 /** Én rad i listen: verdien, og hvor den ligger LAGRET. */
 export interface Row<T> {
   value: T;
   /** Indeksen i den lagrede listen — ikke i den sorterte visningen. */
   index: number;
-}
-
-/**
- * De faste tidene, i lagret rekkefølge, med indeksen sin.
- *
- * Ikke sortert: den FØRSTE sloten er den nivå 1 eier og viser, og en sortering
- * ville flyttet den rundt uten at noen forsto hvorfor «tiden min» plutselig
- * står nederst.
- */
-export function slotRows(
-  slots: readonly ScheduleSlot[] | null | undefined,
-): Array<Row<ScheduleSlot>> {
-  return (slots ?? []).map((value, index) => ({ value, index }));
 }
 
 /** Fjern raden på denne LAGREDE indeksen. */
@@ -79,25 +61,6 @@ export function withSlot(
       skipDates: patch?.skipDates ?? [],
     },
   ];
-}
-
-/** Dagen en slot faktisk gjelder — den første valgte. `null` når den ikke har
- *  noen (en form fra en importert profil). */
-export function slotDay(slot: ScheduleSlot): Weekday | null {
-  // En engangs-slot er på datoens ukedag; `days` er tom (eller noe annet).
-  const dated = slot.date ? weekdayOfIso(slot.date) : null;
-  if (dated !== null) return dated;
-  const day = (slot.days ?? []).find((d) => d >= 0 && d <= 6);
-  return day === undefined ? null : (day as Weekday);
-}
-
-/** `YYYY-MM-DD` for en dato, i LOKAL tid. `toISOString()` er UTC og ville gjort
- *  «i dag» til «i går» hver kveld vest for Greenwich. */
-export function isoDate(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
 }
 
 /** Hva `wake_capabilities` betyr for den ene setningen raden viser. */

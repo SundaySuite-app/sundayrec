@@ -167,10 +167,3 @@ export function tn(
   const form = selectPluralForm(lookup(key), count, currentLang) ?? fallback;
   return interpolate(form, { n: count, ...params });
 }
-
-export function tArr(key: string, fallback: string[]): string[] {
-  const val = key
-    .split(".")
-    .reduce<unknown>((o, k) => (o as Record<string, unknown>)?.[k], T);
-  return Array.isArray(val) ? (val as string[]) : fallback;
-}

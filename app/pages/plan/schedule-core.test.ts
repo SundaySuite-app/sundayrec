@@ -13,8 +13,6 @@ import {
   durationBetween,
   isValidTime,
   minutesOfDay,
-  planFromSlots,
-  slotsFromPlan,
   stopFor,
   timeOfDay,
 } from "./schedule-core";
@@ -65,72 +63,6 @@ describe("varighet ↔ stopptidspunkt", () => {
 
   it("faller tilbake på standarden når tiden er søppel", () => {
     expect(durationBetween("9.30", "12:30")).toBe(DEFAULT_PLAN.minutes);
-  });
-});
-
-describe("planFromSlots", () => {
-  it("tom liste er «av»", () => {
-    expect(planFromSlots([])).toBeNull();
-    expect(planFromSlots(null)).toBeNull();
-    expect(planFromSlots(undefined)).toBeNull();
-  });
-
-  it("leser dag, start og VARIGHET ut av den første sloten", () => {
-    expect(planFromSlots([S([6], "11:00", "12:30", null)])).toEqual({
-      day: 6,
-      start: "11:00",
-      minutes: 90,
-    });
-  });
-
-  it("flere dager: den første vises, resten røres ikke", () => {
-    expect(planFromSlots([S([2, 6], "19:00", "20:00", null)])).toEqual({
-      day: 2,
-      start: "19:00",
-      minutes: 60,
-    });
-  });
-
-  it("en ugyldig lagret starttid ender på standarden, ikke på NaN", () => {
-    expect(planFromSlots([S([6], "elleve", "12:30", null)])).toEqual({
-      day: 6,
-      start: DEFAULT_PLAN.start,
-      minutes: DEFAULT_PLAN.minutes,
-    });
-  });
-});
-
-describe("slotsFromPlan", () => {
-  it("skriver dag, start og stopp", () => {
-    expect(slotsFromPlan({ day: 6, start: "11:00", minutes: 90 }, [])).toEqual([
-      S([6], "11:00", "12:30", null),
-    ]);
-  });
-
-  it("nullstiller `max` fra sloten den erstatter", () => {
-    // Opptaket varer til stopptiden; en gammel, usynlig grense skal ikke kutte det.
-    const before = [S([6], "11:00", "12:00", 120)];
-    expect(
-      slotsFromPlan({ day: 6, start: "11:00", minutes: 90 }, before),
-    ).toEqual([S([6], "11:00", "12:30", null)]);
-  });
-
-  it("rører ikke tidspunkter nivå 1 ikke viser", () => {
-    const before = [
-      S([6], "11:00", "12:00", null),
-      S([2], "19:00", "20:30", null),
-    ];
-    const after = slotsFromPlan(
-      { day: 6, start: "10:00", minutes: 60 },
-      before,
-    );
-    expect(after).toHaveLength(2);
-    expect(after[1]).toEqual(before[1]);
-  });
-
-  it("tur–retur er identitet", () => {
-    const plan = { day: 3, start: "18:15", minutes: 45 } as const;
-    expect(planFromSlots(slotsFromPlan(plan, []))).toEqual(plan);
   });
 });
 

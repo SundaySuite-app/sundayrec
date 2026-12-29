@@ -9,12 +9,11 @@
  * komponenten slippe unna, fordi ingen husket å skrive filen. En tabell har
  * en rad per komponent, og en manglende rad er synlig.
  *
- * Nedenfor tabellen står de fire tingene som IKKE er formelle — de er
+ * Nedenfor tabellen står de tre tingene som IKKE er formelle — de er
  * beslutninger som må holde selv om noen bygger komponenten om:
  *
  *   - bryteren er en `role="switch"`, ikke en skjult avkrysningsboks,
  *   - en farlig dialog har rød SEKUNDÆR-knapp, aldri rød primær,
- *   - `Gate` setter `inert` på innholdet sitt,
  *   - en sperret knapp bærer GRUNNEN sin.
  *
  * Node-miljø, `preact-render-to-string`, ingen jsdom: alt her er markup.
@@ -28,28 +27,23 @@ import { describe, expect, it } from "vitest";
 import { activeDialog } from "./dialog";
 import { toasts } from "./toast";
 import { Banner } from "./Banner/Banner";
-import { BoundRadioCards, BoundSelect, BoundToggle } from "./Bound/Bound";
+import { BoundToggle } from "./Bound/Bound";
 import { Button } from "./Button/Button";
 import { Card } from "./Card/Card";
 import { Chip } from "./Chip/Chip";
 import { ConsentCard } from "./ConsentCard/ConsentCard";
-import { ControlCard } from "./ControlCard/ControlCard";
 import { DialogHost } from "./DialogHost/DialogHost";
 import { EmptyState } from "./EmptyState/EmptyState";
-import { Gate } from "./Gate/Gate";
 import { PageShell } from "./PageShell/PageShell";
 import { ProgressBar } from "./ProgressBar/ProgressBar";
 import { RadioCards } from "./RadioCards/RadioCards";
 import { Receipt } from "./Receipt/Receipt";
 import { Select } from "./Select/Select";
 import { SettingRow } from "./SettingRow/SettingRow";
-import { Slider } from "./Slider/Slider";
 import { StatusDot } from "./StatusDot/StatusDot";
-import { Tabs } from "./Tabs/Tabs";
 import { TextField } from "./TextField/TextField";
 import { Toggle } from "./Toggle/Toggle";
 import { ToastHost } from "./ToastHost/ToastHost";
-import { VuMeter } from "./VuMeter/VuMeter";
 
 /** Én rad per komponent i biblioteket. Mangler en rad, mangler komponenten. */
 const LIBRARY: Array<{
@@ -82,26 +76,6 @@ const LIBRARY: Array<{
         />,
       ),
     derived: ["probe-title", "probe-description", "probe-yes", "probe-no"],
-  },
-  {
-    name: "ControlCard",
-    markup: () =>
-      render(
-        <ControlCard
-          testId="probe"
-          id="folder"
-          title="Hvor skal opptakene?"
-          value="/Users/x/SundayRec"
-          tone="warn"
-          expanded
-          onExpand={() => {}}
-          expandLabel="Endre"
-          collapseLabel="Lukk"
-        >
-          x
-        </ControlCard>,
-      ),
-    derived: ["probe-title", "probe-summary", "probe-expand", "probe-body"],
   },
   {
     name: "StatusDot",
@@ -165,52 +139,10 @@ const LIBRARY: Array<{
       render(<TextField testId="probe" value="" onInput={() => {}} />),
   },
   {
-    name: "Slider",
-    markup: () =>
-      render(
-        <Slider
-          testId="probe"
-          value={5}
-          min={0}
-          max={10}
-          onChange={() => {}}
-          format={(v) => `${v}`}
-        />,
-      ),
-    derived: ["probe-value"],
-  },
-  {
-    name: "Gate",
-    markup: () =>
-      render(
-        <Gate testId="probe" status="unavailable" chipText="c" explanation="e">
-          <span />
-        </Gate>,
-      ),
-    derived: ["probe-banner", "probe-content"],
-  },
-  {
     name: "EmptyState",
     markup: () =>
       render(<EmptyState testId="probe" title="T" description="D" />),
     derived: ["probe-title", "probe-description"],
-  },
-  {
-    name: "Tabs",
-    markup: () =>
-      render(
-        <Tabs
-          testId="probe"
-          label="L"
-          value="a"
-          items={[
-            { id: "a", label: "A" },
-            { id: "b", label: "B" },
-          ]}
-          onChange={() => {}}
-        />,
-      ),
-    derived: ["probe-row-a", "probe-row-b"],
   },
   {
     name: "ProgressBar",
@@ -227,11 +159,6 @@ const LIBRARY: Array<{
     derived: ["probe-dismiss"],
   },
   {
-    name: "VuMeter",
-    markup: () => render(<VuMeter testId="probe" />),
-    derived: ["probe-word", "probe-canvas"],
-  },
-  {
     name: "BoundToggle",
     markup: () =>
       render(<BoundToggle testId="probe" setting="autoUpdate" label="L" />),
@@ -241,32 +168,6 @@ const LIBRARY: Array<{
       "probe-control",
       "probe-control-input",
     ],
-  },
-  {
-    name: "BoundSelect",
-    markup: () =>
-      render(
-        <BoundSelect
-          testId="probe"
-          setting="bitrate"
-          label="L"
-          options={[{ value: "256", label: "256" }]}
-        />,
-      ),
-    derived: ["probe-control-input"],
-  },
-  {
-    name: "BoundRadioCards",
-    markup: () =>
-      render(
-        <BoundRadioCards
-          testId="probe"
-          setting="format"
-          label="L"
-          options={[{ value: "mp3", title: "MP3" }]}
-        />,
-      ),
-    derived: ["probe-control-input"],
   },
 ];
 
@@ -288,11 +189,11 @@ describe("komponentbiblioteket", () => {
   it("dekker hele biblioteket — en komponent uten rad ville sluppet unna", () => {
     // Et tall å måtte oppdatere BEVISST. Legger noen til en komponent uten en
     // rad her, feiler denne i stedet for at dekningen stille blir mindre.
-    expect(LIBRARY.length).toBe(22);
+    expect(LIBRARY.length).toBe(15);
   });
 });
 
-// ── De fire beslutningene som ikke er formelle ──────────────────────────────
+// ── De tre beslutningene som ikke er formelle ──────────────────────────────
 
 describe("Toggle er en bryter, ikke en skjult avkrysningsboks", () => {
   it("har role=switch og aria-checked", () => {
@@ -361,30 +262,6 @@ describe("en farlig dialog", () => {
     expect(html).not.toContain('data-dialog-button="cancel"');
     expect(html).toContain('data-testid="dialog-pre"');
     expect(html).toContain("&quot;a&quot;: 1");
-  });
-});
-
-describe("Gate", () => {
-  it("setter inert på innholdet når statusen ikke er ok", () => {
-    const off = render(
-      <Gate status="unavailable" testId="g" explanation="ikke bygget inn">
-        <button type="button">x</button>
-      </Gate>,
-    );
-    expect(off).toContain("inert");
-    expect(off).toContain("ikke bygget inn");
-  });
-
-  it("er helt usynlig når alt virker", () => {
-    const ok = render(
-      <Gate status="ok" testId="g">
-        <button type="button">x</button>
-      </Gate>,
-    );
-    // Ingen banner, ingenting slått av — en gate som synes når alt virker blir
-    // tapetet folk lærer å ignorere.
-    expect(ok).not.toContain("inert");
-    expect(ok).not.toContain('data-testid="g-banner"');
   });
 });
 

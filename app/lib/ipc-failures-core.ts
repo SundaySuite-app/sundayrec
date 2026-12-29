@@ -130,20 +130,3 @@ export function recordFailure(
 export function recentFailures(state: IpcFailureState): IpcFailure[] {
   return [...state.ring].reverse();
 }
-
-/**
- * A one-line summary for the diagnose panel: how many failures, how many
- * distinct commands, and when the newest one was.
- */
-export function failureSummary(state: IpcFailureState): {
-  count: number;
-  commands: string[];
-  newestAt: number | null;
-} {
-  const commands = [...new Set(state.ring.map((f) => f.cmd))].sort();
-  return {
-    count: state.ring.length,
-    commands,
-    newestAt: state.ring.length ? state.ring[state.ring.length - 1].at : null,
-  };
-}

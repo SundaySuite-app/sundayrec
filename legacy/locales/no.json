@@ -32,11 +32,6 @@
       "cancel": "Avbryt",
       "close": "Lukk"
     },
-    "vu": {
-      "hear": "Vi hører lyd",
-      "nothing": "Vi hører ingenting",
-      "loud": "For høyt"
-    },
     "library": {
       "note": {
         "separateAudio": "Separat lydfil",
@@ -710,10 +705,6 @@
     "editor": "Rediger"
   },
   "status": {
-    "warning": "Trenger oppmerksomhet",
-    "warningDevice": "{warning}: {name}",
-    "recording": "Tar opp nå",
-    "noSchedule": "Ingen opptak planlagt",
     "preflightCode": {
       "ffmpegMissing": "Opptaksmotoren (ffmpeg) mangler. SundayRec må installeres på nytt.",
       "deviceMissing": "Lydkilden som er valgt i innstillingene er ikke tilkoblet.",
@@ -733,13 +724,7 @@
     }
   },
   "home": {
-    "readyTitle": "Alt er klart",
-    "untilStart": "til oppstart",
-    "readyTitleDay": "Alt er klart til {day} {time}",
-    "readyNoSchedule": "Klar — sett opp en tidsplan for å starte automatisk",
     "wakesBefore": "Maskinen vekkes automatisk kl. {time}",
-    "nextShort": "neste",
-    "recordingCountdown": "{recording} · {next}: {base}",
     "wakesLead": "({min} min før)",
     "wakesNotArmed": "Maskinen må være på eller i dvale når opptaket starter — vi har ikke fått bekreftet noen vekking."
   },
@@ -777,10 +762,6 @@
       "one": "+ {n} tilhørende fil",
       "other": "+ {n} tilhørende filer"
     }
-  },
-  "schedule": {
-    "atTime": "kl.",
-    "nextPreviewPrefix": "Neste opptak"
   },
   "audio": {
     "guardDevice": "Bytte lydkilde"

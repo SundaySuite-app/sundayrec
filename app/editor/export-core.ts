@@ -14,8 +14,6 @@ import { errorCode } from "@lib/error-code-core";
  *  men et valg med sju alternativer er ikke et valg — det er en meny. */
 export type ExportFormat = "mp3" | "flac" | "wav";
 
-export const EXPORT_FORMATS: readonly ExportFormat[] = ["mp3", "flac", "wav"];
-
 /** Formatet en frivillig får uten å velge. Minst fil, spilles overalt. */
 export const DEFAULT_EXPORT_FORMAT: ExportFormat = "mp3";
 
