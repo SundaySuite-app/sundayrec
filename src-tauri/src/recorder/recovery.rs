@@ -22,13 +22,13 @@ use tauri::AppHandle;
 use sundayrec_core::recovery::{DeliveryMode, SessionManifest, recoverable_deliverables};
 
 use crate::commands::path_guard;
-use crate::db::store::{RecordingRow, insert_recording};
+use crate::db::store::RecordingRow;
 use crate::recorder::concat::{
     DeliverySpec, Finished, finalize_deliverable_noted, output_is_valid, park_video_into,
     remove_capture, video_is_readable, warn_video_dropped,
 };
 use crate::recorder::engine::{
-    SeparateAudio, extract_separate_audio_for, separate_audio_fell_back,
+    SeparateAudio, extract_separate_audio_for, insert_row_or_warn, separate_audio_fell_back,
 };
 
 /// `<app-data>/recovery` — where NEW session manifests are written. Created on
@@ -826,7 +826,7 @@ async fn deliver_orphan_videos(
             created_at: 0.0,
             note: Some("Gjenopprettet etter uventet avslutning — bare video, lyden mangler".into()),
         };
-        if insert_recording(pool, row).await.is_ok() {
+        if insert_row_or_warn(app, pool, row).await {
             rows += 1;
         }
     }
@@ -1110,7 +1110,7 @@ async fn recover_session_with(
             created_at: 0.0,
             note: Some("Gjenopprettet etter uventet avslutning".into()),
         };
-        if insert_recording(pool, row).await.is_ok() {
+        if insert_row_or_warn(app, pool, row).await {
             count += 1;
         }
         if let (Some(wav), Some(sep)) = (&kept_wav, &separate) {
@@ -1149,7 +1149,7 @@ async fn recover_session_with(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::store::{list_recordings, open_pool};
+    use crate::db::store::{insert_recording, list_recordings, open_pool};
     use sundayrec_core::recovery::{
         AudioEncodeManifest, DeliverableManifest, DeliveryMode, has_recoverable_audio,
         recoverable_deliverables,

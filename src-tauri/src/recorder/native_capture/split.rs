@@ -267,8 +267,8 @@ pub(crate) fn delivery_fits_beside_capture(
 /// - `deliver` turns the closed parts into ONE background job for `deliveries`.
 ///
 /// On `Err` (the new stack would not open) nothing was queued and `finalized`
-/// is untouched: the caller ends the session and delivers everything pending,
-/// as before.
+/// is untouched: the caller goes into the same reconnect as after any other
+/// break, and delivers what is pending when it gives up.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn split_without_gap<P, R, RFut, Room, D, DFut>(
     child: &mut NativeSegment,

@@ -38,6 +38,11 @@
       "loud": "For høyt"
     },
     "library": {
+      "note": {
+        "separateAudio": "Separat lydfil",
+        "recovered": "Gjenopprettet etter uventet avslutning",
+        "recoveredVideo": "Gjenopprettet etter uventet avslutning – bare video, lyden mangler"
+      },
       "empty": "Ingen opptak ennå",
       "goRecord": "Gå til Opptak",
       "count": "Opptak: {n}",
@@ -147,6 +152,7 @@
       },
       "camera": {
         "pick": "Kamera",
+        "choose": "Velg kamera",
         "keepAudio": "Behold separat lydfil",
         "keepAudioDesc": "En ren lydfil ved siden av videoen.",
         "delivers": "Kameraet leverer {res}, {motion}.",
@@ -1029,6 +1035,8 @@
     "dataDirMoveFailed": "Historikken og innstillingene ble ikke flyttet til den nye mappen. Appen bruker den gamle denne gangen, og ingenting er slettet. Opptaksfilene dine ligger fortsatt i opptaksmappen. Start appen på nytt; hjelper det ikke, ta kontakt.",
     "dataLeftInOldDir": "Historikk og innstillinger fra den eldre versjonen ligger igjen i den gamle mappen. Denne versjonen bruker den nye mappen, så det du la inn med den eldre versjonen vises ikke her. Opptaksfilene dine ligger fortsatt i opptaksmappen.",
     "levelWeak": "Opptaket er svært svakt — er miksebordet dempet?",
+    "partNotSaved": "En del av opptaket var tom og ble ikke lagret ({file}).",
+    "libraryRowFailed": "Opptaket er lagret, men kom ikke inn i biblioteket. Du finner fila i lagringsmappa ({file}).",
     "separateAudioFailed": "Lydfila ved siden av videoen kunne ikke lages. Lyden er i videoen ({file}).",
     "videoDropped": "Opptaket er lagret med lyd, men bildet er ufullstendig: en videofil var ikke lesbar. Fila ligger ved siden av opptaket ({file})."
   }

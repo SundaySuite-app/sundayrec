@@ -92,6 +92,10 @@ export const WARNING_BANNER_KEYS: Record<string, BackendWarningKey> = {
   video_dropped: "backend-video-dropped",
   // Lydfila ved siden av videoen kunne ikke lages; lyden er i videoen.
   separate_audio_failed: "backend-separate-audio",
+  // En avsluttet del var tom, mens opptaket går videre i neste del.
+  part_not_saved: "backend-part-not-saved",
+  // Fila er lagret, men raden i biblioteket kunne ikke skrives.
+  library_row_failed: "backend-library-row",
 };
 
 /** Katalognøkkelens suffiks under `notify.*` for en kjent kode. */
@@ -110,6 +114,8 @@ export const WARNING_SUFFIXES: Record<string, string> = {
   // M3R #11.
   video_dropped: "videoDropped",
   separate_audio_failed: "separateAudioFailed",
+  part_not_saved: "partNotSaved",
+  library_row_failed: "libraryRowFailed",
 };
 
 /** Byte per GB, 1024³ — det samme tallet forhåndssjekken og disken bruker. */
