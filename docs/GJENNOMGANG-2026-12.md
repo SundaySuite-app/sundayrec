@@ -109,6 +109,15 @@ appen, 1677 enhetstester og 466 i nettleseren.
   overtakelsen, leser nå alle filene i planleggeren. Den hadde aldri sett
   prøveplanen, som også gjør det riktig.
 
+## Fase 5: avhengigheter
+
+- De tre åpne samle-PR-ene fra Dependabot (#482, #483, #487) er tatt inn samlet, med fersk lisensfil.
+- **SQLite er oppdatert** til versjonen som retter CVE-2026-119375. Unntaket i `.cargo/audit.toml` er
+  fjernet, fordi `sqlx` 0.9.1 nå tillater den nye versjonen.
+- `rustls` har merket `ring` som utgått fordi den mangler kvantesikre algoritmer. Vi beholder den:
+  oppdatereren bruker den samme, og et bytte ville gitt to krypteringsbiblioteker i appen.
+- **Ikke tatt nå:** preact 11 (#458), windows-core (#459), ringbuf (#460) og parking_lot (#461).
+
 ## Ikke prøvd på ekte utstyr
 
 Filbytte med frakoblet lydkort er prøvd med en falsk lydkilde, ikke med en ekte mikser. Windows er

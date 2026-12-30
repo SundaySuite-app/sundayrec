@@ -218,6 +218,12 @@ pub(crate) fn http_client() -> reqwest::Client {
 /// ring the same way right before it builds a client, but nothing guarantees it
 /// has run before our first request, so we do it ourselves.
 /// Idempotent: a provider that is already installed (ours or theirs) wins.
+///
+/// rustls 0.23.48 marks `ring` as deprecated because it has no post-quantum
+/// algorithms. The updater plugin compiles `ring` in and installs it too, so
+/// another provider here would only put a second crypto library in the app.
+/// Change it when the plugin does.
+#[allow(deprecated)]
 pub(crate) fn ensure_rustls_provider() {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         let _ = rustls::crypto::ring::default_provider().install_default();
