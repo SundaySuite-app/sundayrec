@@ -1161,8 +1161,22 @@ mod tests {
     /// `start_recording_impl` once claimed this and it was not true.
     #[test]
     fn every_scheduler_start_goes_through_the_shared_handoff() {
-        let src = include_str!("../scheduler/mod.rs");
-        let prod = &src[..src.find("\nmod tests {").expect("tests module")];
+        // Every production file of the scheduler; `start.rs` holds the hand-off.
+        let prod = [
+            include_str!("../scheduler/start.rs"),
+            include_str!("../scheduler/mod.rs"),
+            include_str!("../scheduler/supervisor.rs"),
+            include_str!("../scheduler/watchdog.rs"),
+            include_str!("../scheduler/preflight.rs"),
+            include_str!("../scheduler/missed.rs"),
+            include_str!("../scheduler/notices.rs"),
+            include_str!("../scheduler/test_plan.rs"),
+        ]
+        .concat();
+        let files = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src/scheduler"))
+            .expect("the scheduler's folder")
+            .count();
+        assert_eq!(files, 9, "a new scheduler file must be read here too");
         let direct = prod.matches(".start(app.clone()").count();
         assert_eq!(
             direct, 1,
@@ -1184,8 +1198,8 @@ mod tests {
         );
         assert_eq!(
             prod.matches("start_scheduled(").count(),
-            3, // definition + fire + check_missed
-            "both fire() and check_missed() must use the retrying start"
+            4, // definition + fire + check_missed + the test plan
+            "fire(), check_missed() and the test plan must use the retrying start"
         );
     }
 

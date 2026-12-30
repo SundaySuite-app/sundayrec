@@ -106,7 +106,7 @@ Expect both green before spending time on a rig.
 - VERIFIED-BY: e2e/record.spec.ts::kvitteringens «Vis i Finder» handler på radens id fra hendelsen, ikke på en rad funnet via stien
 - VERIFIED-BY: e2e/record.spec.ts::uten en rad er kvitteringens «Rediger» og «Vis i Finder» av, og sier hvorfor
 - VERIFIED-BY: app/state/recording.test.ts::kvitteringen bærer radens id fra Rust, og en hendelse uten id gir ingen id
-- VERIFIED-BY: src-tauri/src/scheduler/mod.rs::a_scheduled_start_with_video_on_hands_the_engine_the_camera_and_an_mp4
+- VERIFIED-BY: src-tauri/src/scheduler/tests.rs::a_scheduled_start_with_video_on_hands_the_engine_the_camera_and_an_mp4
 - VERIFIED-BY: crates/sundayrec-core/src/preflight.rs::the_missing_device_finding_is_generic_with_no_params
 - VERIFIED-BY: crates/sundayrec-core/src/preflight.rs::the_card_and_the_notification_say_the_same_words
 - VERIFIED-BY: app/pages/record/preflight-text.test.ts::enheten som mangler beholder akkurat den teksten den alltid har hatt
@@ -244,9 +244,9 @@ Expect both green before spending time on a rig.
 - [ ] Varsel tile: the corner popover shows the OS status; «Send testvarsel» produces a real system notification (macOS asks for permission the first time).
 - [ ] «+30» / «∞» on a scheduled recording a few minutes ahead, on real hardware (the end really moves / really never comes).
 
-- VERIFIED-BY: src-tauri/src/scheduler/mod.rs::a_stop_with_nothing_recording_is_not_announced
+- VERIFIED-BY: src-tauri/src/scheduler/tests.rs::a_stop_with_nothing_recording_is_not_announced
 - VERIFIED-BY: crates/sundayrec-core/src/wake.rs::a_wake_that_cannot_be_armed_is_told_to_the_operator
-- VERIFIED-BY: src-tauri/src/scheduler/mod.rs::missed_check_looks_back_a_week_and_no_further
+- VERIFIED-BY: src-tauri/src/scheduler/tests.rs::missed_check_looks_back_a_week_and_no_further
 - VERIFIED-BY: src-tauri/src/wake/plan.rs::mac_elevated_plan_is_byte_exact_for_a_normal_schedule
 - VERIFIED-BY: src-tauri/src/wake/plan.rs::mac_elevated_plan_keeps_a_hostile_owner_label_inside_the_literal
 - VERIFIED-BY: src-tauri/src/wake/mod.rs::mac_partial_failure_escalates_to_one_admin_prompt_for_the_whole_set
