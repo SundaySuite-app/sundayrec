@@ -23,7 +23,7 @@ import {
 test.use({ viewport: { width: 1280, height: 860 } });
 
 // Ukestripa tegner dagen tettere enn den gamle siden (56 px) — se
-// `STRIP_HOUR_PX` i `app/pages/plan/WeekView.tsx`.
+// `STRIP_HOUR_PX` i `app/pages/plan/week-shared.ts`.
 const HOUR_PX = 32;
 
 type Slot = { days: number[]; start: string; stop: string; max: number | null };
