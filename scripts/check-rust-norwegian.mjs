@@ -208,6 +208,8 @@ export function scanRust(src) {
  * semikolonet i stedet.
  */
 export function testRegions(blanked) {
+  // `#![cfg(test)]` øverst gjelder hele fila (en testmodul i egen fil).
+  if (/^\s*#!\[cfg\(test\)\]/.test(blanked)) return [[0, blanked.length]];
   const regions = [];
   const add = (from) => {
     // Fram til første `{` eller `;`, det som kommer først.
@@ -390,6 +392,16 @@ function selfTest() {
   say(
     !ok.hits.some((h) => h.text.includes("kommentar")),
     "en kommentar ble talt som streng",
+  );
+
+  const outside = FIXTURE_OK.split("#[cfg(test)]")[0];
+  say(
+    norwegianInFile("#![cfg(test)]\n" + outside).count === 0,
+    "en fil merket `#![cfg(test)]` ble talt",
+  );
+  say(
+    norwegianInFile(outside).count === 5,
+    "en fil uten merket ble IKKE talt",
   );
 
   // `//` inni en streng må ikke lese resten av fila som kommentar.

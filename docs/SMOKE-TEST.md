@@ -140,25 +140,25 @@ Expect both green before spending time on a rig.
 - VERIFIED-BY: e2e/retention.spec.ts::en oppstart uten noe å flytte er stille
 - VERIFIED-BY: src-tauri/src/commands/db.rs::prune_moves_into_the_trash_and_never_hard_deletes
 - VERIFIED-BY: e2e/history.spec.ts::the search box filters live, and a miss says so in its own words
-- VERIFIED-BY: src-tauri/src/editor/mod.rs::opening_a_recording_reads_it_once_for_every_consumer_or_skips
-- VERIFIED-BY: src-tauri/src/editor/mod.rs::consumers_asking_at_once_share_one_read_or_skips
-- VERIFIED-BY: src-tauri/src/editor/mod.rs::sidecars_answer_themselves_or_skips
-- VERIFIED-BY: src-tauri/src/editor/mod.rs::the_round_agrees_with_ffmpeg_itself_or_skips
-- VERIFIED-BY: src-tauri/src/editor/mod.rs::a_ninety_minute_recording_is_decoded_once_or_skips
+- VERIFIED-BY: src-tauri/src/editor/tests/ffmpeg_smoke.rs::opening_a_recording_reads_it_once_for_every_consumer_or_skips
+- VERIFIED-BY: src-tauri/src/editor/tests/ffmpeg_smoke.rs::consumers_asking_at_once_share_one_read_or_skips
+- VERIFIED-BY: src-tauri/src/editor/tests/ffmpeg_smoke.rs::sidecars_answer_themselves_or_skips
+- VERIFIED-BY: src-tauri/src/editor/tests/ffmpeg_smoke.rs::the_round_agrees_with_ffmpeg_itself_or_skips
+- VERIFIED-BY: src-tauri/src/editor/tests/ffmpeg_smoke.rs::a_ninety_minute_recording_is_decoded_once_or_skips
 - VERIFIED-BY: e2e/editor.spec.ts::kuttene står i verktøyraden med tidsrom, og Angre tar dem bort
 - VERIFIED-BY: e2e/editor.spec.ts::wheel over the keep window pans, zooms and never scrolls the page
 - VERIFIED-BY: app/editor/wheel-gesture.test.ts::akselås: den andre aksen ignoreres resten av gesten
 - VERIFIED-BY: app/editor/viewport.test.ts::følgingen pauser når brukeren panorerer under avspilling
 - VERIFIED-BY: e2e/editor.spec.ts::«Lyd»-gardinet sier i tre ord hva «Tale» gjorde — og «rent» når ingenting
 - VERIFIED-BY: e2e/editor.spec.ts::eksportsteget er ærlig om hvor filen havner
-- VERIFIED-BY: src-tauri/src/editor/mod.rs::a_cut_only_video_export_copies_the_picture_and_keeps_every_cut_in_sync_or_skips
-- VERIFIED-BY: src-tauri/src/editor/mod.rs::a_source_that_starts_late_is_copied_in_sync_too_or_skips
-- VERIFIED-BY: src-tauri/src/editor/mod.rs::a_recording_with_far_apart_keyframes_is_re_encoded_exactly_or_skips
-- VERIFIED-BY: src-tauri/src/editor/mod.rs::a_cut_shorter_than_the_keyframe_gap_is_not_swallowed_or_skips
+- VERIFIED-BY: src-tauri/src/editor/tests/ffmpeg_smoke.rs::a_cut_only_video_export_copies_the_picture_and_keeps_every_cut_in_sync_or_skips
+- VERIFIED-BY: src-tauri/src/editor/tests/ffmpeg_smoke.rs::a_source_that_starts_late_is_copied_in_sync_too_or_skips
+- VERIFIED-BY: src-tauri/src/editor/tests/ffmpeg_smoke.rs::a_recording_with_far_apart_keyframes_is_re_encoded_exactly_or_skips
+- VERIFIED-BY: src-tauri/src/editor/tests/ffmpeg_smoke.rs::a_cut_shorter_than_the_keyframe_gap_is_not_swallowed_or_skips
 - VERIFIED-BY: crates/sundayrec-core/src/video_copy.rs::a_start_snaps_back_to_the_keyframe_and_the_end_to_a_clean_split
-- VERIFIED-BY: src-tauri/src/editor/mod.rs::a_power_cut_mid_export_is_reaped_from_a_picked_folder_on_the_next_launch_or_skips
-- VERIFIED-BY: src-tauri/src/editor/mod.rs::startup_sweep_never_deletes_a_journalled_path_that_is_not_a_render_temp
-- VERIFIED-BY: src-tauri/src/editor/mod.rs::startup_sweep_does_not_follow_a_journalled_symlink_or_touch_a_directory
+- VERIFIED-BY: src-tauri/src/editor/tests/ffmpeg_smoke.rs::a_power_cut_mid_export_is_reaped_from_a_picked_folder_on_the_next_launch_or_skips
+- VERIFIED-BY: src-tauri/src/editor/tests.rs::startup_sweep_never_deletes_a_journalled_path_that_is_not_a_render_temp
+- VERIFIED-BY: src-tauri/src/editor/tests.rs::startup_sweep_does_not_follow_a_journalled_symlink_or_touch_a_directory
 - VERIFIED-BY: src-tauri/src/editor/export_journal.rs::a_temp_whose_folder_is_not_there_keeps_its_row_until_it_is_old
 - VERIFIED-BY: src-tauri/src/commands/path_ratchet.rs::editor_export_names_its_folder_only_by_token
 - VERIFIED-BY: src-tauri/src/commands/editor.rs::a_picked_folder_round_trips_as_a_token_and_shows_only_its_name
@@ -183,8 +183,8 @@ Expect both green before spending time on a rig.
 - VERIFIED-BY: src-tauri/src/commands/editor.rs::use_intro_reads_the_saved_clip_and_revalidates_it
 - VERIFIED-BY: src-tauri/src/settings/mod.rs::settings_save_keeps_the_stored_intro_and_outro
 - VERIFIED-BY: src-tauri/src/commands/media_filters.rs::the_jingle_picker_accepts_the_common_audio_formats
-- VERIFIED-BY: src-tauri/src/editor/mod.rs::a_podcast_export_levels_intro_and_outro_like_the_sermon_or_skips
-- VERIFIED-BY: src-tauri/src/editor/mod.rs::a_mastered_export_levels_the_sermon_not_the_jingles_or_skips
+- VERIFIED-BY: src-tauri/src/editor/tests/ffmpeg_smoke.rs::a_podcast_export_levels_intro_and_outro_like_the_sermon_or_skips
+- VERIFIED-BY: src-tauri/src/editor/tests/ffmpeg_smoke.rs::a_mastered_export_levels_the_sermon_not_the_jingles_or_skips
 - VERIFIED-BY: e2e/export-sheet.spec.ts::intro og outro: velg, se navnet, slå av — og eksporten sender en bryter, ikke en sti
 - VERIFIED-BY: e2e/export-sheet.spec.ts::intro og outro huskes til neste gang: etter en omlasting står de der
 - VERIFIED-BY: e2e/export-sheet.spec.ts::«Fjern» i hjørnemenyen glemmer fila, og eksporten går uten den
