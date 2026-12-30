@@ -20,10 +20,10 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { shimFiles } from "./shim-files.test-helper";
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(HERE, "..", "..");
-/** The ported inventory — this file's own directory, `app/lib/`. */
-const LIB_ROOT = HERE;
 /**
  * «Frivilligen først»'s Preact shell. It is covered from the day it exists, not
  * added later: the pin is a CLASS-level promise ("no renderer code may touch
@@ -107,7 +107,7 @@ describe("settings store pin — sqlite is the ONE store", () => {
     // The shim is where the old store lived — the shim calling localStorage
     // again would be the split growing back at its root. (Pages may use localStorage for pure UI prefs — remembered tab,
     // preview size — that is not settings state and not covered by this pin.)
-    const source = codeOf(join(LIB_ROOT, "api-shim.ts"));
+    const source = shimFiles().map(codeOf).join("\n");
     expect(
       source.includes("localStorage"),
       "api-shim.ts references localStorage — settings live in sqlite; if this is a new UI pref, put it in its own module",
@@ -140,7 +140,7 @@ describe("settings store pin — sqlite is the ONE store", () => {
     // `backendRecordingSettings` was the curated-subset bridge — 180 lines of
     // per-field archaeology that existed to compensate for the dual store.
     // Reintroducing anything by that name would mean the split is back.
-    const source = codeOf(join(LIB_ROOT, "api-shim.ts"));
+    const source = shimFiles().map(codeOf).join("\n");
     expect(source.includes("backendRecordingSettings")).toBe(false);
   });
 });

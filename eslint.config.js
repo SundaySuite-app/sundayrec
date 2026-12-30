@@ -252,8 +252,8 @@ export default tseslint.config(
   //
   // The strict block above bans `@tauri-apps/api/core` (and its `core*`
   // siblings) everywhere under `app/`, on the theory that `window.api`
-  // (installed by api-shim.ts) is the ONE door into Tauri. These three files
-  // ARE that door — api-shim.ts installs it, tray-actions.ts is the one other
+  // (installed by api-shim.ts) is the ONE door into Tauri. These files ARE
+  // that door — the shim-*.ts files make it, tray-actions.ts is the one other
   // accepted direct listener (documented at its own `@tauri-apps/api/event`
   // import), and api-shim-listen.test.ts exercises the `listen()` path the
   // shim depends on. Loosening the rule here is not a leak in the seam; it is
@@ -266,7 +266,10 @@ export default tseslint.config(
   // are untouched for these files too.
   {
     files: [
-      "app/lib/api-shim.ts",
+      "app/lib/shim-ipc.ts",
+      "app/lib/shim-events.ts",
+      "app/lib/shim-editor.ts",
+      "app/lib/shim-drag-drop.ts",
       "app/lib/tray-actions.ts",
       "app/lib/api-shim-listen.test.ts",
     ],

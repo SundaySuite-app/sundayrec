@@ -23,7 +23,6 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** Navn bare testene bruker, og hvorfor de likevel skal stå. */
 const TEST_ONLY = new Map([
-  ["__resetListenWarnings", "nullstiller tilstand mellom tester"],
   ["cancelAllDialogs", "nullstiller tilstand mellom tester"],
   ["cancelSavePending", "nullstiller tilstand mellom tester"],
   ["clearBanners", "nullstiller tilstand mellom tester"],
@@ -42,7 +41,8 @@ function sources(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const path = join(dir, e.name);
     if (e.isDirectory()) return sources(path);
-    return /\.tsx?$/.test(e.name) && !/\.(test|d)\.tsx?$/.test(e.name)
+    return /\.tsx?$/.test(e.name) &&
+      !/\.(test|test-helper|d)\.tsx?$/.test(e.name)
       ? [path]
       : [];
   });

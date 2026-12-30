@@ -2395,7 +2395,7 @@ mod tests {
 
     /// SOMMER-2026-11 PoC (sømgjennomgang, S1). The scheduler wraps
     /// `RecorderEngine::start` in a 30 s `tokio::time::timeout`
-    /// (scheduler/mod.rs `fire`). When that fires while `start` awaits the
+    /// (scheduler/start.rs `fire`). When that fires while `start` awaits the
     /// supervisor's "ready" (engine.rs `ready_rx.await`), the future is dropped:
     /// the supervisor's `JoinHandle` is dropped (the task runs on, detached) and
     /// so is `stop_tx`, the only sender. This test shows what the segment then

@@ -42,6 +42,8 @@ import {
   vi,
 } from "vitest";
 
+import { shimFiles } from "./shim-files.test-helper";
+
 const ipc = vi.hoisted(() => ({
   calls: [] as Array<{ cmd: string; args: unknown }>,
   answers: new Map<string, () => Promise<unknown>>(),
@@ -367,7 +369,9 @@ describe("sidevognene — opptakets lapp, ikke stien (A3/A4)", () => {
   });
 
   it("shimmen sender ikke en sti til noen kommando — `mediaPath` er borte", () => {
-    const shim = readFileSync(join(repoRoot, "app/lib/api-shim.ts"), "utf8");
+    const shim = shimFiles()
+      .map((p) => readFileSync(p, "utf8"))
+      .join("\n");
     expect(shim).not.toContain("mediaPath");
     expect(shim).not.toContain('recordings_reveal", { path');
     expect(shim).not.toMatch(/invoke[^;]*\{\s*paths\b/);

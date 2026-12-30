@@ -150,7 +150,8 @@ const KNOWN_INVOKE_IMPORTERS = [
   // The shim every page goes through — `call()`/`editorCall()` wrap `invoke`.
   // It moved from `legacy/renderer/` to `app/lib/` in fase B's PR B; it is the
   // same file and the same single door.
-  "app/lib/api-shim.ts",
+  // Since the split per area that is `shim-ipc.ts`; `api-shim.ts` assembles.
+  "app/lib/shim-ipc.ts",
 ];
 
 // …and the list itself may never grow an entry from the SHELL. The set-equality
