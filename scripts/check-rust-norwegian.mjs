@@ -399,10 +399,7 @@ function selfTest() {
     norwegianInFile("#![cfg(test)]\n" + outside).count === 0,
     "en fil merket `#![cfg(test)]` ble talt",
   );
-  say(
-    norwegianInFile(outside).count === 5,
-    "en fil uten merket ble IKKE talt",
-  );
+  say(norwegianInFile(outside).count === 5, "en fil uten merket ble IKKE talt");
 
   // `//` inni en streng må ikke lese resten av fila som kommentar.
   const { blanked } = scanRust(FIXTURE_OK);

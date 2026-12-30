@@ -92,6 +92,23 @@ Full gjennomgang av funksjoner og kode. Utgangspunktet er v0.38.0 (`5f180cf0`).
 - **Står igjen med vilje:** kameradeler som `examples/camera_probe.rs` og testene bruker, og
   `sanitize_code`, som er regelen feltet `code` i feilrapporten skal følge.
 
+## Fase 4: store filer delt
+
+Bare flytting, ingen endret oppførsel. Samme antall tester før og etter: 1353 i
+appen, 1677 enhetstester og 466 i nettleseren.
+
+| Fil                   | Før  | Nå  | Nye filer                                                                               |
+| --------------------- | ---- | --- | --------------------------------------------------------------------------------------- |
+| `editor/mod.rs`       | 8881 | 578 | `sidecar`, `sweep`, `engine`, `load`, `analysis`, `export`, og testene for seg          |
+| `scheduler/mod.rs`    | 4117 | 290 | `supervisor`, `watchdog`, `start`, `preflight`, `missed`, `notices`, og testene for seg |
+| `app/lib/api-shim.ts` | 1849 | 83  | `shim-ipc`, `shim-events` og én fil per område                                          |
+| `WeekView.tsx`        | 1835 | 648 | `WeekBlock`, `SlotEditor`, `use-week-drag`, `week-shared`                               |
+
+- `shim-ipc.ts` er nå den eneste fila som henter Tauris kjernepakke.
+- Testen som passer på at alle planlagte starter går gjennom den felles
+  overtakelsen, leser nå alle filene i planleggeren. Den hadde aldri sett
+  prøveplanen, som også gjør det riktig.
+
 ## Ikke prøvd på ekte utstyr
 
 Filbytte med frakoblet lydkort er prøvd med en falsk lydkilde, ikke med en ekte mikser. Windows er

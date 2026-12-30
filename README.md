@@ -77,7 +77,7 @@ removed, and why it should stay out, is in [`docs/PLAN.md`](docs/PLAN.md).
   before «rent bord» is [`docs/archive/APP-SHELL.md`](docs/archive/APP-SHELL.md).
 - **`app/lib/`** — the shared INVENTORY the shell reaches through the `@lib/*`
   alias, and the only part of the old Electron renderer that survived fase B:
-  the IPC shim (`api-shim.ts`, the one file in the repo that imports Tauri's
+  the IPC shim (`api-shim.ts`; its `shim-ipc.ts` is the one file in the repo that imports Tauri's
   `invoke`), the locale loader, and the pure `*-core` decision modules the
   screens are assembled from. It is a **verbatim port** and is treated as one —
   its own ESLint block, left out of `prettier`, tightened file by file as each
