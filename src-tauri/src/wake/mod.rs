@@ -163,6 +163,11 @@ pub struct WakeStatus {
     pub has_mismatch: bool,
     pub on_battery: Option<bool>,
     pub standby_enabled: Option<bool>,
+    /// Did the OS accept the layout the CURRENT plan needs? `None` = nothing to
+    /// wake for. From [`WakeEngine::armed_for`], filled in by the `wake_verify`
+    /// command: `expected_wakes` is only what the plan WANTS, and the strip
+    /// promised «the machine wakes at 10:50» off that alone.
+    pub armed: Option<bool>,
 }
 
 /// Result of a "fix sleep settings" action.
@@ -1184,6 +1189,7 @@ async fn verify_with(
         has_mismatch,
         on_battery,
         standby_enabled,
+        armed: None,
     }
 }
 
@@ -2081,6 +2087,7 @@ mod tests {
             has_mismatch: false,
             on_battery: Some(false),
             standby_enabled: Some(true),
+            armed: None,
         };
         *lock_recover(&WAKE_VERIFY_CACHE) = Some(WakeVerifyCacheEntry {
             key: key.clone(),

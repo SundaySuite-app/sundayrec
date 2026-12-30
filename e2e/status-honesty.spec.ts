@@ -22,13 +22,18 @@ const WAKE_ARMED = {
   hasMismatch: false,
   onBattery: null,
   standbyEnabled: null,
+  armed: true,
 };
 /** En plan: stripa (og «Neste»-linja med vekkehintet) finnes bare med en tid. */
 const PLAN = {
   autoRecordEnabled: true,
   slots: [{ days: [6], start: "11:00", stop: "12:30", max: null }],
 };
-const WAKE_NOT_ARMED = { ...WAKE_ARMED, expectedWakes: [] };
+/**
+ * Planen VIL ha en vekking, men OS-et har ikke tatt imot den. `expectedWakes` er
+ * med vilje den samme: den er planens ønske, og løftet ble lest av den alene.
+ */
+const WAKE_NOT_ARMED = { ...WAKE_ARMED, armed: false };
 
 test.describe("statuslinjen sier ikke «Alt er klart» over en sperret Start", () => {
   test("et lagret NAVN uten en id er ingen kilde — heller ikke før lista er lest", async ({

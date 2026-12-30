@@ -285,6 +285,8 @@ export async function loadVideoDevices(): Promise<void> {
     videoDevicesFailed.value = false;
   } catch (err) {
     console.warn("[devices] kunne ikke lese kameraene:", err);
+    // En feilet GJENlesning beholder lista vi har, som for lydenhetene over.
+    if (videoDevices.peek()?.length) return;
     // Listen blir tom (det er det ærlige svaret på «hva kan velges»), men
     // flagget husker HVORFOR — se `videoDevicesFailed`.
     videoDevices.value = [];

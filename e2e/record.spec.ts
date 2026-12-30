@@ -774,8 +774,8 @@ test.describe("bannerne på opptakssiden", () => {
     await boot(page, {
       fixtures: {
         ...FIXTURES,
-        // 200 MB ved 256 kbps ≈ 104 minutter — under de to timene grensen går ved.
-        get_disk_space: { freeBytes: 200_000_000, totalBytes: 500e9 },
+        // Opptakeren holder av 500 MB. Resten rekker til 35 minutter WAV pluss MP3-fila.
+        get_disk_space: { freeBytes: 1_000_000_000, totalBytes: 500e9 },
       },
       settings: CHOSEN,
       goto: "record",
@@ -784,7 +784,7 @@ test.describe("bannerne på opptakssiden", () => {
     const banner = page.getByTestId("banner-low-disk");
     await expect(banner).toBeVisible();
     await expect(banner).toHaveAttribute("data-tone", "warn");
-    await expect(banner).toContainText("Plass til 1 t 44 min");
+    await expect(banner).toContainText("Plass til 35 min");
 
     // F5: «Frigjør plass» fører til Lagringsmappe i Innstillinger.
     await page.getByTestId("banner-low-disk-free").click();

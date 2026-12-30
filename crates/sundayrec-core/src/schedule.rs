@@ -1193,9 +1193,9 @@ pub enum MissedKind {
     Weekly { start: String, stop: String },
 }
 
-/// Decide which slots in the last 24 h should be logged as *missed*:
-/// their start time is older than the late-start window (can't be run now) but
-/// recent enough to matter, isn't already covered by a `triggered` late-start,
+/// Decide which recent slots should be logged as *missed*: they can't be run
+/// now (older than the late-start window, or already past their stop time) but
+/// are recent enough to matter, isn't already covered by a `triggered` late-start,
 /// isn't already present in `history` (within ±30 min), and isn't inside a
 /// `covered` window. Direct port of `scheduler.ts` `logMissedRecordings`, plus
 /// the `covered` clause Electron never had.
@@ -1243,8 +1243,14 @@ pub fn missed_recordings(
                 continue;
             };
             let age = (now - candidate).num_milliseconds();
-            if age <= MISSED_WINDOW_MS {
-                continue; // still inside late-start window
+            // Still inside the late-start window AND still running: a late start can
+            // take it. A short slot whose stop time has passed (11:00–11:30, woken
+            // at 11:45) can no longer be started, and nobody asks again until the
+            // next launch — so it is reported now.
+            if age <= MISSED_WINDOW_MS
+                && slot_active_start(slot, now, MISSED_WINDOW_MS) == Some(candidate)
+            {
+                continue;
             }
             if candidate < start_cutoff {
                 continue; // older than 24 h
@@ -1683,6 +1689,23 @@ mod tests {
         assert!(
             missed_recordings(&slots, dt("2026-06-07 11:30"), &[], &[], &HashSet::new()).is_empty()
         );
+    }
+
+    #[test]
+    fn a_short_slot_that_already_ended_is_missed_and_not_still_startable() {
+        // 11:00–11:30, and the machine woke at 11:45: too late to start, yet only
+        // 45 minutes old. It used to be neither «active» nor «missed».
+        let mut slot = sunday_slot();
+        slot.stop = "11:30".to_string();
+        let slots = vec![slot];
+        let now = dt("2026-06-07 11:45");
+        assert!(active_within(&slots, now, MISSED_WINDOW_MS).is_empty());
+        let missed = missed_recordings(&slots, now, &[], &[], &HashSet::new());
+        assert_eq!(missed.len(), 1);
+        assert_eq!(missed[0].when, dt("2026-06-07 11:00"));
+        // …and a recording that did run still silences it.
+        let history = vec![dt("2026-06-07 11:01")];
+        assert!(missed_recordings(&slots, now, &history, &[], &HashSet::new()).is_empty());
     }
 
     #[test]

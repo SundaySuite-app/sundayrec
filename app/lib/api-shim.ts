@@ -1344,6 +1344,7 @@ const api: Record<string, unknown> = {
       hasMismatch: false,
       onBattery: null,
       standbyEnabled: null,
+      armed: null,
     }),
   // `wake_test` / `wake_cancel_test` / `wake_failure_history` /
   // `wake_clear_failure_history` — the four commands the fase-B door closed

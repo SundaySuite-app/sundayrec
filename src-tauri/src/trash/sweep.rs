@@ -73,17 +73,27 @@ async fn tick(app: &AppHandle) {
             return;
         }
     };
+    let files = match super::history_files(&db.pool).await {
+        Ok(f) => f,
+        Err(e) => {
+            tracing::warn!("trash: auto-purge skipped, history unreadable: {e}");
+            return;
+        }
+    };
     let now = store::now_ms();
     let purged = match tokio::task::spawn_blocking(move || {
-        super::purge_older_than_guarded(&sweep_dir, super::AUTO_PURGE_DAYS, now)
+        let mut purged = Vec::new();
+        for home in super::trash_homes(&sweep_dir, &files) {
+            match super::purge_older_than_guarded(&home, super::AUTO_PURGE_DAYS, now) {
+                Ok(p) => purged.extend(p),
+                Err(e) => tracing::warn!("trash: auto-purge failed: {e}"),
+            }
+        }
+        purged
     })
     .await
     {
-        Ok(Ok(p)) => p,
-        Ok(Err(e)) => {
-            tracing::warn!("trash: auto-purge failed: {e}");
-            return;
-        }
+        Ok(p) => p,
         Err(e) => {
             tracing::warn!("trash: auto-purge task failed: {e}");
             return;

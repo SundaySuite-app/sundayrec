@@ -290,8 +290,16 @@ pub(super) async fn finalize_pending_with_first(
             .get(index + 1)
             .map(|next| next.started_at_ms)
             .unwrap_or(end_ms);
-        let (delivered, path) =
-            finalize_one(ctx, d, index, deliverable_end, telemetry, delivered_bytes).await;
+        let (delivered, path) = finalize_one(
+            ctx,
+            d,
+            index,
+            deliverable_end,
+            false,
+            telemetry,
+            delivered_bytes,
+        )
+        .await;
         all_delivered &= delivered;
         if index == 0 {
             first_path = path;
@@ -319,6 +327,7 @@ pub(super) async fn finalize_closed(
             &c.deliverable,
             c.index,
             c.end_ms,
+            true,
             &telemetry,
             &delivered_bytes,
         )
@@ -368,6 +377,8 @@ async fn finalize_one(
     deliverable: &sundayrec_core::recorder::Deliverable,
     index: usize,
     end_ms: u64,
+    // The session goes on recording while this runs (a split's background delivery).
+    still_recording: bool,
     telemetry: &Arc<Mutex<RecordingTelemetry>>,
     delivered_bytes: &AtomicU64,
 ) -> (bool, Option<String>) {
@@ -434,11 +445,23 @@ async fn finalize_one(
             file = %final_path,
             "recorder: finished file is missing/empty/undecodable — not writing history row"
         );
-        emit_error(
-            &ctx.app,
-            "empty_output",
-            &AlertText::RecordingEmptyOutput.text(crate::ui_lang::current()),
-        );
+        if still_recording {
+            // NEVER `recording://error` here: it means «the session is over», so the
+            // window and the menu bar would take the stop button down over a
+            // recording that is still running in the next part.
+            warn_about_file(
+                &ctx.app,
+                sundayrec_core::notify::code::PART_NOT_SAVED,
+                "One part of the recording was empty and was not saved. The recording continues.",
+                &final_path,
+            );
+        } else {
+            emit_error(
+                &ctx.app,
+                "empty_output",
+                &AlertText::RecordingEmptyOutput.text(crate::ui_lang::current()),
+            );
+        }
         return (false, None);
     }
     // Where the delivery really is — `Some` only when it reached the user's format.
@@ -488,9 +511,7 @@ async fn finalize_one(
         created_at: 0.0,
         note: None,
     };
-    if let Err(e) = insert_recording(pool, row).await {
-        tracing::error!("recorder: failed to write history row: {e}");
-    }
+    insert_row_or_warn(Some(&ctx.app), pool, row).await;
 
     // FIX 3 — separate audio sidecar. For a VIDEO recording the finished file is a
     // video container; when the user opted into `keep_separate_audio` we make a
@@ -554,18 +575,11 @@ pub(crate) async fn separate_audio_fell_back(
         keep_capture_as_separate_audio(pool, final_path, wav, started_at, duration_ms, device_name)
             .await;
     if !kept && let Some(app) = app {
-        let short = std::path::Path::new(final_path)
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or(final_path)
-            .to_string();
-        crate::notify::warn(
+        warn_about_file(
             app,
-            sundayrec_core::notify::BackendWarning::warn(
-                sundayrec_core::notify::code::SEPARATE_AUDIO_FAILED,
-            )
-            .msg("The separate audio file could not be made. The sound is in the video.")
-            .param("file", short),
+            sundayrec_core::notify::code::SEPARATE_AUDIO_FAILED,
+            "The separate audio file could not be made. The sound is in the video.",
+            final_path,
         );
     }
     kept
@@ -619,11 +633,61 @@ async fn insert_separate_audio_row(
         created_at: 0.0,
         note: Some("Separat lydfil".to_string()),
     };
-    if let Err(e) = insert_recording(pool, row).await {
-        tracing::error!("recorder: failed to write separate-audio history row: {e}");
-        return false;
+    insert_row_patiently(pool, row).await
+}
+
+/// Write a history row, trying again for a moment when the database is busy: the
+/// row is written once, right after the recording, and nothing adds it later.
+async fn insert_row_patiently(pool: &SqlitePool, row: RecordingRow) -> bool {
+    const PAUSES_MS: [u64; 3] = [200, 1_000, 3_000];
+    for pause in PAUSES_MS.into_iter().map(Some).chain([None]) {
+        match insert_recording(pool, row.clone()).await {
+            Ok(_) => return true,
+            Err(e) => {
+                tracing::error!(file = %row.file_path, "recorder: failed to write history row: {e}")
+            }
+        }
+        if let Some(ms) = pause {
+            tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+        }
     }
-    true
+    false
+}
+
+/// [`insert_row_patiently`], and a warning when the row still could not be written:
+/// the file is whole and in the save folder, only the library misses it. `app` is an
+/// `Option` so crash recovery can run in tests without a Tauri runtime.
+pub(crate) async fn insert_row_or_warn(
+    app: Option<&AppHandle>,
+    pool: &SqlitePool,
+    row: RecordingRow,
+) -> bool {
+    let path = row.file_path.clone();
+    let written = insert_row_patiently(pool, row).await;
+    if !written && let Some(app) = app {
+        warn_about_file(
+            app,
+            sundayrec_core::notify::code::LIBRARY_ROW_FAILED,
+            "The recording is saved, but could not be added to the library.",
+            &path,
+        );
+    }
+    written
+}
+
+/// A [`crate::notify::warn`] that names a file by its short name.
+fn warn_about_file(app: &AppHandle, code: &str, msg: &str, path: &str) {
+    let short = std::path::Path::new(path)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(path)
+        .to_string();
+    crate::notify::warn(
+        app,
+        sundayrec_core::notify::BackendWarning::warn(code)
+            .msg(msg)
+            .param("file", short),
+    );
 }
 
 /// What a separate audio file is made with: the live stop reads it from the
@@ -820,6 +884,40 @@ mod tests {
         assert_eq!(row_duration_ms(1_000, 61_000, 15_000), 75_000.0);
         // A clock set back mid-recording never makes a negative length.
         assert_eq!(row_duration_ms(61_000, 1_000, 0), 0.0);
+    }
+
+    /// The database refuses the first write (here: the table is not there yet).
+    /// The row is written once per recording and never made again later, so a
+    /// single failure used to leave a whole recording out of the library.
+    #[tokio::test]
+    async fn a_history_row_refused_once_is_written_on_the_next_try() {
+        let dir = tempfile::tempdir().unwrap();
+        let options = sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(dir.path().join("t.db"))
+            .create_if_missing(true);
+        let pool = SqlitePool::connect_with(options).await.unwrap();
+        let row = RecordingRow {
+            id: String::new(),
+            file_path: "/tmp/a.m4a".into(),
+            device_name: None,
+            started_at: 1.0,
+            duration_ms: Some(2.0),
+            byte_size: None,
+            created_at: 0.0,
+            note: None,
+            integrated_lufs: None,
+        };
+        let late = pool.clone();
+        let (wrote, ()) = tokio::join!(insert_row_patiently(&pool, row), async move {
+            tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+            sqlx::migrate!("./migrations").run(&late).await.unwrap();
+        });
+        assert!(wrote);
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM recording")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 1);
     }
 
     /// The extract fails (here: a format ffmpeg cannot write): no half file is

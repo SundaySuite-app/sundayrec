@@ -33,6 +33,49 @@ Full gjennomgang av funksjoner og kode. Utgangspunktet er v0.38.0 (`5f180cf0`).
 | Gjenopprettingstesten i `longrun` feilet i CI: bildet var 0,33 s lengre enn lyden. Lyden skrives til disk hvert 250. ms, så det er ventet. | Testen rettet | grensen følger `FLUSH_EVERY`                                      |
 | Bekreftelsesdialogen setter fokus ett bilde senere enn den åpner.                                                                          | Avvist        | pausen hindrer at et holdt Enter godtar dialogen                  |
 
+## Fase 2: resten av koden
+
+| Funn                                                                                                                                                                                                       | Status | Bevis                                                                                  |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------------------------------------------------------------------- |
+| Kameravelgeren viste det første kameraet som valgt uten at det var lagret. Med ett kamera kunne det da ikke velges, og opptaket gikk uten bilde. Det samme skjedde når det valgte kameraet var koblet fra. | Rettet | `stage.spec.ts` «kameralista viser ikke et kamera som valgt når …» (feiler på v0.38.0) |
+| Kameralista ble lest én gang per oppstart, så et kamera koblet til etterpå fantes ikke.                                                                                                                    | Rettet | `stage.spec.ts` «et kamera koblet til mens appen er åpen …»                            |
+| «Plass til …» regnet med MP3-størrelsen, men lyden skrives som WAV mens det tas opp, og video var ikke med. «Lite plass igjen» kom derfor først etter at opptakeren hadde stoppet.                         | Rettet | `disk.test.ts`                                                                         |
+| En tom del under et opptak ble meldt som at hele opptaket var feilet.                                                                                                                                      | Rettet | ved lesing                                                                             |
+| Kunne ikke raden skrives til biblioteket, ble opptaket borte fra lista uten beskjed. Nå prøves det igjen, og det sies fra. Gjelder også gjenopprettede opptak.                                             | Rettet | `a_history_row_refused_once_is_written_on_the_next_try`; varselet selv er ikke testet  |
+| Et kort planlagt opptak som alt var over da maskinen våknet, ble ikke meldt som tapt.                                                                                                                      | Rettet | `a_short_slot_that_already_ended_is_missed_and_not_still_startable`                    |
+| «Vekk» sto som av når status ikke kunne leses.                                                                                                                                                             | Rettet | `status-honesty.spec.ts`, `plan-health.spec.ts`                                        |
+| Manuell start brukte standardverdier når innstillingene ikke kunne leses.                                                                                                                                  | Rettet | sperretesten i `settings/mod.rs`                                                       |
+| Et hopp i avspillingen gikk tapt når lydbehandlingen ble endret i samme øyeblikk.                                                                                                                          | Rettet | `a_seek_followed_by_a_chain_change_in_the_same_burst_still_lands`                      |
+| Et kutt lagt inn mens lydkortet åpnet, ble ikke hørt.                                                                                                                                                      | Rettet | `playback.test.ts`                                                                     |
+| Papirkurven i den forrige opptaksmappa ble borte når mappa ble byttet.                                                                                                                                     | Rettet | `the_trash_of_the_previous_save_folder_is_still_found`                                 |
+| Klippene fulgte ikke med når et opptak ble gjenopprettet under nytt navn.                                                                                                                                  | Rettet | `restored_companions_follow_a_recording_that_got_a_new_name`                           |
+| «Avslutt likevel» spurte ikke på nytt om et opptak hadde startet mens spørsmålet sto åpent.                                                                                                                | Rettet | sperretest i `window.rs`                                                               |
+| To lagringer samtidig kunne oppheve hverandre.                                                                                                                                                             | Rettet | `writers_at_the_same_time_do_not_undo_each_other`                                      |
+| «Neste opptak» i menylinjemenyen sto på gammelt språk etter språkbytte.                                                                                                                                    | Rettet | `a_change_of_language_rewrites_the_next_recording_row`                                 |
+| Oppdateringen kunne bli stående på «sjekker».                                                                                                                                                              | Rettet | ved lesing                                                                             |
+| Notatene i biblioteket («Separat lydfil», «Gjenopprettet …») var norske også i engelsk app.                                                                                                                | Rettet | `library-core.test.ts`                                                                 |
+
+### Avvist
+
+- Stopp ved stillhet på tvers av filbytte, vakthundens nøkler uten dato, mellomlageret for «Vekk».
+- Overlappende start av nivåmåleren: skjermsiden kjører start og stopp i én kø.
+- Grensen på 100 avlyste datoer: datoer som er passert ryddes bort først.
+
+### Mistanker
+
+- **Windows:** `wait_for_event` i `crates/camera-mediafoundation` venter uten tidsgrense på den ene
+  kameratråden. Et kamera som aldri svarer kan låse kameralista til appen startes på nytt.
+- En feilrapport kan bli stående i køen hvis samtykket trekkes idet den lages. Den sendes ikke.
+- Noen varsler fra Rust har norsk reservetekst. Skjermen oversetter etter kode.
+
+### Valg som er eierens
+
+- **Full disk med kamera på.** Opptakeren stopper ved 500 MB ledig og holder ikke av plass til den
+  ferdige videofila. Går disken full, leveres lyden, og bildet ligger igjen som egen fil ved siden
+  av. Å stoppe tidligere ville gitt en hel video, men kortere lyd.
+- **Bølgeformen på lange opptak** tegner én av mange topper per piksel. Korte, høye topper kan mangle
+  til man zoomer inn.
+
 ## Ikke prøvd på ekte utstyr
 
 Filbytte med frakoblet lydkort er prøvd med en falsk lydkilde, ikke med en ekte mikser. Windows er

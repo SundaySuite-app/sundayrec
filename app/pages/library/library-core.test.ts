@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { RecordingEntry } from "@legacy/types";
 import { spanOfSeconds } from "../record/record-core";
 import {
+  APP_NOTES,
   autoDeleteLine,
   dueLine,
   durationOf,
@@ -15,6 +16,7 @@ import {
   startedAtOf,
   toLibraryRows,
   totalSeconds,
+  withLocalNotes,
 } from "./library-core";
 
 /** En oppføring slik api-shimmens `rowToEntry` faktisk leverer den. */
@@ -314,5 +316,30 @@ describe("dueLine", () => {
 
   it("resten teller", () => {
     expect(dueLine(27)).toEqual({ kind: "days", days: 27 });
+  });
+});
+
+describe("withLocalNotes", () => {
+  it("bytter ut appens egne notater, og lar brukerens stå", () => {
+    const rows = [
+      { note: "Separat lydfil" },
+      { note: "Gjenopprettet etter uventet avslutning" },
+      { note: "kun preken" },
+      {},
+    ] as RecordingEntry[];
+    expect(
+      withLocalNotes(rows, (key) => `<${key}>`).map((r) => r.note),
+    ).toEqual(["<separateAudio>", "<recovered>", "kun preken", undefined]);
+  });
+
+  it("kjenner hvert notat Rust skriver", async () => {
+    const { readFileSync } = await import("node:fs");
+    const written = ["recovery.rs", "engine/finalize.rs"].flatMap((f) => {
+      const source = readFileSync(`src-tauri/src/recorder/${f}`, "utf8");
+      return [
+        ...source.split("mod tests {")[0].matchAll(/note: Some\(\s*"([^"]+)"/g),
+      ].map((m) => m[1]);
+    });
+    expect(new Set(written)).toEqual(new Set(Object.keys(APP_NOTES)));
   });
 });

@@ -78,6 +78,12 @@ pub mod code {
     /// The sound is in the video alone.
     pub const SEPARATE_AUDIO_FAILED: &str = "separate_audio_failed";
 
+    /// A part closed by a split turned out empty while the recording goes on.
+    pub const PART_NOT_SAVED: &str = "part_not_saved";
+
+    /// The recording's file is saved, but its library row could not be written.
+    pub const LIBRARY_ROW_FAILED: &str = "library_row_failed";
+
     /// Every code above, in declaration order. The renderer's key table is
     /// checked against this list.
     pub const ALL: &[&str] = &[
@@ -91,6 +97,8 @@ pub mod code {
         LEVEL_WEAK,
         VIDEO_DROPPED,
         SEPARATE_AUDIO_FAILED,
+        PART_NOT_SAVED,
+        LIBRARY_ROW_FAILED,
     ];
 }
 
@@ -497,7 +505,7 @@ mod tests {
                 "{c} is not snake_case"
             );
         }
-        assert_eq!(code::ALL.len(), 10);
+        assert_eq!(code::ALL.len(), 12);
     }
 
     #[test]

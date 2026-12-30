@@ -52,7 +52,6 @@ import {
   audioDevices,
   loadAudioDevices,
   loadVideoDevices,
-  videoDevices,
 } from "../../state/devices";
 import { refreshDiskSpace } from "../../state/disk";
 import { prerollActive } from "../../state/preroll";
@@ -117,6 +116,8 @@ export function RecordPage() {
   // videoenheter, og det er ingen grunn til å gjøre det for menigheter som bare
   // tar opp lyd. Forhåndsvisningen leser lista for å si hvilket kamera den
   // ber bakenden om — og for å skille «ingen kameraer» fra «lesingen feilet».
+  // Leses på nytt hver gang siden åpnes, som lydenhetene: et kamera koblet til
+  // etterpå skal kunne finnes uten omstart.
   const cameraOn = s.videoEnabled === true;
   // Overgangen lyd ⇄ kamera animeres bare når NOEN trykker på kamera-
   // knappen her: innstillinger som lastes inn eller endres andre steder skal
@@ -125,7 +126,7 @@ export function RecordPage() {
   const [animate, setAnimate] = useState(false);
   const cameraSlot = usePresence(cameraOn, CAMERA_EXIT_MS);
   useEffect(() => {
-    if (cameraOn && videoDevices.peek() === null) void loadVideoDevices();
+    if (cameraOn) void loadVideoDevices();
   }, [cameraOn]);
 
   /**

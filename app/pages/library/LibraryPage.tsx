@@ -73,7 +73,7 @@ import { formatLufs } from "../../audio/lufs";
 import { confirmDiscard } from "../../editor/discard";
 import { openInEditor } from "../../editor/entry";
 import { openFile, pickAndOpen } from "../../editor/loader";
-import { locale, t, tf } from "../../i18n";
+import { locale, t, tDyn, tf } from "../../i18n";
 import { navigate } from "../../router/router";
 import { activeDialog } from "../../ui/dialog";
 import { openCurtainId } from "../../ui/Curtain/curtain-core";
@@ -95,6 +95,7 @@ import {
   filterEntries,
   rowSpan,
   toLibraryRows,
+  withLocalNotes,
   totalSeconds,
   type LibraryRow,
 } from "./library-core";
@@ -282,7 +283,10 @@ export function LibraryPage() {
   const visibleEntries =
     entries === null
       ? null
-      : withoutTrashed(entries, [...(trashEntries.value ?? [])]);
+      : withLocalNotes(
+          withoutTrashed(entries, [...(trashEntries.value ?? [])]),
+          (key) => tDyn("app.library.note", key),
+        );
 
   const rows =
     visibleEntries === null

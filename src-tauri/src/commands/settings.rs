@@ -176,12 +176,11 @@ pub(crate) async fn choose_clip(
 /// pair the backend's own writers use, not the renderer's `save_from_renderer`
 /// (which would keep the old clip, by design).
 async fn store_clip(pool: &SqlitePool, which: Clip, clip: Option<String>) -> AppResult<Settings> {
-    let mut stored = settings::load(pool).await?;
-    match which {
+    settings::update(pool, |stored| match which {
         Clip::Intro => stored.editor_intro_path = clip,
         Clip::Outro => stored.editor_outro_path = clip,
-    }
-    settings::save(pool, stored).await
+    })
+    .await
 }
 
 /// The sentence-carrying error for a picked clip that cannot be kept. Codes,

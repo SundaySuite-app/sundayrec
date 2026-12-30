@@ -29,6 +29,18 @@ async fn save_dir(app: &AppHandle, db: &State<'_, Db>) -> AppResult<std::path::P
     crate::save_folder::resolve(app, s.save_folder.as_deref())
 }
 
+/// The save folder in use and the files the history knows about: together they say
+/// where a trash can be ([`trash::trash_homes`]).
+async fn places(
+    app: &AppHandle,
+    db: &State<'_, Db>,
+) -> AppResult<(std::path::PathBuf, Vec<String>)> {
+    Ok((
+        save_dir(app, db).await?,
+        trash::history_files(&db.pool).await?,
+    ))
+}
+
 /// The `(row id, file)` pairs the history rows `recording_ids` name, in the
 /// order asked, each row once (two rows on one file stay two pairs — the move
 /// itself skips the second, already gone). An id with no row refuses the WHOLE
@@ -89,8 +101,8 @@ pub async fn trash_move(
 /// Everything currently recoverable, newest first.
 #[tauri::command]
 pub async fn trash_list(app: AppHandle, db: State<'_, Db>) -> AppResult<Vec<TrashEntry>> {
-    let dir = save_dir(&app, &db).await?;
-    tokio::task::spawn_blocking(move || trash::list(&dir))
+    let (dir, files) = places(&app, &db).await?;
+    tokio::task::spawn_blocking(move || trash::list_all(&trash::trash_homes(&dir, &files)))
         .await
         .map_err(|e| crate::error::AppError::Internal(format!("trash list join: {e}")))
 }
@@ -99,10 +111,12 @@ pub async fn trash_list(app: AppHandle, db: State<'_, Db>) -> AppResult<Vec<Tras
 #[tauri::command]
 pub async fn trash_restore(app: AppHandle, db: State<'_, Db>, id: String) -> AppResult<TrashEntry> {
     crate::telemetry::counters::count(sundayrec_core::telemetry::CounterName::TrashRestored);
-    let dir = save_dir(&app, &db).await?;
-    let entry = tokio::task::spawn_blocking(move || trash::restore(&dir, &id))
-        .await
-        .map_err(|e| crate::error::AppError::Internal(format!("trash restore join: {e}")))??;
+    let (dir, files) = places(&app, &db).await?;
+    let entry = tokio::task::spawn_blocking(move || {
+        trash::restore_from(&trash::trash_homes(&dir, &files), &id)
+    })
+    .await
+    .map_err(|e| crate::error::AppError::Internal(format!("trash restore join: {e}")))??;
     relink_restored(&db.pool, &entry).await?;
     Ok(entry)
 }
@@ -128,10 +142,12 @@ pub(crate) async fn relink_restored(pool: &SqlitePool, restored: &TrashEntry) ->
 /// its row, for the next try.
 #[tauri::command]
 pub async fn trash_purge(app: AppHandle, db: State<'_, Db>, ids: Vec<String>) -> AppResult<usize> {
-    let dir = save_dir(&app, &db).await?;
-    let purged = tokio::task::spawn_blocking(move || trash::purge(&dir, &ids))
-        .await
-        .map_err(|e| crate::error::AppError::Internal(format!("trash purge join: {e}")))??;
+    let (dir, files) = places(&app, &db).await?;
+    let (purged, failed) = tokio::task::spawn_blocking(move || {
+        trash::purge_all(&trash::trash_homes(&dir, &files), &ids)
+    })
+    .await
+    .map_err(|e| crate::error::AppError::Internal(format!("trash purge join: {e}")))?;
     let rows = trash::drop_history_rows(&db.pool, &purged).await?;
     if !purged.is_empty() {
         tracing::info!(
@@ -139,7 +155,10 @@ pub async fn trash_purge(app: AppHandle, db: State<'_, Db>, ids: Vec<String>) ->
             purged.len()
         );
     }
-    Ok(purged.len())
+    match failed {
+        Some(e) => Err(e),
+        None => Ok(purged.len()),
+    }
 }
 
 #[cfg(test)]

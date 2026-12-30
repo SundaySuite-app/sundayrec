@@ -200,7 +200,9 @@ pub fn confirm_quit_for_plan<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bo
             .title(title)
             .buttons(MessageDialogButtons::OkCancelCustom(quit, stay))
             .show(move |quit_now| {
-                if quit_now {
+                // The question can stand open past the planned start: ask the guard
+                // again, or «Quit» would cut off the recording that began meanwhile.
+                if quit_now && request_quit(&app3) == QuitVerdict::Proceed {
                     app3.exit(0);
                 }
             });
@@ -642,6 +644,19 @@ mod tests {
             u64::try_from(WAIT_POLL.as_millis()).unwrap() * 100
                 < RecorderTimeouts::QUIT_WAIT_CAP_MS
         );
+    }
+
+    /// The «Quit anyway?» question can stand open past the planned start. Its answer
+    /// must go through the same guard as any other quit.
+    #[test]
+    fn the_plan_question_asks_the_recorder_again_before_it_exits() {
+        let src = include_str!("window.rs");
+        let from = src.find("pub fn confirm_quit_for_plan").expect("the fn");
+        let body = &src[from..from + src[from..].find("\n}\n").expect("its end")];
+        let guard = body.find("request_quit(&app3)").expect("asks again");
+        let exit = body.find("app3.exit(0)").expect("exits");
+        assert!(guard < exit);
+        assert_eq!(body.matches(".exit(0)").count(), 1);
     }
 
     #[test]

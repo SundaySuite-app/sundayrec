@@ -38,6 +38,11 @@
       "loud": "Too loud"
     },
     "library": {
+      "note": {
+        "separateAudio": "Separate audio file",
+        "recovered": "Recovered after an unexpected shutdown",
+        "recoveredVideo": "Recovered after an unexpected shutdown – video only, the sound is missing"
+      },
       "empty": "No recordings yet",
       "goRecord": "Go to Record",
       "count": "Recordings: {n}",
@@ -147,6 +152,7 @@
       },
       "camera": {
         "pick": "Camera",
+        "choose": "Choose a camera",
         "keepAudio": "Keep a separate audio file",
         "keepAudioDesc": "A plain audio file next to the video.",
         "delivers": "The camera delivers {res}, {motion}.",
@@ -1029,6 +1035,8 @@
     "dataDirMoveFailed": "The history and settings could not be moved to the new folder. The app is using the old one this time, and nothing has been deleted. Your recording files are still in the recordings folder. Restart the app; if that does not help, get in touch.",
     "dataLeftInOldDir": "History and settings from the older version were left in the old folder. This version uses the new folder, so what you saved with the older version is not shown here. Your recording files are still in the recordings folder.",
     "levelWeak": "The recording is very quiet — is the mixing desk turned down?",
+    "partNotSaved": "One part of the recording was empty and was not saved ({file}).",
+    "libraryRowFailed": "The recording is saved, but could not be added to the library. The file is in the save folder ({file}).",
     "separateAudioFailed": "The separate audio file could not be made. The sound is in the video ({file}).",
     "videoDropped": "The recording is saved with its sound, but the picture is incomplete: a video file could not be read. The file is kept next to the recording ({file})."
   }

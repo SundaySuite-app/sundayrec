@@ -228,6 +228,28 @@ export function isVideoPath(path: string | null): boolean {
   return match ? VIDEO_EXTS.has(match[1].toLowerCase()) : false;
 }
 
+// ── Notatene appen skriver selv ─────────────────────────────────────────────
+
+/** Notatene Rust legger på en rad. De lagres på norsk i databasen, også fra en
+ *  engelsk app, så teksten på skjermen velges her. */
+export const APP_NOTES = {
+  "Separat lydfil": "separateAudio",
+  "Gjenopprettet etter uventet avslutning": "recovered",
+  "Gjenopprettet etter uventet avslutning — bare video, lyden mangler":
+    "recoveredVideo",
+} as const;
+
+/** Radene med appens egne notater på språket som vises. Andre notater står. */
+export function withLocalNotes(
+  entries: readonly RecordingEntry[],
+  text: (key: (typeof APP_NOTES)[keyof typeof APP_NOTES]) => string,
+): RecordingEntry[] {
+  return entries.map((entry) => {
+    const key = APP_NOTES[(entry.note ?? "") as keyof typeof APP_NOTES];
+    return key ? { ...entry, note: text(key) } : entry;
+  });
+}
+
 // ── Søket ───────────────────────────────────────────────────────────────────
 
 /**

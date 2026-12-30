@@ -103,6 +103,17 @@ describe("spill og pause", () => {
     expect(playbackSource.value).toBe("original");
   });
 
+  it("et kutt lagt inn mens lydkortet åpner, når motoren", async () => {
+    startPlay();
+    setCuts([{ start: 100, end: 200 }]);
+    await settle();
+    const sent = engine.actions().filter((a) => a.kind === "cuts");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ cutRegions: [{ start: 100, end: 200 }] });
+    await settle(CUTS_DEBOUNCE_MS * 2);
+    expect(engine.actions().filter((a) => a.kind === "cuts")).toHaveLength(1);
+  });
+
   it("spillehodet følger motoren, og ingenting annet", async () => {
     E.playStartSec = 100;
     startPlay();

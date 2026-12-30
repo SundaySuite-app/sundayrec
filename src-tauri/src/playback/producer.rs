@@ -583,10 +583,13 @@ where
             };
             // Only the newest of a burst of seeks matters: the callback waits for the newest. A
             // plan change is never dropped (a later seek was computed under it, but one made
-            // before it must not hide it), so a burst ends at one.
+            // before it must not hide it), so a burst ends at one. A chain change is not a jump:
+            // it is taken on the way, and the seek before it still counts — dropped, the callback
+            // would wait in silence for a start marker that never comes.
             let mut cmd = cmd;
             while matches!(cmd, Some(Command::Seek { .. })) {
                 match rx.try_recv() {
+                    Ok(Command::SetChain(c)) => self.chain = c,
                     Ok(next) => cmd = Some(next),
                     Err(_) => break,
                 }

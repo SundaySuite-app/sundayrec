@@ -4,6 +4,7 @@ import { emit, spyEvents } from "./events";
 import {
   boot,
   BOOT_FIXTURES,
+  fn,
   SETTLED_SETTINGS,
   storedSettings,
 } from "./harness";
@@ -145,4 +146,63 @@ test.describe("TA OPP i hvile", () => {
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("record-camera-popover")).toHaveCount(0);
   });
+
+  // Lista ble lest én gang per oppstart: et kamera koblet til etterpå fantes ikke.
+  test("et kamera koblet til mens appen er åpen kommer med i lista", async ({
+    page,
+  }) => {
+    await boot(page, {
+      fixtures: {
+        ...FIXTURES,
+        list_devices: fn(
+          "() => ({ video_inputs: window.__plugged ? [{ name: 'FaceTime HD', index: 0 }, { name: 'Kor-kamera', index: 1 }] : [{ name: 'FaceTime HD', index: 0 }] })",
+        ),
+      },
+      settings: {
+        ...CHOSEN,
+        videoEnabled: true,
+        videoDeviceName: "FaceTime HD",
+      },
+      goto: "record",
+    });
+    const pick = page.getByTestId("camera-device-control-input");
+    await page.getByTestId("record-camera-more").click();
+    await expect(pick.locator("option")).toHaveCount(1);
+    await page.getByTestId("record-camera-more").click();
+    await page.evaluate(() => {
+      (window as unknown as Record<string, unknown>).__plugged = true;
+    });
+    await page.getByTestId("record-camera-more").click();
+    await expect(pick.locator("option")).toHaveText([
+      "FaceTime HD",
+      "Kor-kamera",
+    ]);
+  });
+
+  // Bare det lagrede kameraet står som valgt. Sto det eneste kameraet der uten å være lagret,
+  // kunne det ikke velges, og opptaket gikk uten bilde.
+  for (const [what, saved, first] of [
+    ["ingen er valgt", null, "Velg kamera"],
+    ["det valgte er borte", "Kor-kamera", "Kor-kamera (ikke tilkoblet)"],
+  ] as const) {
+    test(`kameralista viser ikke et kamera som valgt når ${what}`, async ({
+      page,
+    }) => {
+      await boot(page, {
+        fixtures: FIXTURES,
+        settings: { ...CHOSEN, videoEnabled: true, videoDeviceName: saved },
+        goto: "record",
+      });
+      await page.getByTestId("record-camera-more").click();
+      const pick = page.getByTestId("camera-device-control-input");
+      await expect(pick).toHaveValue("");
+      await expect(pick.locator("option:checked")).toHaveText(first);
+      await pick.selectOption({ label: "FaceTime HD" });
+      await expect
+        .poll(async () => (await storedSettings(page)).videoDeviceName)
+        .toBe("FaceTime HD");
+      await expect(pick).toHaveValue("0");
+      await expect(pick.locator("option")).toHaveCount(1);
+    });
+  }
 });

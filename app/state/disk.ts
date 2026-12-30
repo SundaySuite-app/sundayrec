@@ -5,13 +5,12 @@
  * gjør det, og det er den formen statuslinjens `lowdisk` trenger for i det
  * hele tatt å kunne stilles opp mot «neste opptak er 90 minutter».
  *
- * ⚠️ Regnestykket er en KOPI av `loadDiskSpace()` i
- * `legacy/renderer/pages/home.ts` (kbps per format, `bytes / (kbps · 125)`),
- * fordi originalen er en privat funksjon inne i en 1500-linjers DOM-modul som
- * `app/` ikke kan importere uten å dra hele legacy-treet med seg. Kopien er
- * bevisst og midlertidig: når hjemmesiden er portet i fase P finnes tallet ett
- * sted igjen. Den er ren og testet her, slik at de to i det minste kan
- * sammenlignes.
+ * Tallet er hvor lenge ETT opptak kan gå før det ikke lenger er plass til å
+ * gjøre det ferdig. Derfor regnes det på det som faktisk skrives mens det tas
+ * opp, ikke på størrelsen den ferdige fila får: lyden er ukomprimert WAV
+ * underveis uansett valgt format, og den ferdige fila lages ved siden av før
+ * WAV-en slettes. Med MP3-størrelsen alene sa appen «plass til 4 timer» der
+ * opptakeren var i ferd med å stoppe.
  */
 
 import { signal } from "@preact/signals";
@@ -31,20 +30,43 @@ export function estimatedSampleRateHz(mode: string | null | undefined): number {
   return 48000;
 }
 
-/** Kilobit per sekund opptaket kommer til å bruke, gitt innstillingene. */
-export function kbpsFor(s: Settings): number {
+/** Plassen opptakeren holder av og stopper ved
+ *  (`MIN_DISK_AUDIO_BYTES` i `crates/sundayrec-core/src/preflight.rs`). */
+export const RECORDER_HEADROOM_BYTES = 500 * 1024 * 1024;
+
+/** Kilobit per sekund bildet får av koderen: `default_video_bitrate_kbps` i
+ *  `crates/sundayrec-core/src/editor.rs`, og halvannen gang så mye ved 60 b/s. */
+const VIDEO_KBPS: Record<Settings["videoQuality"], number> = {
+  "720p30": 6_000,
+  "1080p30": 12_000,
+  "1080p60": 18_000,
+};
+
+/** Kilobit per sekund den FERDIGE lydfila bruker, gitt innstillingene. */
+function deliveredKbps(s: Settings, captureKbps: number): number {
   const format = (s.format ?? "mp3").toLowerCase();
-  const stereo = s.channels === "stereo";
-  if (format === "wav") {
-    return Math.round(
-      (estimatedSampleRateHz(s.sampleRateMode) * (stereo ? 2 : 1) * 16) / 1000,
-    );
-  }
-  // FLAC komprimerer, men hvor mye avhenger av materialet. Tallene er
-  // legacy-anslaget: rundt halvparten av WAV.
-  if (format === "flac") return stereo ? 600 : 350;
+  // FLAC krymper noe, men hvor mye avhenger av lyden. Opptakeren regner også
+  // med full størrelse (`delivery_fits_beside_capture`).
+  if (format === "wav" || format === "flac") return captureKbps;
   const bitrate = parseInt(String(s.bitrate ?? 256), 10);
   return Number.isFinite(bitrate) && bitrate > 0 ? bitrate : 256;
+}
+
+/**
+ * Kilobit per sekund et opptak legger beslag på til det er ferdig: lyden slik
+ * den tas opp (16 bit, regnet som to kanaler, som `planned_capture_bytes`),
+ * den ferdige lyden, og med kamera bildet to ganger, siden videofila settes
+ * sammen ved siden av råopptaket.
+ */
+export function kbpsFor(s: Settings): number {
+  const capture = Math.round(
+    (estimatedSampleRateHz(s.sampleRateMode) * 2 * 16) / 1000,
+  );
+  const video =
+    s.videoEnabled === true && (s.videoDeviceName ?? "").trim() !== ""
+      ? (VIDEO_KBPS[s.videoQuality] ?? VIDEO_KBPS["1080p30"]) * 2
+      : 0;
+  return capture + deliveredKbps(s, capture) + video;
 }
 
 /** Minutter opptak `freeBytes` holder til, eller `null` når vi ikke vet. */
@@ -55,8 +77,9 @@ export function roomMinutes(
   if (freeBytes === null || !Number.isFinite(freeBytes) || freeBytes < 0)
     return null;
   if (!Number.isFinite(kbps) || kbps <= 0) return null;
+  const usable = Math.max(0, freeBytes - RECORDER_HEADROOM_BYTES);
   // kbps · 125 = byte per sekund (1000 bit / 8).
-  return Math.floor(freeBytes / (kbps * 125) / 60);
+  return Math.floor(usable / (kbps * 125) / 60);
 }
 
 /** Minutter det er plass til nå, gitt innstillingene som gjelder. */
