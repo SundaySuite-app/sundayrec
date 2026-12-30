@@ -67,7 +67,9 @@ pub async fn wake_reschedule(
     engine: State<'_, WakeEngine>,
     db: State<'_, Db>,
 ) -> AppResult<WakeResult> {
-    let s = settings::load(&db.pool).await.unwrap_or_default();
+    // Never an empty plan on a failed read: that would take DOWN the wakes that
+    // are armed, and answer the button press with «ok».
+    let s = settings::load(&db.pool).await?;
     let now = Local::now().naive_local();
     let upcoming = upcoming_for_wake(&s, now);
     let mut res = engine
@@ -149,7 +151,7 @@ fn upcoming_for_wake(
 /// The wake points we expect the OS to have scheduled, derived from the current
 /// schedule (upcoming starts minus the lead).
 async fn expected_wakes(pool: &sqlx::SqlitePool) -> AppResult<Vec<chrono::NaiveDateTime>> {
-    let s = settings::load(pool).await.unwrap_or_default();
+    let s = settings::load(pool).await?;
     let now = Local::now().naive_local();
     Ok(wake_points(
         &upcoming_for_wake(&s, now),

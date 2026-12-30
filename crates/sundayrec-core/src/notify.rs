@@ -74,6 +74,10 @@ pub mod code {
     /// beside the recording.
     pub const VIDEO_DROPPED: &str = "video_dropped";
 
+    /// The separate audio file beside a video could not be made, not even as WAV.
+    /// The sound is in the video alone.
+    pub const SEPARATE_AUDIO_FAILED: &str = "separate_audio_failed";
+
     /// Every code above, in declaration order. The renderer's key table is
     /// checked against this list.
     pub const ALL: &[&str] = &[
@@ -86,6 +90,7 @@ pub mod code {
         DATA_LEFT_IN_OLD_DIR,
         LEVEL_WEAK,
         VIDEO_DROPPED,
+        SEPARATE_AUDIO_FAILED,
     ];
 }
 
@@ -492,7 +497,7 @@ mod tests {
                 "{c} is not snake_case"
             );
         }
-        assert_eq!(code::ALL.len(), 9);
+        assert_eq!(code::ALL.len(), 10);
     }
 
     #[test]

@@ -50,6 +50,7 @@ export type BackendWarningKey =
   | "backend-data-left-in-old-dir"
   | "backend-level-weak"
   | "backend-video-dropped"
+  | "backend-separate-audio"
   | "backend-warning";
 
 /** Nøklene. Lukket liste: et nytt banner er en beslutning, ikke noe som siger

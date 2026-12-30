@@ -1029,6 +1029,7 @@
     "dataDirMoveFailed": "Historikken og innstillingene ble ikke flyttet til den nye mappen. Appen bruker den gamle denne gangen, og ingenting er slettet. Opptaksfilene dine ligger fortsatt i opptaksmappen. Start appen på nytt; hjelper det ikke, ta kontakt.",
     "dataLeftInOldDir": "Historikk og innstillinger fra den eldre versjonen ligger igjen i den gamle mappen. Denne versjonen bruker den nye mappen, så det du la inn med den eldre versjonen vises ikke her. Opptaksfilene dine ligger fortsatt i opptaksmappen.",
     "levelWeak": "Opptaket er svært svakt — er miksebordet dempet?",
+    "separateAudioFailed": "Lydfila ved siden av videoen kunne ikke lages. Lyden er i videoen ({file}).",
     "videoDropped": "Opptaket er lagret med lyd, men bildet er ufullstendig: en videofil var ikke lesbar. Fila ligger ved siden av opptaket ({file})."
   }
 }

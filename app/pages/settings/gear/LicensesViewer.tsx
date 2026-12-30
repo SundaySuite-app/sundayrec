@@ -10,7 +10,7 @@
  * tannhjulets egen Esc-lytter på `document`.
  */
 
-import { useEffect, useRef } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 
 import { t } from "../../../i18n";
 import { Button } from "../../../ui/Button/Button";
@@ -39,7 +39,8 @@ export function LicensesViewer({
 
   // Fokus inn i leseren, ellers når ikke Escape den (tastaturet står fortsatt
   // på «Lisenser»-knappen bak sløret).
-  useEffect(() => {
+  // `useLayoutEffect`: et raskt Escape gikk tapt før neste tegning.
+  useLayoutEffect(() => {
     viewer.current?.focus();
   }, []);
 

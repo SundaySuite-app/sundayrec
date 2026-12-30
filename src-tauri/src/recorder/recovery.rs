@@ -27,7 +27,9 @@ use crate::recorder::concat::{
     DeliverySpec, Finished, finalize_deliverable_noted, output_is_valid, park_video_into,
     remove_capture, video_is_readable, warn_video_dropped,
 };
-use crate::recorder::engine::{SeparateAudio, extract_separate_audio_for};
+use crate::recorder::engine::{
+    SeparateAudio, extract_separate_audio_for, separate_audio_fell_back,
+};
 
 /// `<app-data>/recovery` — where NEW session manifests are written. Created on
 /// demand. «App-data» is wherever the database lives ([`crate::appdata`]).
@@ -1124,7 +1126,16 @@ async fn recover_session_with(
             )
             .await;
             if !made {
-                tracing::warn!(file = %final_path, "recovery: the separate audio file could not be made");
+                separate_audio_fell_back(
+                    app,
+                    pool,
+                    &final_path,
+                    wav,
+                    dm.started_at_ms,
+                    duration_ms.unwrap_or(0.0),
+                    &manifest.device_name,
+                )
+                .await;
             }
             remove_capture(wav).await;
         }
@@ -1924,6 +1935,7 @@ mod tests {
             Ok(Finished {
                 path: deliverable.primary_path.clone(),
                 video_dropped: false,
+                preroll_ms: 0,
             })
         }
     }

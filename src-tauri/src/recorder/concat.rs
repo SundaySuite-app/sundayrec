@@ -190,6 +190,9 @@ pub(crate) struct Finished {
     /// the video file is kept beside it ([`park_unplayed_video`]). The caller
     /// tells the person; nothing here can.
     pub video_dropped: bool,
+    /// How much pre-roll the file really begins with (ms). 0 when there was no
+    /// clip, or when it had to be left out.
+    pub preroll_ms: u64,
 }
 
 /// [`finalize_deliverable`] with the notes the caller says out loud.
@@ -217,8 +220,15 @@ pub(crate) async fn finalize_deliverable_noted(
         return Ok(Finished {
             path: done,
             video_dropped: false,
+            preroll_ms: 0,
         });
     }
+
+    // A part whose FIRST file never got a byte (the device was gone when a split
+    // opened it) but whose reconnect did: the oldest file with sound takes the
+    // primary's place. The primary is the join's target and what the delivery is
+    // named after, so without it the whole part would fail to deliver.
+    adopt_first_fragment(&deliverable.fragments).await;
 
     // Pre-roll existence guard: a stale/missing/empty clip path must NOT take the
     // whole recording down with a failed concat. Drop it and fall back to no
@@ -279,6 +289,13 @@ pub(crate) async fn finalize_deliverable_noted(
         existing_concat_fragments(&deliverable.fragments, |p| present.contains(p))
     };
 
+    // Measured, not taken from the clip's own figure: this is what the file holds.
+    let preroll_secs = match preroll {
+        Some(p) => wav_secs(Path::new(p)).await.unwrap_or(0.0),
+        None => 0.0,
+    };
+    let preroll_ms = (preroll_secs * 1000.0).round() as u64;
+
     // ── Step 0 (native video, C3a): join the video fragments ─────────────────────
     // Before the audio merge deletes the WAV fragments: their lengths are what
     // each MKV is declared as (see `video_concat_plan`), so a short or missing
@@ -295,10 +312,6 @@ pub(crate) async fn finalize_deliverable_noted(
     // had to leave it out): every video file is kept.
     let mut picture_lost = false;
     let video_lead_secs = if delivery.is_some_and(|d| d.mode == DeliveryMode::MuxAudioVideo) {
-        let preroll_secs = match preroll {
-            Some(p) => wav_secs(Path::new(p)).await.unwrap_or(0.0),
-            None => 0.0,
-        };
         match merge_video_fragments(&fragments, &primary).await {
             Ok(join) => {
                 use_video = true;
@@ -405,6 +418,7 @@ pub(crate) async fn finalize_deliverable_noted(
         None => Ok(Finished {
             path: primary,
             video_dropped: false,
+            preroll_ms,
         }),
         Some(spec) => {
             // NEVER overwrite a file that is already there: an earlier recording
@@ -507,6 +521,7 @@ pub(crate) async fn finalize_deliverable_noted(
                     return Ok(Finished {
                         path: spec.delivery_path.clone(),
                         video_dropped,
+                        preroll_ms,
                     });
                 }
             }
@@ -531,8 +546,41 @@ pub(crate) async fn finalize_deliverable_noted(
             Ok(Finished {
                 path: spec.delivery_path.clone(),
                 video_dropped,
+                preroll_ms,
             })
         }
+    }
+}
+
+/// Move the oldest fragment that has sound (and its video file) onto the primary's
+/// path when the primary itself is missing or empty. A no-op in every ordinary
+/// recording.
+async fn adopt_first_fragment(fragments: &[String]) {
+    use sundayrec_core::video_track::video_fragment_path;
+
+    let Some((primary, rest)) = fragments.split_first() else {
+        return;
+    };
+    if output_exists_nonempty(Path::new(primary)).await {
+        return;
+    }
+    for f in rest {
+        if !output_exists_nonempty(Path::new(f)).await {
+            continue;
+        }
+        let video = video_fragment_path(f);
+        if tokio::fs::metadata(&video).await.is_ok()
+            && let Err(e) = tokio::fs::rename(&video, video_fragment_path(primary)).await
+        {
+            tracing::warn!(file = %video, "concat: could not move the video of the first fragment: {e}");
+        }
+        match tokio::fs::rename(f, primary).await {
+            Ok(()) => {
+                tracing::info!(from = %f, to = %primary, "concat: the part's first file was never recorded — using the next one")
+            }
+            Err(e) => tracing::warn!(from = %f, "concat: could not move the first fragment: {e}"),
+        }
+        return;
     }
 }
 

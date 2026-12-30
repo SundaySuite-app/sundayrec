@@ -130,7 +130,10 @@ pub async fn check_autostart<R: Runtime>(app: &AppHandle<R>) {
     let Some(health) = app.try_state::<PlanHealth>() else {
         return;
     };
-    let settings = crate::settings::load(&db.pool).await.unwrap_or_default();
+    // Unreadable is not «no plan»: say nothing rather than «not needed».
+    let Ok(settings) = crate::settings::load(&db.pool).await else {
+        return;
+    };
     let has_slots = !settings.active_slots().is_empty();
     let read = |app: &AppHandle<R>| match app.autolaunch().is_enabled() {
         Ok(v) => Some(v),
@@ -271,7 +274,9 @@ pub async fn build_report(app: &AppHandle, refresh: bool) -> PlanHealthReport {
         return empty_report();
     };
     let health = app.state::<PlanHealth>();
-    let settings = crate::settings::load(&db.pool).await.unwrap_or_default();
+    let Ok(settings) = crate::settings::load(&db.pool).await else {
+        return empty_report();
+    };
     let now = Local::now().naive_local();
     let events = upcoming_events(settings.active_slots(), now, 0, HORIZON_DAYS);
     let next_start = events

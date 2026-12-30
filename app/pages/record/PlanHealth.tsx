@@ -71,7 +71,7 @@ export function PlanHealthDot({ planOn }: { planOn: boolean }) {
     void refreshTakeLog();
   }, [open]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== "Escape") return;

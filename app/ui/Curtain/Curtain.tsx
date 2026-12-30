@@ -17,7 +17,7 @@
  */
 
 import type { ComponentChildren } from "preact";
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 
 import { t } from "../../i18n";
 import { Icon, type IconName } from "../Icon/Icon";
@@ -78,7 +78,9 @@ export function Curtain({
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
-  useEffect(() => {
+  // Samme fase som `useSheetBehavior`: når ett gardin avløser et annet, må plassen
+  // være tatt før det gamle spør om fokus skal tilbake til siden.
+  useLayoutEffect(() => {
     if (open) {
       setMounted(true);
       claimCurtain(id, () => onCloseRef.current());

@@ -452,6 +452,18 @@ impl RecordingSession {
         }
     }
 
+    /// Take out the last part when a split opened it but no capture ever did (the
+    /// device was gone at the split and did not come back before the session
+    /// ended). Returns when that split began, which is when the part before it
+    /// ended. The first part is never removed.
+    pub fn discard_unopened_part(&mut self) -> Option<u64> {
+        if self.deliverables.len() > 1 {
+            self.deliverables.pop().map(|d| d.started_at_ms)
+        } else {
+            None
+        }
+    }
+
     /// Rotate to a fresh split segment: a split CLOSES the current deliverable
     /// and OPENS a new one. Bumps the split count, appends a new [`Deliverable`]
     /// whose first fragment is the `_partN` path, and returns the new path the engine

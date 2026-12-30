@@ -127,7 +127,9 @@ async fn observe(
         let Some(db) = app.try_state::<Db>() else {
             continue;
         };
-        let settings = crate::settings::load(&db.pool).await.unwrap_or_default();
+        let Ok(settings) = crate::settings::load(&db.pool).await else {
+            continue; // which folder is not known right now; the next tick asks again
+        };
         let Some(folder) = save_folder(&app, settings.save_folder.as_deref()) else {
             continue;
         };

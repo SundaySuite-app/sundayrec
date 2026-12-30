@@ -4307,6 +4307,80 @@ mod tests {
             }
         }
 
+        /// The device does not answer when a split has to reopen it (a video
+        /// stack), and does on the second try. That used to END the recording.
+        /// Now the ordinary reconnect takes over inside the new part — whose
+        /// FIRST file then never existed — and both parts must still be delivered
+        /// under their own names.
+        #[allow(clippy::await_holding_lock)]
+        #[tokio::test(flavor = "multi_thread")]
+        async fn a_split_whose_reopen_fails_once_still_delivers_both_parts() {
+            use sundayrec_core::recorder::RecoveryDecision;
+
+            let Some(_pin) = crate::media::ffmpeg::tests::sidecar_or_skip() else {
+                eprintln!("SKIP: no fetched ffmpeg/ffprobe sidecar (run `npm run ffmpeg`)");
+                return;
+            };
+            let d = dirs();
+            let primary = d.cap.join("sermon.wav").to_string_lossy().into_owned();
+            let mut session = RecordingSession::new(primary.clone(), 0);
+            let epoch = Instant::now();
+            let mut seg = counter_segment(&primary, epoch, false);
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            let mut finalized = 0;
+            let mut chain = DeliveryChain::default();
+            let ledger = LoudnessLedger::default();
+            ledger.open_deliverable();
+
+            let failed = split_without_gap(
+                &mut seg,
+                &mut session,
+                &mut finalized,
+                600,
+                &ledger,
+                &mut chain,
+                async |_: &RecordingSession| {},
+                |_next: String| async move {
+                    Err(NativeStartError::new(
+                        RecordingErrorCode::DeviceNotFound,
+                        "input device not back: Counter",
+                    )
+                    .for_reopen())
+                },
+                async |_: &[ClosedDeliverable]| true,
+                |_closed| async move { (true, None) },
+            )
+            .await
+            .expect_err("the device is gone");
+            assert_eq!(finalized, 0, "part 1 is still owed its delivery");
+
+            // What the supervisor does with it: the same policy as any dropout.
+            let RecoveryDecision::Reconnect { next_segment, .. } =
+                session.on_unexpected_exit(700, Some(failed.code))
+            else {
+                panic!("a device that is away for a moment must not end the recording");
+            };
+            let mut seg = counter_segment(&next_segment, epoch, false);
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            stop_native_bounded(&mut seg).await;
+            session.on_reconnect_success();
+
+            let parts = session.deliverables();
+            assert_eq!(parts.len(), 2);
+            assert!(!std::path::Path::new(&parts[1].primary_path).exists());
+            for part in &parts {
+                let done = crate::recorder::concat::finalize_deliverable_noted(
+                    part,
+                    None,
+                    Some(&spec_for(&part.primary_path, &d.save, "wav")),
+                )
+                .await
+                .expect("the part is delivered");
+                assert!(frame_numbers(&done.path).len() > 1_000, "{}", done.path);
+            }
+            assert_eq!(saved(&d.save), ["sermon.wav", "sermon_part2.wav"]);
+        }
+
         /// X1 crash safety: the app dies (kill -9) while part 1 is being
         /// delivered in the background and part 2 is recording. The manifest the
         /// split wrote BEFORE part 2's first byte lists both; the next launch

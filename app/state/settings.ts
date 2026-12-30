@@ -95,10 +95,17 @@ export const settingsHydrated = hydrated;
 export type HydrateErrorKey = "settingsLoadFailed";
 export const hydrateError = signal<HydrateErrorKey | null>(null);
 
-/** Feilringen shimmen fyller. Tom liste når det ikke finnes noen shim (test). */
-function ipcFailedFor(cmd: string): boolean {
+/**
+ * Den nyeste registrerte `settings_get`-feilen, eller `undefined`.
+ *
+ * Feilringen tømmes aldri: en feil blir liggende der etter at en senere lesing
+ * lyktes. Derfor sammenlignes den nyeste FØR og ETTER lesingen. Å spørre «finnes
+ * det en feil?» gjorde at «Prøv igjen» aldri kunne lykkes før appen ble startet
+ * på nytt, og innstillingene sto skrivebeskyttet så lenge.
+ */
+function newestReadFailure(): unknown {
   const failures = window.api?.getRecentIpcFailures?.() ?? [];
-  return failures.some((f) => f.cmd === cmd);
+  return failures.find((f) => f.cmd === "settings_get");
 }
 
 /**
@@ -109,15 +116,15 @@ function ipcFailedFor(cmd: string): boolean {
  */
 export async function hydrateSettings(): Promise<void> {
   try {
+    const failureBefore = newestReadFailure();
     const loaded = await window.api.getSettings();
     settings.value = loaded;
     baseline = { ...loaded };
     // Shimmen svarte kanskje med defaults ETTER en feilet lesning — den
     // kaster ikke, den logger og faller tilbake. Feilringen er det eneste
     // stedet forskjellen finnes.
-    hydrateError.value = ipcFailedFor("settings_get")
-      ? "settingsLoadFailed"
-      : null;
+    hydrateError.value =
+      newestReadFailure() !== failureBefore ? "settingsLoadFailed" : null;
   } catch (err) {
     console.warn("[settings] hydrate failed", err);
     settings.value = { ...SETTINGS_DEFAULTS };

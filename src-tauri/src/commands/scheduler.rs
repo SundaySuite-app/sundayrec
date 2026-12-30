@@ -80,7 +80,7 @@ pub async fn plan_test_start(
     engine: State<'_, SchedulerEngine>,
     db: State<'_, Db>,
 ) -> AppResult<PlanTestStarted> {
-    let settings = crate::settings::load(&db.pool).await.unwrap_or_default();
+    let settings = crate::settings::load(&db.pool).await?;
     Ok(
         match crate::scheduler::test_plan_start(&app, &engine, &settings) {
             Ok(at) => PlanTestStarted {

@@ -443,10 +443,11 @@ async fn supervisor(
     // recording (Electron recovered up to 60 min in). It ALSO fires after a
     // suspected system sleep / clock jump (see the oversleep check below):
     // `next_occurrence` only looks FORWARD, so a start that passed while the
-    // lid was closed would otherwise wait a whole week. The command
-    // `scheduler_check_missed` exists but nothing invoked it — the net was
-    // built and never wired (found in the 2026-08-04 night sweep).
-    let mut startup_missed_check_done = false;
+    // lid was closed would otherwise wait a whole week.
+    //
+    // `owed` until a pass has really run: a check that could not read the plan
+    // proves nothing, so it is asked again soon instead of being ticked off.
+    let mut missed_check_owed = true;
     // F2-W5: the supervisor's own keep-awake block, opened and closed by
     // [`drive_keep_awake`] once per pass. It lives OUTSIDE the loop because it
     // has to survive from one pass to the next — a block re-taken every pass
@@ -476,14 +477,15 @@ async fn supervisor(
             }
         };
 
-        if !startup_missed_check_done {
-            startup_missed_check_done = true;
+        if missed_check_owed {
             match check_missed(&app, &pool).await {
-                Ok(missed) if !missed.is_empty() => {
-                    tracing::info!("scheduler: startup missed-check reported {}", missed.len());
+                Ok(missed) => {
+                    missed_check_owed = false;
+                    if !missed.is_empty() {
+                        tracing::info!("scheduler: missed-check reported {}", missed.len());
+                    }
                 }
-                Ok(_) => {}
-                Err(e) => tracing::warn!("scheduler: startup missed-check failed: {e}"),
+                Err(e) => tracing::warn!("scheduler: missed-check failed, asking again: {e}"),
             }
         }
 
@@ -654,7 +656,7 @@ async fn supervisor(
             // Nothing scheduled ahead — sleep until a reschedule wakes us, but
             // never for good: re-read the plan every few minutes (and sooner
             // after a failed read).
-            let park = if load_failed {
+            let park = if load_failed || missed_check_owed {
                 SETTINGS_RETRY
             } else {
                 IDLE_RECHECK
@@ -682,8 +684,8 @@ async fn supervisor(
         // next tick. The sleep covers the whole wait exactly when it IS the wait.
         let mut sleep_ms = next_sleep_cap_ms(wait_ms);
         let mut fire_now = wait_ms <= sleep_ms;
-        if load_failed && sleep_ms > SETTINGS_RETRY.as_millis() as u64 {
-            // Re-read the settings soon; fire only when this sleep reaches the event.
+        if (load_failed || missed_check_owed) && sleep_ms > SETTINGS_RETRY.as_millis() as u64 {
+            // Re-read the settings (or ask the net again) soon; fire only when this sleep reaches the event.
             sleep_ms = SETTINGS_RETRY.as_millis() as u64;
             fire_now = false;
         }
@@ -728,7 +730,13 @@ async fn supervisor(
             );
             match check_missed(&app, &pool).await {
                 Ok(_) => net_ran = true,
-                Err(e) => tracing::warn!("scheduler: post-sleep missed-check failed: {e}"),
+                Err(e) => {
+                    // Not run: whatever is due fires as usual (`net_ran` stays
+                    // false), and a start that passed in the gap is asked for again
+                    // at the top of the next pass.
+                    missed_check_owed = true;
+                    tracing::warn!("scheduler: post-sleep missed-check failed, asking again: {e}");
+                }
             }
             HEARTBEAT.beat();
         }
@@ -1450,9 +1458,8 @@ async fn fire(app: &AppHandle, pool: &SqlitePool, settings: &Settings, ev: &Sche
                 lang_of(settings),
                 &[("min", &settings.reminder_minutes.to_string())],
             );
-            // ALWAYS fires (should_notify pins Reminder on — not governed by
-            // notify_start/notify_stop): the reminder has its own opt-in,
-            // `reminder_minutes` = 0 means the event is never scheduled at all.
+            // Follows the «Varsel» switch; `reminder_minutes` = 0 means the event
+            // is never scheduled at all.
             if should_notify(SchedulerNotice::Reminder, settings) {
                 notify_user(app, APP_TITLE, &body);
             }
@@ -1681,7 +1688,10 @@ pub async fn check_missed(
     app: &AppHandle,
     pool: &SqlitePool,
 ) -> AppResult<Vec<MissedRecordingInfo>> {
-    let settings = settings::load(pool).await.unwrap_or_default();
+    // An unreadable plan is an ERROR, never an empty one: an empty plan answers
+    // «nothing was missed», the caller believes the net ran, and the start it
+    // should have made is skipped with nobody told.
+    let settings = settings::load(pool).await?;
     let now = Local::now().naive_local();
 
     // Late-start what is active right now. EVERY active trigger counts as
@@ -2134,7 +2144,7 @@ pub struct ScheduleStatus {
 
 /// Compute the current [`ScheduleStatus`] from persisted settings.
 pub async fn status(pool: &SqlitePool) -> AppResult<ScheduleStatus> {
-    let settings = settings::load(pool).await.unwrap_or_default();
+    let settings = settings::load(pool).await?;
     let now = Local::now().naive_local();
     let next = next_recording(settings.active_slots(), now).map(fmt_dt);
     let upcoming = upcoming_dates(settings.active_slots(), now, UPCOMING_DAYS)
@@ -2178,8 +2188,9 @@ enum SchedulerNotice {
     StoppedScheduled,
     /// A scheduled start was skipped because a recording is already active.
     SkippedBusy,
-    /// The pre-service reminder («Opptak starter om N minutter»). Its own gate
-    /// is `reminder_minutes` (0 = the event is never scheduled at all).
+    /// The pre-service reminder («Opptak starter om N minutter»). Part of the one
+    /// «Varsel» switch, like the start and stop notices; `reminder_minutes` (0 =
+    /// never scheduled) says WHEN, and is kept while the switch is off.
     Reminder,
     /// A scheduled-preflight ERROR finding («sjekk før opptak»).
     PreflightFinding,
@@ -2190,7 +2201,7 @@ enum SchedulerNotice {
 /// allow this notice.
 ///
 /// INVARIANT, pinned by `failure_notices_ignore_the_toggles` below: only the
-/// two success notices are gated. Every failure/problem class — the skipped
+/// two success notices and the reminder are gated. Every failure/problem class — the skipped
 /// start, preflight findings, and everything routed through
 /// [`dispatch_scheduler_failure`]/[`crate::notify::dispatch_failure`] (which
 /// deliberately never consults this function) — ALWAYS fires: a failed
@@ -2199,9 +2210,9 @@ fn should_notify(notice: SchedulerNotice, settings: &Settings) -> bool {
     match notice {
         SchedulerNotice::StartedScheduled => settings.notify_start,
         SchedulerNotice::StoppedScheduled => settings.notify_stop,
-        SchedulerNotice::SkippedBusy
-        | SchedulerNotice::Reminder
-        | SchedulerNotice::PreflightFinding => true,
+        // The strip's «Varsel» writes both keys; either one on means it is on.
+        SchedulerNotice::Reminder => settings.notify_start || settings.notify_stop,
+        SchedulerNotice::SkippedBusy | SchedulerNotice::PreflightFinding => true,
     }
 }
 
@@ -2333,7 +2344,26 @@ mod tests {
         };
         assert!(should_notify(SchedulerNotice::SkippedBusy, &s));
         assert!(should_notify(SchedulerNotice::PreflightFinding, &s));
-        assert!(should_notify(SchedulerNotice::Reminder, &s));
+    }
+
+    #[test]
+    fn the_reminder_follows_the_one_notify_switch() {
+        // The strip's «Varsel» writes notify_start and notify_stop together and
+        // leaves reminder_minutes alone. Off used to leave the reminder coming.
+        let with = |start, stop| Settings {
+            notify_start: start,
+            notify_stop: stop,
+            reminder_minutes: 15,
+            ..Settings::default()
+        };
+        assert!(!should_notify(
+            SchedulerNotice::Reminder,
+            &with(false, false)
+        ));
+        assert!(should_notify(SchedulerNotice::Reminder, &with(true, true)));
+        // An older profile with only one of them on still counts as on.
+        assert!(should_notify(SchedulerNotice::Reminder, &with(true, false)));
+        assert!(should_notify(SchedulerNotice::Reminder, &with(false, true)));
     }
 
     #[test]
