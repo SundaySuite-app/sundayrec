@@ -6,9 +6,6 @@
 //!   registry ([`effects()`]) describing every effect's parameters (range, unit, default) so the
 //!   engine and UI can build controls generically.
 //! * [`biquad`] — RBJ-cookbook biquads (TDF-II) with analytic magnitude response.
-//! * [`sync`] — offset between two recordings of one event (GCC-PHAT, sample-accurate).
-//! * [`resample`] — streaming, block-invariant rate conversion for playback on a device at another rate.
-//! * [`channels`] — channel layouts, ITU-R BS.775 up/downmix, 5.1 mixdown types, the 5.1 panner.
 //!
 //! Conventions: audio is **planar f32** (`&mut [&mut [f32]]`, one slice per channel, all the same
 //! length). `process` never allocates; all buffers are sized at construction. Parameters may be
@@ -20,17 +17,11 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
 
 pub mod biquad;
-pub mod channels;
-pub mod design;
-pub mod ducking;
 pub mod effects;
 pub mod fft;
 pub mod loudness;
 pub mod oversample;
-pub mod remix;
-pub mod resample;
 mod smooth;
-pub mod sync;
 
 pub use effects::{Category, EffectInfo, create_effect, effect_info, effects};
 pub use loudness::{LoudnessMeter, normalize_gain_db};
@@ -228,12 +219,6 @@ pub fn gain_to_db(g: f32) -> f32 {
 #[inline(always)]
 pub(crate) fn flush(x: f64) -> f64 {
     if x.abs() < 1e-30 { 0.0 } else { x }
-}
-
-/// f32 variant of [`flush`] for f32 delay lines.
-#[inline(always)]
-pub(crate) fn flush32(x: f32) -> f32 {
-    if x.abs() < 1e-25 { 0.0 } else { x }
 }
 
 /// Common block length of planar channels.

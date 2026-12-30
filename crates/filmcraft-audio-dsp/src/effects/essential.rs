@@ -742,11 +742,10 @@ mod tests {
         let voice = harmonic_voice(n, 140.0, 0.1);
         let mut l: Vec<f32> = (0..n).map(|i| voice[i] + rng.uniform() * 0.01).collect();
         let mut r: Vec<f32> = l.iter().map(|v| v * 0.9 + rng.uniform() * 0.01).collect();
-        let mut chain: Vec<Box<dyn AudioEffect>> =
-            ["denoise", "parametric_eq", "dehum", "deesser", "dereverb", "compressor", "simple_eq", "speech_enhance", "reverb"]
-                .iter()
-                .map(|id| crate::create_effect(id, SR, 2).unwrap())
-                .collect();
+        let mut chain: Vec<Box<dyn AudioEffect>> = ["denoise", "parametric_eq", "dehum", "deesser", "dereverb", "compressor", "simple_eq", "speech_enhance"]
+            .iter()
+            .map(|id| crate::create_effect(id, SR, 2).unwrap())
+            .collect();
         chain[1].set_param("b1.on", 1.0);
         chain[1].set_param("b2.on", 1.0);
         chain[1].set_param("b2.type", 4.0);

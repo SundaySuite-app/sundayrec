@@ -98,6 +98,7 @@ pub enum ReconnectVerdict {
 
 impl ReconnectVerdict {
     /// Whether this verdict permits another attempt.
+    #[cfg(test)]
     pub fn may_retry(self) -> bool {
         !matches!(self, ReconnectVerdict::GiveUp)
     }

@@ -37,7 +37,7 @@
 //! buffer and hands the bytes to a bounded channel with `try_send`. It never
 //! touches the disk, never redacts (that is the writer thread's job), and takes
 //! no lock a slow disk can be holding. A full channel DROPS the line and counts it
-//! ([`dropped_lines`], surfaced in the diagnose report) rather than waiting. A
+//! rather than waiting; the log itself then says how many ([`dropped_note`]). A
 //! log that costs a recording is not worth having.
 //!
 //! ## Secrets and identity
@@ -140,11 +140,6 @@ pub fn current_path() -> Option<PathBuf> {
     dir().map(|d| d.join(format!("{LOG_STEM}.log")))
 }
 
-/// How many log lines were dropped because the writer could not keep up.
-pub fn dropped_lines() -> u64 {
-    DROPPED.load(Ordering::Relaxed)
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 //   The producer side (runs on whatever thread logged)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -206,6 +201,9 @@ impl Drop for LogSink {
 fn writer_thread(dir: PathBuf, rx: Receiver<Vec<u8>>, home: Option<String>) {
     let mut writer = RotatingWriter::open(dir, MAX_FILE_BYTES, MAX_FILES);
     while let Ok(chunk) = rx.recv() {
+        if let Some(note) = dropped_note(DROPPED.swap(0, Ordering::Relaxed)) {
+            writer.write_line(note.as_bytes());
+        }
         // Redaction happens HERE, not in the producer: the cost belongs to the
         // thread whose job is writing, not to whoever happened to log. `home`
         // was resolved once by `init()` before this thread started — see the
@@ -214,6 +212,12 @@ fn writer_thread(dir: PathBuf, rx: Receiver<Vec<u8>>, home: Option<String>) {
         let safe = redact_secrets(&scrub_paths(&text, home.as_deref()));
         writer.write_line(safe.as_bytes());
     }
+}
+
+/// The line that says `lost` log lines are missing here, or `None` when none are.
+fn dropped_note(lost: u64) -> Option<String> {
+    (lost > 0)
+        .then(|| format!("-- {lost} log line(s) lost here: the disk was slower than the log\n"))
 }
 
 /// The user's home directory, for path scrubbing. Same lookup [`crate::crash`]
@@ -414,6 +418,13 @@ pub fn log_startup_banner() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lost_lines_are_told_in_the_log_and_silence_is_not() {
+        assert_eq!(dropped_note(0), None);
+        let note = dropped_note(12).expect("a note");
+        assert!(note.contains("12") && note.ends_with('\n'), "{note}");
+    }
 
     // ── rotation arithmetic ──────────────────────────────────────────────────
 

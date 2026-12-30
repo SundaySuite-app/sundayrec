@@ -139,13 +139,6 @@ pub fn outcome_for_start(attempts: u32, fallback: bool) -> TakeOutcome {
     }
 }
 
-/// Keep the newest `max` entries of a newest-first list. The database trims the
-/// same way (`ORDER BY ts DESC LIMIT`); this is the rule written once.
-pub fn cap_log<T>(mut entries: Vec<T>, max: usize) -> Vec<T> {
-    entries.truncate(max);
-    entries
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 //   B2 — why a take was missed
 // ─────────────────────────────────────────────────────────────────────────────
@@ -773,16 +766,6 @@ mod tests {
             );
         }
         assert_eq!(TakeOutcome::parse("from_the_future"), None);
-    }
-
-    #[test]
-    fn the_log_keeps_only_the_newest_twenty() {
-        let list: Vec<u32> = (0..35).collect(); // newest first
-        let kept = cap_log(list, TAKE_LOG_MAX);
-        assert_eq!(kept.len(), 20);
-        assert_eq!(kept.first(), Some(&0));
-        assert_eq!(kept.last(), Some(&19));
-        assert_eq!(cap_log(vec![1, 2], TAKE_LOG_MAX), vec![1, 2]);
     }
 
     #[test]

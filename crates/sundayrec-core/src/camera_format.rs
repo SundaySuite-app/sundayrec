@@ -182,14 +182,6 @@ pub fn qpc_ticks_to_ns(ticks: i64, frequency: i64) -> Option<u64> {
 
 // ── Windows: capture time of a camera frame (M3R #5) ─────────────────────────
 
-/// A sample time in Media Foundation / DirectShow units (100 ns) as nanoseconds.
-/// `None` for a negative value (`MF_E_NO_SAMPLE_TIMESTAMP`-style garbage, or a
-/// time before the stream start) — the camera crates cast the `i64` to `u64`
-/// before they make a `Duration` of it, so see also [`duration_to_sample_ns`].
-pub fn hns_to_ns(hns: i64) -> Option<u64> {
-    u64::try_from(hns).ok()?.checked_mul(100)
-}
-
 /// A camera crate's `timestamp` (a `Duration` made from `sample_time as u64 / 10`
 /// microseconds) as nanoseconds. A negative sample time wraps to ~1.8e13 s
 /// there; anything past [`MAX_PLAUSIBLE_SAMPLE_TIME`] is treated as no time.
@@ -548,12 +540,7 @@ mod tests {
     const MS: u64 = 1_000_000;
 
     #[test]
-    fn sample_time_units_convert_and_reject_negative_and_wrapped() {
-        assert_eq!(hns_to_ns(10_000_000), Some(1_000_000_000));
-        assert_eq!(hns_to_ns(1), Some(100));
-        assert_eq!(hns_to_ns(0), Some(0));
-        assert_eq!(hns_to_ns(-1), None);
-        assert_eq!(hns_to_ns(i64::MAX), None); // overflows u64 ns
+    fn a_sample_time_converts_and_a_wrapped_one_is_rejected() {
         assert_eq!(
             duration_to_sample_ns(Duration::from_micros(1_500_000)),
             Some(1_500_000_000)

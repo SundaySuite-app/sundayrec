@@ -5,9 +5,7 @@
  *
  * Canvasens sett 0 låser det: nivå 1 viser aldri et tall. En frivillig som
  * ser «−18,4 dBFS» vet ikke om det er bra, og appen har ikke hjulpet henne
- * med noe. «Vi hører lyd» svarer på spørsmålet hun faktisk har. Tallene finnes
- * fortsatt — under Avansert og i opptaksoverlegget — for den som vil ha dem,
- * og `VuMeter` slår dem på med `showNumbers`.
+ * med noe. «Vi hører lyd» svarer på spørsmålet hun faktisk har.
  *
  * ## To terskler, og hvorfor akkurat de
  *
@@ -64,14 +62,3 @@ export function levelFraction(db: number): number {
   const clamped = Math.max(VU_FLOOR_DB, Math.min(0, db));
   return (clamped - VU_FLOOR_DB) / -VU_FLOOR_DB;
 }
-
-/**
- * De tre ordene, som en liste.
- *
- * Katalogen slås opp med `tDyn("app.vu", word)` på KALLSTEDET, ikke gjennom en
- * oppslagstabell her: `check-i18n-keys.mjs` krever at prefikset er en literal
- * for å kunne slå det opp, og en `Record<LevelWord, string>` med ferdige
- * nøkler er nøyaktig den formen gaten ikke kan se inn i. Listen finnes så
- * `app.vu`-subtreet og typen kan holdes i takt av en test.
- */
-export const LEVEL_WORDS: readonly LevelWord[] = ["nothing", "hear", "loud"];

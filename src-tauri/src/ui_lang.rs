@@ -60,7 +60,7 @@ fn index_of(lang: Lang) -> u8 {
 }
 
 /// The inverse. An index that is not a language (impossible through
-/// [`set`], but the atomic is a `u8` and this is a fallback path) reads as
+/// [`store`], but the atomic is a `u8` and this is a fallback path) reads as
 /// Norwegian rather than panicking — an alert must still go out.
 fn from_index(i: u8) -> Lang {
     Lang::ALL.get(i as usize).copied().unwrap_or(Lang::No)
@@ -93,11 +93,6 @@ fn note_into(cell: &AtomicU8, code: Option<&str>) {
 /// The language the next native notification / alert body should be written in.
 pub fn current() -> Lang {
     read(&UI_LANG)
-}
-
-/// Remember `lang` as the current UI language.
-pub fn set(lang: Lang) {
-    store(&UI_LANG, lang);
 }
 
 /// Remember the language behind a settings code (`"en"`, `None`, `"xx"` …).

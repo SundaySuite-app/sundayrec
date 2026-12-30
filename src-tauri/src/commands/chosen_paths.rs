@@ -148,11 +148,6 @@ impl Vetted {
     pub fn place(&self) -> &Path {
         &self.place
     }
-
-    /// What it was vetted as.
-    pub fn kind(&self) -> ChosenKind {
-        self.kind
-    }
 }
 
 #[derive(Debug)]
@@ -777,10 +772,7 @@ mod tests {
         std::fs::write(&file, b"x").unwrap();
 
         let vetted = vet_plain(&place, ChosenKind::Folder).unwrap();
-        assert_eq!(
-            (vetted.place(), vetted.kind()),
-            (&*place, ChosenKind::Folder)
-        );
+        assert_eq!((vetted.place(), vetted.kind), (&*place, ChosenKind::Folder));
         let vetted = vet_plain(&file, ChosenKind::File).unwrap();
         assert_eq!(vetted.place(), file.canonicalize().unwrap());
         assert_eq!(vet_plain(&file, ChosenKind::Folder), Err(ChosenError::Gone));

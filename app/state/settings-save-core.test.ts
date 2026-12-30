@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   IDLE_SAVE_TIMER,
-  isDue,
   planFlush,
   planSave,
   patchFor,
@@ -32,6 +31,9 @@ describe("planSave", () => {
 });
 
 describe("a burst of changes", () => {
+  const isDue = (s: SaveTimerState, nowMs: number): boolean =>
+    s.dueAtMs !== null && nowMs >= s.dueAtMs;
+
   /** Drive the planner the way the shell does and count the writes. */
   function writesFor(requestTimes: number[], delayMs: number): number[] {
     let state: SaveTimerState = IDLE_SAVE_TIMER;

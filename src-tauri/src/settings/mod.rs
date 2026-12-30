@@ -210,11 +210,6 @@ async fn vet_off_runtime(vet: FolderVet, folder: &str) -> AppResult<()> {
     crate::util::off_runtime(move || vet(&folder)).await?
 }
 
-/// Reset to the defaults, persisting them, and return the defaults.
-pub async fn reset(pool: &SqlitePool) -> AppResult<Settings> {
-    save(pool, Settings::default()).await
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -575,20 +570,6 @@ mod tests {
             .unwrap();
         let row = store::get_setting(&reopened, SETTINGS_KEY).await.unwrap();
         assert_eq!(row.as_deref(), Some(blob));
-    }
-
-    #[tokio::test]
-    async fn reset_persists_defaults() {
-        let (pool, _d) = temp_pool().await;
-        let s = Settings {
-            silence_threshold: -40,
-            ..Default::default()
-        };
-        save(&pool, s).await.unwrap();
-
-        let after = reset(&pool).await.unwrap();
-        assert_eq!(after, Settings::default());
-        assert_eq!(load(&pool).await.unwrap(), Settings::default());
     }
 
     #[tokio::test]

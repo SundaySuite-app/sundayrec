@@ -6,7 +6,7 @@
  */
 export type RecordingRow = { id: string, file_path: string, device_name: string | null, started_at: number, duration_ms: number | null, byte_size: number | null, created_at: number, 
 /**
- * Free-text user note (capped at [`NOTE_MAX_CHARS`] on write).
+ * What the app says about the recording («Gjenopprettet …»).
  */
 note: string | null, 
 /**

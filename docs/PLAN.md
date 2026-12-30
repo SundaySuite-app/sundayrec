@@ -1,6 +1,6 @@
 # Plan — SundayRec etter «rent bord»
 
-_Sist gått gjennom: 2026-12-03. **v0.37.0 «stille lydmodus»** (ingen kameraboks uten kamera, gli-og-vokse-overgang, forklaringer som verktøytips, kolonnen passer i lite vindu) på **v0.36.1** (ingen blink ved oppstart, klarstatus i varsellinja) på **v0.36.0 «låst skjerm»**: appen åpner maksimert, ingen side ruller, gardiner fra høyre og bunnen, nivåmåler og klipp-merker i redigeringen. Før det: v0.35.0 «én redigeringsflate» (2026-11-30). Første ekte gudstjeneste på v0.36.0 er helseporten (RELEASE-CHECKLIST §6a)._
+_Sist gått gjennom: 2026-12-30, ved gjennomgangen før **v0.39.0** (feilretting og opprydding, se [GJENNOMGANG-2026-12](GJENNOMGANG-2026-12.md)). Før det: v0.38.0 «detaljrunden» (statuslinja sier mindre når alt er i orden, Varsel og Vekk som panel under flisene, hvitt ikon i menylinja), v0.37.0 «stille lydmodus», v0.36.0 «låst skjerm» og v0.35.0 «én redigeringsflate»._
 
 Én side som svarer på «hva er SundayRec nå, hva er bevisst fjernet, og hva er ikke
 gjort?». Et punkt som ikke står her, er ikke planlagt. Kartet over alle
@@ -20,12 +20,16 @@ Kjernen i fem linjer:
 
 | Flate            | Hva                                                                                                                                                                                                                                                                |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Ta opp**       | Kilde-brikka med L/R-måler (åpner **lydarket**: enhet, kanalpar, og under «Mer» mappe, kvalitet og flisene Før, Stille, Del, Rydd, Maks), den store knappen, kameraet, og **ukestripa** med Auto, Oppstart, Vekk og Varsel.                                        |
+| **Ta opp**       | Kilde-brikka med L/R-måler (åpner **lydarket**: enhet, kanalpar, mappe, kvalitet og flisene Før, Stille, Del, Rydd, Maks), den store knappen, kameraet, og **ukestripa** med Auto, Oppstart, Vekk og Varsel.                                                       |
 | **Opptaksmodus** | Bare opptaket: klokke, måler, «Hold» for å stoppe, stopplinja («Stopper 12:30» + «+30» + «∞», eller «Til du stopper»). Skjermleser får en bekreftelsesdialog i stedet for holdet.                                                                                  |
 | **Opptak**       | Lista med mini-bølgeform; et klikk åpner redigeringen på samme side (bilde, klipp, stillhetsforslag). **Eksportarket** er et sideark: formatkort (MP3 «Podkast», WAV «Arkiv», MP4 «Video»), Podkast-, Intro- og Outro-flis. Papirkurven er et ikon oppe til høyre. |
 | **Tannhjulet**   | Et kort over siden du kom fra: Språk (norsk/engelsk), Oppdatering (kanal, automatisk), Anonym statistikk, Om (logg, lisenser).                                                                                                                                     |
 
-Første gang er tre hintbobler oppå Ta opp: lydkilde (med lydport), mappe (i «Mer»), faste opptak. Gamle lenker (`?goto=plan`, `settings:sound` …) lander på riktig flate; oversettelsen står øverst i [SMOKE-TEST.md](SMOKE-TEST.md).
+Første gang er tre hintbobler oppå Ta opp: lydkilde (med lydport), mappe, faste opptak. Gamle lenker (`?goto=plan`, `settings:sound` …) lander på riktig flate; oversettelsen står øverst i [SMOKE-TEST.md](SMOKE-TEST.md).
+
+## Bevisst fjernet i gjennomgangen 2026-12
+
+- **Ubrukt kode:** delene av lydbiblioteket appen ikke bruker, skjermkomponenter og funksjoner uten kaller, og restene av de seks kommandoene under. `npm run unused-exports` stopper nye i skjermdelen.
 
 ## Bevisst fjernet i «én flate» — legg det ikke inn igjen uten en eierbeslutning
 
@@ -110,7 +114,7 @@ Ingenting av dette kan bevises i den headless gaten. Gå gjennom det på
 - [ ] Notarisering: godta Apples oppdaterte avtale, sett `NOTARIZE_MAC=true` ([NEEDS-RICHARD](archive/NEEDS-RICHARD.md) §Release blockers).
 - [ ] Windows-kodesigneringssertifikat (valgfritt; fjerner SmartScreen-advarselen).
 - [ ] Sletting av lagrede adresser og rivingen av `notify.sundaysuite.app` i `sunday-telemetry`, når flåten er på v0.23.0 eller nyere.
-- [ ] **Første søndag på v0.33.0 (stabil):** en ekte gudstjeneste gjennom `SMOKE-TEST.md` og helseporten i [RELEASE-CHECKLIST](RELEASE-CHECKLIST.md) §6a. v0.33.0 gikk rett til stabil uten beta-søndag og bærer v0.31 + v0.32 med seg; les `ROLLBACK.md` på forhånd.
+- [ ] **Første søndag på v0.39.0 (stabil):** en ekte gudstjeneste gjennom `SMOKE-TEST.md` og helseporten i [RELEASE-CHECKLIST](RELEASE-CHECKLIST.md) §6a. Opptakskjernen er endret (filbytte, sjekk etter dvale, papirkurv) og går rett til stabil; les `ROLLBACK.md` på forhånd.
 - [ ] **Riggtest av planleggeren (v0.33.0):** Mac i dvale over natten med lukket vindu (opptaket starter, `pmset repeat` står etter 3+ uker); Windows i dvale med appen avsluttet (oppgaven `SundayRec\Wake-<bruker>` vekker og starter appen; aldri kjørt på ekte PC, heller ikke NSIS-avinstallasjonskroken); lydkort trukket ut ved T−30 (varsel + standardmikrofon); «Test planen» med lyd og video; én slot med video 720p og én bare lyd.
 
 ## Kjent og akseptert

@@ -52,9 +52,7 @@
 //! The Electron `testWake` (schedule a near-future wake, *sleep the machine*, and
 //! measure the resume via `powerMonitor`) is NOT ported: Tauri has no built-in
 //! power-resume event, and sleeping the user's machine without a reliable resume
-//! signal is worse than not offering it. The pure verdict
-//! ([`sundayrec_core::wake::classify_test_wake_delta`]) is ready for when a
-//! power-monitor capability lands.
+//! signal is worse than not offering it.
 
 pub mod mac_read;
 pub mod plan;
@@ -84,9 +82,9 @@ use sundayrec_core::wake_layout::{
 use crate::util::lock_recover;
 use plan::{
     MacWake, WAKE_OWNER, WAKE_OWNER_TEST, plan_mac_batt, plan_mac_cancel_all, plan_mac_cancel_one,
-    plan_mac_elevated_layout, plan_mac_fix_sleep, plan_mac_sched, plan_mac_sleep_config,
-    plan_mac_wake, plan_win_battery_cim, plan_win_battery_wmic, plan_win_fix_wake_timers,
-    plan_win_task_create, plan_win_task_delete, plan_win_wake_timers_query, plan_win_waketimers,
+    plan_mac_elevated_layout, plan_mac_sched, plan_mac_sleep_config, plan_mac_wake,
+    plan_win_battery_cim, plan_win_battery_wmic, plan_win_fix_wake_timers, plan_win_task_create,
+    plan_win_task_delete, plan_win_wake_timers_query, plan_win_waketimers,
 };
 use shell::{RealShell, Shell, run_text};
 use win_timer::{TimerSlot, WaitableTimers, plan_wake_timers};
@@ -1044,25 +1042,6 @@ async fn read_sleep_config(shell: &dyn Shell, platform: WakePlatform) -> SleepCo
             },
         },
         _ => SleepConfig::default(),
-    }
-}
-
-/// Disable autopoweroff + raise standbydelay so a Mac stays in (wakeable) sleep.
-/// Port of `fixMacSleep`. Requires an admin prompt.
-pub async fn fix_mac_sleep() -> WakeFixResult {
-    match run_text(real_shell().as_ref(), &plan_mac_fix_sleep()).await {
-        Ok(_) => WakeFixResult {
-            ok: true,
-            message: None,
-        },
-        Err(msg) => WakeFixResult {
-            ok: false,
-            message: Some(if is_admin_prompt_cancel(&msg) {
-                "cancelled".to_string()
-            } else {
-                msg
-            }),
-        },
     }
 }
 

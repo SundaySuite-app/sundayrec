@@ -55,6 +55,12 @@ Full gjennomgang av funksjoner og kode. Utgangspunktet er v0.38.0 (`5f180cf0`).
 | Oppdateringen kunne bli stående på «sjekker».                                                                                                                                                              | Rettet | ved lesing                                                                             |
 | Notatene i biblioteket («Separat lydfil», «Gjenopprettet …») var norske også i engelsk app.                                                                                                                | Rettet | `library-core.test.ts`                                                                 |
 
+### Funnet i fase 3
+
+| Funn                                                                                                   | Status | Bevis                                                                               |
+| ------------------------------------------------------------------------------------------------------ | ------ | ----------------------------------------------------------------------------------- |
+| Nivåmåleren ble stående på siste verdi når lyden falt ut under et opptak, og så ut som om det kom lyd. | Rettet | `record.spec.ts` «måleren faller til bunn når nivåene slutter å komme under opptak» |
+
 ### Avvist
 
 - Stopp ved stillhet på tvers av filbytte, vakthundens nøkler uten dato, mellomlageret for «Vekk».
@@ -75,6 +81,16 @@ Full gjennomgang av funksjoner og kode. Utgangspunktet er v0.38.0 (`5f180cf0`).
   av. Å stoppe tidligere ville gitt en hel video, men kortere lyd.
 - **Bølgeformen på lange opptak** tegner én av mange topper per piksel. Korte, høye topper kan mangle
   til man zoomer inn.
+
+## Fase 3: død kode
+
+- **Lydbiblioteket:** 14 filer og effekter appen ikke bruker er fjernet (ca. 7 800 linjer). Lisensen står.
+- **Skjermdelen:** seks komponenter og rundt 60 funksjoner uten kaller, og 15 tekster per språk.
+- **Rust:** rundt 50 funksjoner uten kaller. Hjelpere bare testene bruker, er merket `#[cfg(test)]`.
+  Hver av dem ble sjekket mot «skulle denne vært koblet til?». Ingen var en glemt sikring.
+- **Ny sjekk:** `npm run unused-exports` kjører i CI.
+- **Står igjen med vilje:** kameradeler som `examples/camera_probe.rs` og testene bruker, og
+  `sanitize_code`, som er regelen feltet `code` i feilrapporten skal følge.
 
 ## Ikke prøvd på ekte utstyr
 

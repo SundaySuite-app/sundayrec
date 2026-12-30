@@ -37,15 +37,13 @@ pub mod seen;
 /// Native notifications during a take, when nobody is looking at the app.
 pub mod take;
 
-pub use sundayrec_core::notify::code;
-
 /// The event the renderer's `backend-warning` channel is mapped to. Follows the
 /// `scheme://name` convention every other Rust-emitted event uses
 /// (`recording://…`, `scheduler://…`, `tray://…`).
 pub const WARNING_EVENT: &str = "backend://warning";
 
 /// The stable code a [`FailureSource::Missed`] dispatch carries. Not one of
-/// [`code`]'s renderer-facing warning codes: those name a live degradation the
+/// [`sundayrec_core::notify::code`]'s renderer-facing warning codes: those name a live degradation the
 /// banner localises, and this names the absence of a recording, which reaches
 /// the operator as a native notification.
 pub const CODE_SCHEDULED_MISSED: &str = "scheduled_missed";

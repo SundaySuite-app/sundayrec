@@ -307,7 +307,7 @@ fn a_clean_recording_adds_nothing_and_a_bad_one_adds_the_stages_in_order() {
         declick: false,
         floor_db: -60.0,
     };
-    assert!(none.is_noop() && none.said().is_empty());
+    assert!(none.said().is_empty());
     assert!(Chain::speech_clean(&none).is_empty());
 
     let all = SpeechClean {

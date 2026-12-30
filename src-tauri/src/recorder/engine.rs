@@ -160,7 +160,6 @@ pub struct RecorderEngine {
     /// `"asio"`). Surfaced by the diagnose tool so support can see whether ASIO
     /// actually engaged. (There is no fallback reason to keep any more: since
     /// C3b no session can fall back from one engine to another.)
-    audio_engine: Arc<Mutex<Option<String>>>,
     /// The `reconnect_count` of the LAST emitted `recording://state` payload.
     ///
     /// The count itself lives in the running session (`SessionState`), which is
@@ -377,7 +376,6 @@ impl RecorderEngine {
             session: Mutex::new(None),
             last_state: Arc::new(Mutex::new(RecorderState::Idle)),
             scheduled_stop: Arc::new(scheduled_stop),
-            audio_engine: Arc::new(Mutex::new(None)),
             last_reconnect_count: Arc::new(AtomicU32::new(0)),
             session_generation: Arc::new(AtomicU64::new(0)),
         }
@@ -447,16 +445,6 @@ impl RecorderEngine {
             Arc::clone(&self.session_generation),
             generation,
         )
-    }
-
-    /// Record which cpal host `start()` opened, for the diagnose tool.
-    pub(crate) fn set_audio_engine(&self, engine: &str) {
-        *lock_recover(&self.audio_engine) = Some(engine.to_string());
-    }
-
-    /// The audio engine the last recording used (diagnose tool).
-    pub fn last_audio_engine(&self) -> Option<String> {
-        lock_recover(&self.audio_engine).clone()
     }
 
     /// The generation of the session `start()` last began. A caller that
@@ -583,7 +571,6 @@ impl RecorderEngine {
             );
         }
         // The diagnose tool shows which audio engine the last recording used.
-        self.set_audio_engine(host.label());
 
         // ── The session context (F2-T2) ─────────────────────────────────────
         // Built ONCE, so the supervisor gets every field — above all the very

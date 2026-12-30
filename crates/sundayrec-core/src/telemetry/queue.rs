@@ -199,6 +199,7 @@ pub fn on_success(entries: &mut Vec<TelemetryEntry>, id: &str) -> bool {
 /// `error` is stored for the settings panel. Attempts are incremented by
 /// [`mark_sending`] BEFORE the attempt, so by the time this runs `attempts`
 /// already counts this try — the same convention as the cloud queue.
+#[cfg(test)]
 pub fn on_failure(entries: &mut [TelemetryEntry], id: &str, error: impl Into<String>, now_ms: i64) {
     on_failure_paced(entries, id, error, now_ms, None, 0.0);
 }
@@ -299,49 +300,6 @@ pub fn overflow_victims(entries: &[TelemetryEntry], cap: usize) -> Vec<String> {
         .iter()
         .map(|e| e.id.clone())
         .collect()
-}
-
-/// A compact status line for the settings panel: how many are waiting, how old
-/// the oldest is, and what went wrong last.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
-#[ts(export, export_to = "TelemetryQueueStatus.ts")]
-#[serde(rename_all = "camelCase")]
-pub struct TelemetryQueueStatus {
-    /// Rows not yet delivered (pending + sending).
-    pub pending: u32,
-    /// Rows that ran out of attempts.
-    pub failed: u32,
-    /// Unix ms (UTC) the oldest undelivered payload was built.
-    #[ts(type = "number | null")]
-    pub oldest_at: Option<i64>,
-    /// The most recent failure message, if any.
-    pub last_error: Option<String>,
-}
-
-/// Summarise the queue for the UI.
-pub fn queue_status(entries: &[TelemetryEntry]) -> TelemetryQueueStatus {
-    TelemetryQueueStatus {
-        pending: entries
-            .iter()
-            .filter(|e| e.status != TelemetryStatus::Failed)
-            .count() as u32,
-        failed: entries
-            .iter()
-            .filter(|e| e.status == TelemetryStatus::Failed)
-            .count() as u32,
-        oldest_at: entries
-            .iter()
-            .filter(|e| e.status != TelemetryStatus::Failed)
-            .map(|e| e.created_at)
-            .min(),
-        // The newest failure is the useful one — an error from three weeks ago
-        // describes a network that has since come back.
-        last_error: entries
-            .iter()
-            .filter(|e| e.last_error.is_some())
-            .max_by_key(|e| e.created_at)
-            .and_then(|e| e.last_error.clone()),
-    }
 }
 
 #[cfg(test)]
@@ -580,35 +538,6 @@ mod tests {
     }
 
     // ── The status line ──────────────────────────────────────────────────────
-
-    #[test]
-    fn the_status_counts_and_reports_the_newest_error() {
-        let mut a = entry("a", 100);
-        a.last_error = Some("old failure".into());
-        let mut b = entry("b", 200);
-        b.last_error = Some("recent failure".into());
-        let mut c = entry("c", 300);
-        c.status = TelemetryStatus::Failed;
-
-        let s = queue_status(&[a, b, c]);
-        assert_eq!(s.pending, 2);
-        assert_eq!(s.failed, 1);
-        assert_eq!(s.oldest_at, Some(100));
-        assert_eq!(
-            s.last_error.as_deref(),
-            Some("recent failure"),
-            "the newest error is the one that still describes reality"
-        );
-    }
-
-    #[test]
-    fn an_empty_queue_has_an_honest_status() {
-        let s = queue_status(&[]);
-        assert_eq!(s, TelemetryQueueStatus::default());
-        assert_eq!(s.pending, 0);
-        assert_eq!(s.oldest_at, None);
-        assert_eq!(s.last_error, None);
-    }
 
     #[test]
     fn a_permanent_failure_drops_the_row_instead_of_backing_off() {

@@ -54,13 +54,6 @@ pub fn guard_child_processes() {
     imp::guard_child_processes();
 }
 
-/// Whether an orphan guard is active this session (Windows: kill-on-close Job
-/// Object; macOS/Linux: the detached reaper process). Surfaced by the diagnose
-/// tool. `false` on failure.
-pub fn orphan_guard_active() -> bool {
-    ORPHAN_GUARD.load(std::sync::atomic::Ordering::Relaxed)
-}
-
 /// Take the kill-on-close teeth out of the Job Object, so a child started
 /// AFTER this call survives our exit. Windows-only; see the module docs for
 /// the one caller that needs it ([`crate::update::relaunch_now`], immediately
@@ -110,9 +103,6 @@ pub fn spawn_orphan_reaper() {
     #[cfg(unix)]
     unix_imp::spawn_orphan_reaper();
 }
-
-pub(crate) static ORPHAN_GUARD: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
 
 #[cfg(windows)]
 mod imp {
@@ -182,7 +172,6 @@ mod imp {
             // ran twice, which the "call ONCE" contract forbids — and even
             // then the first job is the live one, so keeping it is right.
             let _ = JOB.set(job as isize);
-            super::ORPHAN_GUARD.store(true, std::sync::atomic::Ordering::Relaxed);
             tracing::info!("orphan-guard: process placed in kill-on-close Job Object");
         }
     }
@@ -225,7 +214,6 @@ mod imp {
             );
             return false;
         }
-        super::ORPHAN_GUARD.store(false, std::sync::atomic::Ordering::Relaxed);
         tracing::info!("orphan-guard: kill-on-close cleared — a child may now outlive us");
         true
     }
@@ -363,7 +351,6 @@ mod unix_imp {
             .spawn()
         {
             Ok(child) => {
-                super::ORPHAN_GUARD.store(true, std::sync::atomic::Ordering::Relaxed);
                 tracing::info!(reaper_pid = child.id(), "orphan-reaper: armed");
             }
             Err(e) => {

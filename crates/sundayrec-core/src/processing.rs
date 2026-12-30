@@ -5,7 +5,7 @@
 //! F3 removed the editor's advanced vocal chain (the mixer) and the post-hoc channel repair
 //! (swap / duplicate-the-good-channel / per-channel makeup, with the diagnosis that recommended
 //! it). The WARNING came back as [`dead_channel`] — the same dead/healthy rules as the old
-//! diagnosis, without any repair. The recording-side channel mapping (`capture::channel_map_filter`) is a
+//! diagnosis, without any repair. The recording-side channel mapping (`audio::asio::build_route_plan`) is a
 //! different thing and untouched.
 //!
 //! Pure, deterministic. No I/O.

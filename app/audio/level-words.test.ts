@@ -13,11 +13,9 @@ import { VU_FLOOR_DB } from "@lib/audio/vu-feed-core";
 // vei inn i `legacy/`, så den dagen katalogene flytter er det én sti å endre.
 // (`@legacy` er `legacy/`, `@lib` er det porterte inventaret i `app/lib/` —
 // to aliaser fordi det er to trær, og ingen av dem nås relativt.)
-import no from "@legacy/locales/no.json";
 
 import {
   HEARD_DB,
-  LEVEL_WORDS,
   LOUD_DB,
   levelFraction,
   levelWord,
@@ -78,15 +76,5 @@ describe("levelFraction", () => {
     expect(levelFraction(-200)).toBe(0);
     expect(levelFraction(12)).toBe(1);
     expect(levelFraction(NaN)).toBe(0);
-  });
-});
-
-describe("LEVEL_WORDS", () => {
-  it("er nøyaktig `app.vu`-subtreet i katalogen", () => {
-    // `VuMeter` slår opp `tDyn("app.vu", word)`. Blir de to ulike, er
-    // resultatet en TOM etikett — den ene feilen som overlever en hel
-    // testrunde fordi den ser ut som «denne er visst tom». (I DEV kaster
-    // `tDyn` på et bom, men det hjelper bare den som faktisk kjører DEV.)
-    expect([...LEVEL_WORDS].sort()).toEqual(Object.keys(no.app.vu).sort());
   });
 });

@@ -3,7 +3,7 @@
  *
  * Nivå 1 viser ikke stolper — det er spørsmål 1 sin underside som gjør det —
  * men kortet skal kunne si «✓ Vi hører lyd» i stedet for bare å gjenta
- * enhetsnavnet. Hooken er derfor en `VuMeter` uten tegningen: samme delte
+ * enhetsnavnet. Hooken er derfor en måler uten tegningen: samme delte
  * bakenden-strøm, samme terskler, bare ordet ut.
  *
  * ## Den ene grunnen den kan slås av

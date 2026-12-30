@@ -24,8 +24,7 @@
  * ## Vakten (ukjent bakgrunn)
  *
  * `off` = ingen strøm åpnes (ingen kilde valgt, eller det tas opp): stolpene
- * står tomme og sier det de vet. MONTERINGEN er også vakten, som for
- * `VuMeter`: ingen måler i treet, ingen `start_vu`.
+ * står tomme og sier det de vet. MONTERINGEN er også vakten: ingen måler i treet, ingen `start_vu`.
  */
 
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -35,7 +34,7 @@ import { createLevelSmoother } from "@lib/audio/smoothing";
 import { VU_FLOOR_DB } from "@lib/audio/vu-feed-core";
 
 import { levelFraction } from "../../audio/level-words";
-import type { VuSource } from "../../ui/VuMeter/VuMeter";
+import type { VuSource } from "../../audio/vu-source";
 import { recordingLevelsSource } from "./recording-levels";
 import styles from "./StereoMeter.module.css";
 
@@ -55,6 +54,14 @@ export interface StereoMeterProps {
   on?: "page" | "card";
   testId?: string;
 }
+
+/**
+ * Så lenge kan kilden tie før stolpene slutter å tro på siste nivå. Pakkene
+ * kommer ~30 i sekundet, så et helt sekund uten betyr at strømmen er borte,
+ * ikke at rommet er stille. Under et opptak skjer det mens motoren kobler til
+ * lydkortet igjen — og en stolpe som ble stående, så ut som lyd som kom inn.
+ */
+const STALE_MS = 1000;
 
 const DEFAULT_PICK: VuPick = { mode: "stereo", chL: 0, chR: 1 };
 
@@ -141,7 +148,17 @@ export function StereoMeter({
         setMono(nextMono);
       }
     });
+    const watch = setInterval(() => {
+      if (!seen || performance.now() - last <= STALE_MS) return;
+      seen = false;
+      left.reset();
+      right.reset();
+      paint(coverL.current, VU_FLOOR_DB);
+      paint(coverR.current, VU_FLOOR_DB);
+      setFeed("idle");
+    }, STALE_MS / 2);
     return () => {
+      clearInterval(watch);
       release();
     };
   }, [off, live, deviceName, vertical]);

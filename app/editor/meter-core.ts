@@ -16,8 +16,6 @@ export const METER_RED_DB = -3;
 export const PEAK_HOLD_MS = 1500;
 /** Hvor fort stolpen faller når lyden blir svakere, skala-deler (0…1) per sekund. */
 export const METER_FALL_PER_SEC = 1.2;
-/** Fullt utslag (≥ −0,01 dBFS) regnes som klipp. Samme grense som motoren. */
-export const CLIP_DB = -0.01;
 
 export type MeterZone = "ok" | "hot" | "over";
 

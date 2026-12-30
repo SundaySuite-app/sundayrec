@@ -136,60 +136,6 @@ pub fn is_preview_temp_name(name: &str) -> bool {
     name.starts_with(PREVIEW_TEMP_PREFIX) && name.ends_with(".mp3")
 }
 
-// ── In-flight job tracking (P1 parity) ──────────────────────────────────────────
-//
-// The Electron `applyMastering` / `editor.exportEdited` kept a `Map<jobId,
-// ChildProcess>` so the UI could abort a long render by job id (`cancelMastering`
-// / `cancelExport`). That state machine — register on start, drop on
-// completion, "was this id actually tracked?" on cancel — is pure and tested
-// here; the seam holds the real abort handles in a parallel map and only asks
-// this registry whether the cancel/complete is legitimate.
-
-use std::collections::HashSet as JobSet;
-
-/// A pure registry of in-flight job ids. The seam owns the real process/abort
-/// handles; this mirror answers "is `id` a live job?" so `cancel`/`complete`
-/// return the same booleans the Electron `Map.has`/`Map.delete` did.
-#[derive(Debug, Default, Clone)]
-pub struct JobRegistry {
-    active: JobSet<String>,
-}
-
-impl JobRegistry {
-    /// A fresh, empty registry.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Register a starting job. Returns `false` if the id was already live (the
-    /// caller should reject a duplicate job id rather than orphan the first).
-    pub fn register(&mut self, id: &str) -> bool {
-        self.active.insert(id.to_string())
-    }
-
-    /// Whether `id` is currently a live job.
-    pub fn is_active(&self, id: &str) -> bool {
-        self.active.contains(id)
-    }
-
-    /// Mark a job finished (success or failure). Returns whether it was tracked.
-    pub fn complete(&mut self, id: &str) -> bool {
-        self.active.remove(id)
-    }
-
-    /// Request a cancel: drop the id, returning whether it was live. Mirrors
-    /// `cancelMastering`/`cancelExport` returning `false` for an unknown id
-    /// (so the renderer shows "nothing to cancel" rather than a phantom success).
-    pub fn cancel(&mut self, id: &str) -> bool {
-        self.active.remove(id)
-    }
-
-    /// How many jobs are in flight (for diagnostics/tests).
-    pub fn active_count(&self) -> usize {
-        self.active.len()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -322,42 +268,5 @@ mod tests {
             "sundayrec-master-preview-deadbeef.wav"
         ));
         assert!(!is_preview_temp_name("other.mp3"));
-    }
-
-    // ── job registry ────────────────────────────────────────────────────────────────
-
-    #[test]
-    fn job_registry_register_tracks_and_rejects_duplicates() {
-        let mut reg = JobRegistry::new();
-        assert!(reg.register("job-1"));
-        assert!(reg.is_active("job-1"));
-        assert_eq!(reg.active_count(), 1);
-        // A duplicate id is rejected (returns false) without orphaning the first.
-        assert!(!reg.register("job-1"));
-        assert_eq!(reg.active_count(), 1);
-    }
-
-    #[test]
-    fn job_registry_cancel_returns_whether_live() {
-        let mut reg = JobRegistry::new();
-        reg.register("job-1");
-        assert!(reg.cancel("job-1"));
-        assert!(!reg.is_active("job-1"));
-        // Cancelling an unknown / already-cancelled id reports false.
-        assert!(!reg.cancel("job-1"));
-        assert!(!reg.cancel("never-started"));
-    }
-
-    #[test]
-    fn job_registry_complete_drops_the_job() {
-        let mut reg = JobRegistry::new();
-        reg.register("job-1");
-        reg.register("job-2");
-        assert!(reg.complete("job-1"));
-        assert!(!reg.is_active("job-1"));
-        assert!(reg.is_active("job-2"));
-        assert_eq!(reg.active_count(), 1);
-        // Completing twice is a no-op false.
-        assert!(!reg.complete("job-1"));
     }
 }

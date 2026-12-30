@@ -19,8 +19,8 @@ v0.32 name the old pages. This is the translation:
 | Vekking of the machine, «Test vekking»                           | Tile **Vekk** + the corner button (popover: «Legg inn vekking», «Prøv vekking om 2 min», the log)          |
 | Innstillinger › Varsler                                          | Tile **Varsel** (on/off, reminder) + the corner button (OS status, «Send testvarsel»)                      |
 | Innstillinger › Lyd og kanaler                                   | **Lydarket**: tap the source chip on Ta opp (device, channel pairs, big L/R meter)                         |
-| Innstillinger › Lagringsmappe, Kvalitet                          | Lydarket › **Mer**: the folder row and the quality cards (God / Best / Arkiv)                              |
-| Innstillinger › Opptaksvalg                                      | Lydarket › Mer › the five tiles **Før, Stille, Del, Rydd, Maks**                                           |
+| Innstillinger › Lagringsmappe, Kvalitet                          | Lydarket: the folder row and the quality cards (God / Best / Arkiv)                                        |
+| Innstillinger › Opptaksvalg                                      | Lydarket: the five tiles **Før, Stille, Del, Rydd, Maks**                                                  |
 | Innstillinger › Kamera                                           | The camera button on Ta opp (on/off) and the small arrow on it (which camera, «egen lydfil»)               |
 | Innstillinger › Språk, Oppdatering, Personvern, Om/logg/lisenser | The **gear** (top right): four rows — Språk, Oppdatering, Anonym statistikk, Om                            |
 | Stop dialog «Stoppe opptaket?»                                   | **Hold** the red button for one second (VoiceOver/Narrator get the old confirmation instead)               |
@@ -31,7 +31,7 @@ v0.32 name the old pages. This is the translation:
 
 Old deep links keep working: `?goto=plan` opens the strip; `settings:sound`,
 `:engine`, `:folder`, `:autodelete`, `:recording`, `:quality` open the sound
-sheet (with «Mer» where the setting lives); `settings:notify`/`:notifications`
+sheet; `settings:notify`/`:notifications`
 open the strip; `settings:camera` lands on Ta opp.
 
 > Legend: a `VERIFIED-BY:` line is a claim the automated suite already proves
@@ -61,12 +61,12 @@ Expect both green before spending time on a rig.
 
 - [ ] Fresh install (no `onboardingDone`): three hint bubbles sit on **Ta opp** (sound source → folder → scheduled recordings); a settled install goes straight to **Ta opp**.
 - [ ] Hint 1 (sound source): pick the real device, speak into the mic — the meter moves and «Neste» opens only once sound is heard. «Fortsett uten lyd» is the emergency exit.
-- [ ] Hint 2: the sound sheet opens with «Mer» and the folder row pulses; «Velg mappe» opens the native folder dialog; a folder the app refuses (its own data folder) is refused with a sentence.
+- [ ] Hint 2: the sound sheet opens and the folder row pulses; «Velg mappe» opens the native folder dialog; a folder the app refuses (its own data folder) is refused with a sentence.
 - [ ] Hint 3: the calendar button pulses; add a weekly slot in the week strip — «Auto» and «Oppstart» switch on. «Ferdig» (or the ✕) ends first run; quit before it and relaunch: the hints come back.
 - [ ] The consent card on **Ta opp** asks once; «Nei takk» is as good as «Ja».
 
 - VERIFIED-BY: e2e/strip.spec.ts::knappen åpner stripa; første blokk slår på Auto og Oppstart; lukket stripe viser «Neste»
-- VERIFIED-BY: e2e/first-run.spec.ts::hint 2 åpner lydarket med «Mer» og pulserer mappe-raden; hint 3 peker på kalenderen; «Ferdig» lagrer
+- VERIFIED-BY: e2e/first-run.spec.ts::hint 2 åpner lydarket og pulserer mappe-raden; hint 3 peker på kalenderen; «Ferdig» lagrer
 - VERIFIED-BY: e2e/onboarding.spec.ts::first run shows the wizard; a settled install does not
 - VERIFIED-BY: e2e/onboarding.spec.ts::the consent step exists, and says what is and is not collected
 - VERIFIED-BY: e2e/onboarding.spec.ts::«Ja, del anonymt» grants consent and finishes the wizard
@@ -78,7 +78,7 @@ Expect both green before spending time on a rig.
 ## 3. Ta opp — record 30 s
 
 - [ ] The source chip shows the real device and a live L/R mini-meter; the big breathing button starts the recording. Camera on: the picture fills the surface, the meter stands vertically at the edge, the small record button sits over the picture.
-- [ ] The source chip opens the sound sheet; the quality cards and the five tiles under «Mer» change what the next recording does (check «Maks» ends on «Av», never wraps to 60 min).
+- [ ] The source chip opens the sound sheet; the quality cards and the five tiles change what the next recording does (check «Maks» ends on «Av», never wraps to 60 min).
 - [ ] Start → the recording view: only the red «● Tar opp», the clock, the meter, «Hold» and the stop line. **Hold** the red button for one second to stop (a short press does nothing); with a keyboard hold Space/Enter; with VoiceOver/Narrator the button asks «Stoppe opptaket?» instead.
 - [ ] A scheduled recording with an end time shows «Stopper 12:30» with **+30** and **∞**; «+30» moves the time, «∞» turns it into «Til du stopper». Tab stays on Hold / +30 / ∞ and never reaches the page behind.
 - [ ] Stop → a history row and a receipt with «Vis i Finder» / «Rediger».
@@ -276,7 +276,7 @@ Expect both green before spending time on a rig.
 ## 6. Lydarket and the gear
 
 - [ ] Sound sheet: device, channel pairs, the meter. A silent channel in the editor shows the dead-channel warning (check with a real mixer).
-- [ ] Sound sheet › Mer: storage folder and quality; camera (on Ta opp); notifications (OS permission off says so) in the strip.
+- [ ] Sound sheet: storage folder and quality; camera (on Ta opp); notifications (OS permission off says so) in the strip.
 - [ ] The gear (top right) is a card over the page you came from: language (no/en), update (status; channel stable/beta; automatic), anonymous statistics (telemetry preview), and Om (log «Kopier siste logg», licenses). Esc closes it and focus returns to the gear.
 - [ ] Windows only: the database moves from Roaming to Local AppData on first launch after the update; a crash manifest from before the move is recovered.
 

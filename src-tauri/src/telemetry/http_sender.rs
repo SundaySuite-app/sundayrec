@@ -90,11 +90,6 @@ impl HttpTelemetrySender {
         }
     }
 
-    /// The endpoint this sender was built for.
-    pub fn endpoint(&self) -> &TelemetryEndpoint {
-        &self.endpoint
-    }
-
     /// Ask the endpoint to delete every row for a retired install id.
     ///
     /// The remote half of "slett dataene mine". `Ok(())` means the endpoint
@@ -150,6 +145,7 @@ impl TelemetrySender for HttpTelemetrySender {
 /// Pure, and separated from the request precisely so it can be exhaustively
 /// tested without a socket — the classification is the part with a wrong answer,
 /// and the wrong answer is invisible until a deploy starts 4xx-ing the fleet.
+#[cfg(test)]
 pub fn classify(status: StatusCode) -> Result<(), SendFailure> {
     classify_with(status, None)
 }

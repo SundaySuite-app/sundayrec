@@ -180,11 +180,6 @@ pub struct SpeechClean {
 }
 
 impl SpeechClean {
-    /// Nothing to do: the stages are not added and the file passes untouched.
-    pub fn is_noop(&self) -> bool {
-        self.hum.is_none() && !self.denoise && self.dereverb.is_none() && !self.declick
-    }
-
     /// Stable codes for what was done, in the order of the chain, for the
     /// explanation in the sound step (B3b).
     pub fn said(&self) -> Vec<&'static str> {

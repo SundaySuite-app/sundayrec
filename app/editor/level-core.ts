@@ -21,9 +21,6 @@ export const GAIN_MAX_DB = 24;
 /** Tastatursteg og glidersteg. */
 export const LEVEL_STEP_DB = 0.5;
 
-/** Målet Auto-nivå går mot. Samme tall som «Podkastklar lyd» (−16 LUFS). */
-export const TARGET_LUFS = -16;
-
 /** Taket begrenseren holder (−1 dBTP) som lineær amplitude. */
 export const LIMITER_CEILING_LIN = 10 ** (-1 / 20);
 

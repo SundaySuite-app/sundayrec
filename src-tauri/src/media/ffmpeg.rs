@@ -103,6 +103,7 @@ pub fn ffprobe_path() -> String {
 ///
 /// `kill_on_drop(true)` guarantees we never leak a zombie ffmpeg if the owning
 /// task is dropped (window closed, recording aborted).
+#[cfg(test)]
 pub async fn spawn_ffmpeg(args: &[&str]) -> AppResult<tokio::process::Child> {
     use std::process::Stdio;
 

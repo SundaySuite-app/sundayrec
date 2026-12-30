@@ -302,16 +302,6 @@ impl RecordingSession {
             .unwrap_or(&self.base_path)
     }
 
-    /// The path of the segment currently being written (the most recent fragment
-    /// of the current deliverable).
-    pub fn current_segment(&self) -> &str {
-        self.deliverables
-            .last()
-            .and_then(|d| d.fragments.last())
-            .map(String::as_str)
-            .unwrap_or(&self.base_path)
-    }
-
     /// The fragment paths of the deliverable currently being recorded into, in
     /// start order (start fragment + any `_rN` reconnect fragments so far).
     pub fn current_deliverable_fragments(&self) -> &[String] {
@@ -326,6 +316,7 @@ impl RecordingSession {
     /// Whether the deliverable currently being recorded is the FIRST one — the
     /// only deliverable the pre-roll clip is prepended to. (Equivalent to "no
     /// split has happened yet".)
+    #[cfg(test)]
     pub fn current_is_first_deliverable(&self) -> bool {
         self.deliverables.len() == 1
     }
@@ -433,6 +424,7 @@ impl RecordingSession {
 
     /// How long the current reconnect streak has lasted at `now_ms`, or `None`
     /// when the capture is healthy. Diagnostics + the host's UI message.
+    #[cfg(test)]
     pub fn reconnect_streak_ms(&self, now_ms: u64) -> Option<u64> {
         self.streak_start_ms
             .map(|start| now_ms.saturating_sub(start))
@@ -484,19 +476,6 @@ impl RecordingSession {
             started_at_ms: now_ms,
         });
         next
-    }
-}
-
-/// Build the reconnect-segment path for the 1-based reconnect `attempt`:
-/// `name.mp3` → `name_r1.mp3`, `name_r2.mp3`, … Any existing `_rN` suffix on the
-/// stem is stripped first so successive reconnects don't stack (`_r1_r2`),
-/// mirroring the Electron `base.replace(/_r\d+$/, '')`.
-pub fn reconnect_segment_path(base_path: &str, attempt: u32) -> String {
-    let (stem, ext) = split_ext(base_path);
-    let stem = strip_segment_suffix(stem);
-    match ext {
-        Some(e) => format!("{stem}_r{attempt}.{e}"),
-        None => format!("{stem}_r{attempt}"),
     }
 }
 
@@ -561,28 +540,6 @@ fn split_ext(path: &str) -> (&str, Option<&str>) {
             (&path[..abs], Some(&path[abs + 1..]))
         }
         _ => (path, None),
-    }
-}
-
-/// Strip a trailing `_rN` or `_N` segment suffix from a stem so successive
-/// segment paths derive from the original base, not from a previous segment.
-fn strip_segment_suffix(stem: &str) -> &str {
-    let bytes = stem.as_bytes();
-    // Walk back over trailing ASCII digits.
-    let mut i = bytes.len();
-    while i > 0 && bytes[i - 1].is_ascii_digit() {
-        i -= 1;
-    }
-    if i == bytes.len() {
-        return stem; // no trailing digits
-    }
-    // Now `stem[..i]` ends just before the digit run. Accept `_` or `_r`.
-    if i >= 2 && &stem[i - 2..i] == "_r" {
-        &stem[..i - 2]
-    } else if i >= 1 && bytes[i - 1] == b'_' {
-        &stem[..i - 1]
-    } else {
-        stem
     }
 }
 
@@ -1037,7 +994,6 @@ mod tests {
             ]
         );
         assert_eq!(s.split_count(), 2);
-        assert_eq!(s.current_segment(), "/rec/sermon_part3.mp3");
         // Each split opened a NEW deliverable — three one-fragment deliverables.
         let dels = s.deliverables();
         assert_eq!(dels.len(), 3);
@@ -1075,15 +1031,6 @@ mod tests {
     }
 
     // ── Path helpers ────────────────────────────────────────────────────────────
-
-    #[test]
-    fn reconnect_path_strips_existing_suffix() {
-        assert_eq!(reconnect_segment_path("/a/b.mp3", 1), "/a/b_r1.mp3");
-        // A path that already carries _r2 doesn't stack.
-        assert_eq!(reconnect_segment_path("/a/b_r2.mp3", 3), "/a/b_r3.mp3");
-        // No extension.
-        assert_eq!(reconnect_segment_path("/a/b", 1), "/a/b_r1");
-    }
 
     #[test]
     fn split_path_numbers_from_two_and_never_collides_with_a_bumped_base() {

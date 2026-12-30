@@ -54,7 +54,7 @@ use uuid::Uuid;
 use sundayrec_core::telemetry::consent::{
     CONSENT_VERSION, ConsentRecord, TelemetryConsent, evaluate, parse_record,
 };
-use sundayrec_core::telemetry::queue::{TelemetryEntry, TelemetryQueueStatus, TelemetryStatus};
+use sundayrec_core::telemetry::queue::{TelemetryEntry, TelemetryStatus};
 use sundayrec_core::telemetry::{TELEMETRY_SCHEMA, TelemetryPayload, TelemetryPreview};
 
 use crate::db::store;
@@ -363,14 +363,6 @@ pub async fn preview_payload_in(
         is_next_payload: active,
         is_empty: built.is_empty(),
     })
-}
-
-/// What is waiting in the outbox, for a settings panel that has to be honest
-/// about it.
-pub async fn queue_status(pool: &SqlitePool) -> AppResult<TelemetryQueueStatus> {
-    Ok(sundayrec_core::telemetry::queue::queue_status(
-        &queue_store::load_queue(pool).await?,
-    ))
 }
 
 /// Everything telemetry does at startup, in order.
@@ -1096,26 +1088,6 @@ mod tests {
                 p.json
             );
         }
-    }
-
-    #[tokio::test]
-    async fn the_queue_status_is_specific_rather_than_reassuring() {
-        let (pool, dir, _g) = temp_pool().await;
-        assert_eq!(
-            queue_status(&pool).await.unwrap(),
-            TelemetryQueueStatus::default(),
-            "an untouched install reports an empty queue, not an error"
-        );
-
-        grant_reporting_from(&pool, 120).await;
-        write_crash(dir.path(), &minutes_ago(60), "en krasj");
-        drain_in(&pool, dir.path(), "0.10.0").await.unwrap();
-
-        let s = queue_status(&pool).await.unwrap();
-        assert_eq!(s.pending, 1);
-        assert_eq!(s.failed, 0);
-        assert!(s.oldest_at.is_some());
-        assert_eq!(s.last_error, None);
     }
 
     #[tokio::test]

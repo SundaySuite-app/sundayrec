@@ -1,13 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
-  attemptsInvoke,
-  fixtureWins,
   fixturesHonored,
   lookupFixture,
   readFixture,
-  resolveSource,
   type FixtureGate,
-  type PrecedenceInput,
 } from "./fixtures-core";
 
 const gate = (over: Partial<FixtureGate> = {}): FixtureGate => ({
@@ -60,120 +56,6 @@ describe("fixturesHonored — when an override is allowed at all", () => {
     // this row exists.)
     const shipped = gate({ inTauri: true, devBuild: false, requested: true });
     expect(fixturesHonored(shipped)).toBe(false);
-    expect(fixtureWins(shipped, true)).toBe(false);
-    expect(attemptsInvoke(shipped, true)).toBe(true);
-  });
-});
-
-describe("resolveSource — the full precedence table", () => {
-  const at = (over: Partial<PrecedenceInput>): PrecedenceInput => ({
-    inTauri: false,
-    devBuild: true,
-    requested: false,
-    hasFixture: false,
-    invokeSucceeds: true,
-    ...over,
-  });
-
-  it("with NO fixture installed, behaviour is exactly the pre-E5 behaviour", () => {
-    // The load-bearing property of the whole seam: it is inert until used.
-    for (const inTauri of [true, false]) {
-      for (const requested of [true, false]) {
-        expect(
-          resolveSource(
-            at({ inTauri, requested, hasFixture: false, invokeSucceeds: true }),
-          ),
-        ).toBe("invoke");
-        expect(
-          resolveSource(
-            at({
-              inTauri,
-              requested,
-              hasFixture: false,
-              invokeSucceeds: false,
-            }),
-          ),
-        ).toBe("fallback");
-      }
-    }
-  });
-
-  it("outside Tauri a fixture beats the (always-rejecting) invoke", () => {
-    expect(
-      resolveSource(
-        at({ inTauri: false, hasFixture: true, invokeSucceeds: false }),
-      ),
-    ).toBe("fixture");
-  });
-
-  it("outside Tauri, no fixture still means the empty-state fallback", () => {
-    expect(
-      resolveSource(
-        at({ inTauri: false, hasFixture: false, invokeSucceeds: false }),
-      ),
-    ).toBe("fallback");
-  });
-
-  it("inside Tauri the REAL backend wins over an un-opted-in fixture", () => {
-    expect(
-      resolveSource(
-        at({
-          inTauri: true,
-          requested: false,
-          hasFixture: true,
-          invokeSucceeds: true,
-        }),
-      ),
-    ).toBe("invoke");
-  });
-
-  it("inside Tauri an un-opted-in fixture does not rescue a failing command either", () => {
-    // Deliberate: with the gate closed the fixture is invisible, so a failing
-    // command degrades to the caller's fallback exactly as E2.4 describes.
-    expect(
-      resolveSource(
-        at({
-          inTauri: true,
-          requested: false,
-          hasFixture: true,
-          invokeSucceeds: false,
-        }),
-      ),
-    ).toBe("fallback");
-  });
-
-  it("inside a DEV build with ?fixtures=1 the fixture overrides a WORKING backend", () => {
-    // This is the manual-QA case: drive the real app into a rare state.
-    expect(
-      resolveSource(
-        at({
-          inTauri: true,
-          devBuild: true,
-          requested: true,
-          hasFixture: true,
-          invokeSucceeds: true,
-        }),
-      ),
-    ).toBe("fixture");
-  });
-});
-
-describe("attemptsInvoke — a fixture hit is not an IPC failure", () => {
-  it("short-circuits the invoke when the fixture wins", () => {
-    expect(attemptsInvoke(gate({ inTauri: false }), true)).toBe(false);
-    expect(
-      attemptsInvoke(
-        gate({ inTauri: true, devBuild: true, requested: true }),
-        true,
-      ),
-    ).toBe(false);
-  });
-
-  it("still invokes when there is no fixture, or the gate is closed", () => {
-    expect(attemptsInvoke(gate({ inTauri: false }), false)).toBe(true);
-    expect(
-      attemptsInvoke(gate({ inTauri: true, requested: false }), true),
-    ).toBe(true);
   });
 });
 

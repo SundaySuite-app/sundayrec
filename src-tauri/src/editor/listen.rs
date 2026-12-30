@@ -215,6 +215,7 @@ impl ListenEngine {
     }
 
     /// Whether a session is open (for tests and diagnosis).
+    #[cfg(test)]
     pub fn is_open(&self) -> bool {
         self.lock().is_some()
     }
@@ -231,6 +232,7 @@ impl ListenEngine {
     }
 
     /// The live level offset the open session is at, if one is open (for tests).
+    #[cfg(test)]
     pub fn gain_db(&self) -> Option<f64> {
         self.lock().as_ref().map(|s| s.player.gain_db())
     }

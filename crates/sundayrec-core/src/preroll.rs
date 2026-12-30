@@ -40,6 +40,7 @@ pub const PREROLL_SEGMENT_CAP_S: u32 = 90;
 /// ⚠️ This is the ffmpeg engine's number, NOT a property of pre-roll. The native
 /// buffer counts frames it has already written to disk, so its last millisecond
 /// is as real as its first — it passes [`NATIVE_HARVEST_SAFETY_MARGIN_MS`].
+#[cfg(test)]
 pub const HARVEST_SAFETY_MARGIN_MS: u64 = 300;
 
 /// Safety margin (ms) the NATIVE engine leaves: **none**.

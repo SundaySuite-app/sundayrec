@@ -1,32 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-  coerceValue,
-  controlKindOf,
   guardReasonFor,
   isRealChange,
   minutesUntil,
   planCommit,
   SAVE_COALESCE_MS,
   TEXT_DEBOUNCE_MS,
-  validateNumber,
 } from "./bind-setting-core";
-
-describe("controlKindOf", () => {
-  it("classifies the shapes the settings pages actually use", () => {
-    expect(controlKindOf({ tag: "SELECT" })).toBe("select");
-    expect(controlKindOf({ tag: "textarea" })).toBe("textarea");
-    expect(controlKindOf({ tag: "INPUT", type: "checkbox" })).toBe("toggle");
-    expect(controlKindOf({ tag: "input", type: "radio" })).toBe("radio");
-    expect(controlKindOf({ tag: "input", type: "range" })).toBe("slider");
-    expect(controlKindOf({ tag: "input", type: "number" })).toBe("number");
-    expect(controlKindOf({ tag: "input", type: "email" })).toBe("text");
-  });
-
-  it("treats a typeless input as text", () => {
-    expect(controlKindOf({ tag: "input" })).toBe("text");
-    expect(controlKindOf({ tag: "input", type: null })).toBe("text");
-  });
-});
 
 describe("planCommit", () => {
   it("commits discrete controls on change with no delay", () => {
@@ -61,84 +41,6 @@ describe("planCommit", () => {
 
   it("keeps the save-coalescing window shorter than the typing debounce", () => {
     expect(SAVE_COALESCE_MS).toBeLessThan(TEXT_DEBOUNCE_MS);
-  });
-});
-
-describe("coerceValue", () => {
-  it("reads a toggle as a boolean regardless of its value attribute", () => {
-    expect(coerceValue("toggle", { value: "on", checked: true })).toBe(true);
-    expect(coerceValue("toggle", { value: "on", checked: false })).toBe(false);
-    expect(coerceValue("toggle", { value: "" })).toBe(false);
-  });
-
-  it("parses numeric controls and reports an empty field as null, not 0", () => {
-    expect(coerceValue("number", { value: "90" })).toBe(90);
-    expect(coerceValue("slider", { value: "-12.5" })).toBe(-12.5);
-    expect(coerceValue("number", { value: "  " })).toBeNull();
-    expect(coerceValue("number", { value: "abc" })).toBeNull();
-    // 0 is a real value the old `|| fallback` idiom used to swallow.
-    expect(coerceValue("number", { value: "0" })).toBe(0);
-  });
-
-  it("passes text and select values through untouched", () => {
-    expect(coerceValue("text", { value: " Alta Frikirke " })).toBe(
-      " Alta Frikirke ",
-    );
-    expect(coerceValue("select", { value: "church" })).toBe("church");
-    expect(coerceValue("textarea", { value: "" })).toBe("");
-  });
-});
-
-describe("validateNumber", () => {
-  it("rejects non-numbers", () => {
-    expect(validateNumber(null)).toEqual({
-      ok: false,
-      value: null,
-      issue: "nan",
-    });
-    expect(validateNumber("12" as unknown as number)).toEqual({
-      ok: false,
-      value: null,
-      issue: "nan",
-    });
-  });
-
-  it("rejects out-of-range values by default and reports the bound", () => {
-    expect(validateNumber(2, { min: 15 })).toEqual({
-      ok: false,
-      value: null,
-      issue: "below",
-      bound: 15,
-    });
-    expect(validateNumber(9000, { max: 3650 })).toEqual({
-      ok: false,
-      value: null,
-      issue: "above",
-      bound: 3650,
-    });
-  });
-
-  it("clamps instead when the rule asks for it", () => {
-    expect(validateNumber(100, { min: 500, max: 50000, clamp: true })).toEqual({
-      ok: true,
-      value: 500,
-      bound: 500,
-    });
-    expect(
-      validateNumber(99999, { min: 500, max: 50000, clamp: true }),
-    ).toEqual({
-      ok: true,
-      value: 50000,
-      bound: 50000,
-    });
-  });
-
-  it("accepts in-range values and enforces integers when asked", () => {
-    expect(validateNumber(90, { min: 1, max: 3650 })).toEqual({
-      ok: true,
-      value: 90,
-    });
-    expect(validateNumber(90.5, { integer: true }).issue).toBe("notInteger");
   });
 });
 

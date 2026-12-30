@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import type { ScheduleSlot } from "@legacy/bindings/ScheduleSlot";
 
-import { slotsFromPlan } from "./schedule-core";
 import {
   addDaysIso,
   anchorDate,
@@ -199,46 +198,6 @@ describe("uka på skjermen", () => {
 });
 
 describe("skriving bevarer det sloten bærer", () => {
-  it("slotsFromPlan (nivå 1) beholder egne valg og flytter engangsdatoen med dagen", () => {
-    const first: ScheduleSlot = {
-      ...newSlot([3], "19:00", "20:00"),
-      date: "2026-12-24", // torsdag
-      options: { ...emptyOptions(), name: "Julaften", video: true },
-    };
-    const [out] = slotsFromPlan({ day: 4, start: "18:00", minutes: 60 }, [
-      first,
-    ]);
-    expect(out).toMatchObject({
-      days: [], // engangs-slot: ukedagen er datoens
-      start: "18:00",
-      stop: "19:00",
-      date: "2026-12-25",
-      max: null,
-    });
-    expect(out.options.name).toBe("Julaften");
-    expect(out.options.video).toBe(true);
-  });
-
-  it("slotsFromPlan: hoppede datoer står bare igjen på den nye ukedagen", () => {
-    const first: ScheduleSlot = {
-      ...newSlot([6], "11:00", "12:00"),
-      skipDates: ["2026-12-27"],
-    };
-    expect(
-      slotsFromPlan({ day: 6, start: "10:00", minutes: 60 }, [first])[0]
-        .skipDates,
-    ).toEqual(["2026-12-27"]);
-    expect(
-      slotsFromPlan({ day: 0, start: "10:00", minutes: 60 }, [first])[0]
-        .skipDates,
-    ).toEqual([]);
-  });
-
-  it("slotsFromPlan uten eksisterende slot gir en ren ukentlig slot", () => {
-    const [out] = slotsFromPlan({ day: 6, start: "11:00", minutes: 90 }, []);
-    expect(out).toEqual(newSlot([6], "11:00", "12:30"));
-  });
-
   it("withSlot bærer valgene fra første lagring", () => {
     const patch = {
       options: { ...emptyOptions(), name: "Kveld", splitMinutes: 60 },

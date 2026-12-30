@@ -411,29 +411,6 @@ pub struct RecordingTelemetry {
     pub exit_ok: bool,
 }
 
-impl RecordingTelemetry {
-    /// Every xrun the session saw: the native engine's OS-reported
-    /// [`Self::native_xruns`] plus, on a row recorded before C3b, the ffmpeg
-    /// capture's stderr-derived [`Self::xruns`]. Use this wherever the number
-    /// is shown to a person.
-    pub fn xruns_total(&self) -> u64 {
-        self.xruns.saturating_add(self.native_xruns)
-    }
-
-    /// Whether these counters indicate a degraded recording (dropped audio,
-    /// capture back-pressure, measured duration loss, or IPC starvation). Used
-    /// to raise a diagnose finding.
-    pub fn is_degraded(&self) -> bool {
-        self.drops > 0
-            || self.xruns > 0
-            || self.native_xruns > 0
-            || self.levels_dropped > 0
-            || self.capture_drop_lines > 0
-            || self.ring_overrun_samples > 0
-            || self.loss_pct >= DURATION_LOSS_FAIL_PCT
-    }
-}
-
 /// Wall-clock allowance for the capture's device open before the first sample
 /// lands (measured 0.3–2 s on the rig). Subtracted from the wall-clock span
 /// before loss is computed so a healthy recording is 0 % loss, not 0.5–2 s
@@ -523,13 +500,11 @@ mod tests {
         let t: RecordingTelemetry = serde_json::from_str(legacy).expect("legacy row parses");
         assert_eq!(t.ring_overrun_samples, 0);
         assert_eq!(t.native_frames_sec, 0.0);
-        assert!(!t.is_degraded());
 
         // A native ring overrun degrades the session and counts as one
         // xrun-class event in the verdict facts.
         let mut t = t;
         t.ring_overrun_samples = 4800;
-        assert!(t.is_degraded());
         let facts = facts_from_recording(&t, 1_000_000);
         assert_eq!(facts.xruns, 1);
     }
@@ -624,15 +599,6 @@ mod tests {
             native_xruns: 3,
             ..Default::default()
         };
-        assert!(t.is_degraded(), "an OS-reported xrun is a glitch");
-        assert_eq!(t.xruns_total(), 3);
-        // An older (ffmpeg-era) row's stderr count still adds up with it.
-        let both = RecordingTelemetry {
-            xruns: 2,
-            native_xruns: 3,
-            ..Default::default()
-        };
-        assert_eq!(both.xruns_total(), 5);
         let f = facts_from_recording(&t, 1_000_000);
         assert_eq!(f.xruns, 3);
     }
@@ -648,7 +614,6 @@ mod tests {
         )
         .expect("an old row deserialises");
         assert_eq!(row.drops, 40);
-        assert!(row.is_degraded());
         let f = facts_from_recording(&row, 1_000_000);
         assert_eq!(f.drops, 40);
         assert_eq!(f.xruns, 2 + 3, "stderr xruns + capture-drop lines");
@@ -662,20 +627,6 @@ mod tests {
         assert_eq!(duration_loss_pct(100.0, 110.0), 0.0); // longer than expected ≠ loss
         assert_eq!(duration_loss_pct(0.0, 5.0), 0.0); // too short to judge
         assert_eq!(duration_loss_pct(-1.0, 5.0), 0.0);
-    }
-
-    #[test]
-    fn loss_pct_at_threshold_degrades() {
-        let t = RecordingTelemetry {
-            loss_pct: DURATION_LOSS_FAIL_PCT,
-            ..Default::default()
-        };
-        assert!(t.is_degraded());
-        let ok = RecordingTelemetry {
-            loss_pct: DURATION_LOSS_FAIL_PCT - 0.1,
-            ..Default::default()
-        };
-        assert!(!ok.is_degraded());
     }
 
     #[test]

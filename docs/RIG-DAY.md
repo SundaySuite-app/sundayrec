@@ -54,7 +54,7 @@ En Fail er et funn selv om du ikke har rigget noe ennå: noter den mot punktet i
 - [ ] **(a) Trekk mikseren midt i opptaket.** Start et opptak, la det gå et
       minutt, trekk ut USB-kabelen til mikseren/mikrofonen og **la den stå
       ute i over 60 sekunder** før du kobler den til igjen.
-      **Forventet:** opptaksoverlegget blir stående med en
+      **Forventet:** opptaksbildet blir stående med en
       gjenkoblingsstripe (ikke en feilmelding), og når enheten kobles til
       igjen fortsetter samme opptak — ÉN fil etterpå, ingen splitt. Ingen
       system-varsel underveis: dette er en advarsel,
@@ -207,7 +207,7 @@ En Fail er et funn selv om du ikke har rigget noe ennå: noter den mot punktet i
       gudstjeneste). Stopp, og spill av fila.
       **Forventet:** ingen manglende bilder eller frysninger, og bilde og lyd
       i takt helt til slutten (klapp i begynnelsen og slutten, og se at lyden
-      treffer). Opptaksoverlegget viser ikke at enkoderen sakker akterut.
+      treffer). Opptaksbildet viser ikke at enkoderen sakker akterut.
       Eierbeslutning 2026-10-04: robusthet foran kvalitet, så litt mykere
       bilde ved lav bitrate er riktig pris, men tapte bilder eller drift er
       et funn. Denne sjekken gjelder opptaket; en eksport i Redigering har
@@ -276,13 +276,13 @@ En Fail er et funn selv om du ikke har rigget noe ennå: noter den mot punktet i
 
 - [ ] **(c3a) Den native videoøkta med ekte kamera, og `kill -9` midt i (C3a, `ombygging/c3a-videospor`).** Bevist i C3a med SYNTETISK bilde og lyd (WAV + MKV per fragment, én mp4, manifestet lister begge, `kill -9` av appen — og av appen OG koderen — gjenopprettet til mp4 med hele lyden, dropp-telleren øker når køen tvinges full). IKKE bevist: ekte kamera — terminalen hadde fortsatt ikke kameratilgang (`NotDetermined`) da økta ble kjørt. Gjør (c1a) først. **Gjør 1 (kamera, syntetisk lyd):** kjør `SUNDAYREC_REAL_CAMERA=FaceTime cargo test -p sundayrec --lib real_camera_killed -- --ignored --nocapture` fra repoet. **Forventet:** testen går grønt og skriver `kill -9 … wav ~4 s → mp4 video ~3,5 s, audio ~4 s` (videoen slutter inntil ≈0,5 s før lyden: konformerens beslutningsvindu). **Gjør 2 (hele appen):** start appen (siden C3b går alle videoopptak gjennom den native motoren — bryteren `SUNDAYREC_NATIVE_VIDEO` er borte), ta opp 2 min med FaceTime-kameraet og ekte mikrofon, klapp i starten og slutten, stopp. **Forventet:** én mp4 der klappet er synkront (±1 bilde) i begge ender, og en egen lydfil hvis «behold ren lydfil» er på. **Pre-roll gjelder bare lydopptak.** Et videoopptak får ingen pre-roll: video-pre-roll er ikke planlagt (VIDEOMOTOR §C3, M3R #8; `plan_preroll_harvest` gir ingenting når opptaket har kamera, låst av testen `a_video_session_never_harvests`). Ikke let etter «lyd og svart bilde» de første sekundene, og ikke rapporter manglende pre-roll på video som et funn. Gjenta, men `kill -9` appen etter 1 min og start den igjen: opptaket kommer tilbake som mp4 med bilde og hele lyden. **Rødt funn:** bildet driver fra lyden, svart bilde med et kamera som virker, lyd som mangler, eller en opptaksøkt som henger på «Stopper».
 
-- [ ] **(c3b) Ett videoopptak uten de gamle stiene (C3b, `ombygging/c3b-slett-gamle-stier`).** C3b slettet ffmpeg-fangsten; alt under er bevist i testene bortsett fra det som trenger et ekte kamera. **Gjør:** på Opptak, slå på «Ta med kamera» og velg FaceTime-kameraet. **Forventet:** kameralista viser de samme navnene som før (den leses nå fra den native kameralista), og kortet sier hva kameraet leverer («maks 1080p · 30 bilder i sekundet» e.l.) — ikke «fikk ikke spurt». Ta opp 1 min med klapp i start og slutt. **Forventet:** overlegget viser et levende bilde mens det tar opp (forhåndsvisnings-JPEG-en skrives nå av videosporets ffmpeg), én mp4 med bilde og synkront klapp, og en egen lydfil hvis «behold ren lydfil» er på. Kjør Diagnose etterpå: «Video» er testet og OK. Velg så et kamera som ikke er koblet til (trekk ut iPhone-en etter at du valgte den) og ta opp 20 s. **Forventet:** opptaket går som rent lydopptak (loggen sier «no camera matches the stored name — recording the sound only»), ikke svart video. **Rødt funn:** ingen bilde i overlegget med et kamera som virker, «fikk ikke spurt» om et kamera som virker, svart video der kameraet mangler, eller at opptaket ikke starter.
+- [ ] **(c3b) Ett videoopptak uten de gamle stiene (C3b, `ombygging/c3b-slett-gamle-stier`).** C3b slettet ffmpeg-fangsten; alt under er bevist i testene bortsett fra det som trenger et ekte kamera. **Gjør:** på Opptak, slå på «Ta med kamera» og velg FaceTime-kameraet. **Forventet:** kameralista viser de samme navnene som før (den leses nå fra den native kameralista), og kortet sier hva kameraet leverer («maks 1080p · 30 bilder i sekundet» e.l.) — ikke «fikk ikke spurt». Ta opp 1 min med klapp i start og slutt. **Forventet:** opptaksbildet viser et levende bilde mens det tar opp (forhåndsvisnings-JPEG-en skrives nå av videosporets ffmpeg), én mp4 med bilde og synkront klapp, og en egen lydfil hvis «behold ren lydfil» er på. Kjør Diagnose etterpå: «Video» er testet og OK. Velg så et kamera som ikke er koblet til (trekk ut iPhone-en etter at du valgte den) og ta opp 20 s. **Forventet:** opptaket går som rent lydopptak (loggen sier «no camera matches the stored name — recording the sound only»), ikke svart video. **Rødt funn:** ingen bilde i opptaksbildet med et kamera som virker, «fikk ikke spurt» om et kamera som virker, svart video der kameraet mangler, eller at opptaket ikke starter.
 
 - [ ] **(d3-mac) Lydstyrke under opptak og historikken, innebygd mikrofon (D3, Mac).**
       Ingen rigg trengs; ca. 8 minutter. Bruk en bygning med D3 (`npm run tauri dev`
       fra repoet, eller betaen når den er ute) og Macens innebygde mikrofon. 1. Start et opptak og snakk vanlig i 10 sekunder.
       **Forventet:** etter ca. 3 sekunder står linja «Lydstyrke −NN LUFS» under
-      toppmåleren i opptaksoverlegget, og tallet følger stemmen (snakker du
+      toppmåleren i opptaksbildet, og tallet følger stemmen (snakker du
       vanlig ligger det rundt −35 til −20 med innebygd mikrofon; roper du,
       stiger det; tier du, synker det mot −60 og lavere). Ingen varsel. 2. Stopp opptaket. **Forventet:** raden i Bibliotek viser «NN LUFS» ved
       siden av varigheten. Et opptak på under noen få sekunder viser ingen
@@ -295,7 +295,7 @@ En Fail er et funn selv om du ikke har rigget noe ennå: noter den mot punktet i
       mikseren dempet?», og når du går tilbake til vinduet står det samme som
       banner. Det kommer ikke igjen resten av opptaket (vent 5 minutter til). 4. **Kort stille parti.** Samme nivå, men skru opp inngangen igjen etter
       4 minutter. **Forventet:** aldri noe varsel. 5. Skru opp inngangen før et nytt opptak: **Forventet:** ingen varsel, og
-      lydstyrken i overlegget går tilbake til normalt nivå.
+      lydstyrken i opptaksbildet går tilbake til normalt nivå.
       **Rødt funn:** varsel før 5 minutter, flere varsler i ett opptak, varsel
       på et normalt opptak, lydstyrketall som står stille mens du snakker, eller
       xrun-tall over null i loggen/`last-recording.json` som ikke var der uten D3
@@ -305,7 +305,7 @@ En Fail er et funn selv om du ikke har rigget noe ennå: noter den mot punktet i
       punktet som viser at terskelen på −40 LUFS er riktig for DERE, ikke bare
       for en innebygd mikrofon. Bruk flerkanalskortet og mikseren dere
       faktisk tar opp fra, med kanalvalget (A3) satt som på en vanlig søndag. 1. **Normalt opptak først.** Mikseren som vanlig; ta opp 10 minutter
-      med tale og en sang. **Noter** lydstyrketallet i overlegget under tale
+      med tale og en sang. **Noter** lydstyrketallet i opptaksbildet under tale
       og under sang, og det integrerte tallet i Bibliotek etterpå.
       **Forventet:** tale rundt −30 til −18 LUFS, aldri under −40 over lengre
       tid, og ingen varsel. Står normal tale her under −40, er terskelen for
@@ -327,12 +327,12 @@ En Fail er et funn selv om du ikke har rigget noe ennå: noter den mot punktet i
       ikke å påvirke xrun-tallet i CI (se PR-en); her beviser vi det på kortet.
       **Rødt funn:** ingen varsel på et dempet opptak, varsel på et normalt
       opptak, flere varsler, xrun-tall som stiger med D3, eller et lydstyrketall
-      i overlegget som ikke svarer til hva kanalene faktisk gir.
+      i opptaksbildet som ikke svarer til hva kanalene faktisk gir.
 
 ## Windows-boksen
 
 - [ ] **(c3b-win-sync) Bildets fangsttid på Windows (M3R #5).** Før var bildene stemplet ved _ankomst_; nå brukes kameraets samplingstid (`FrameStamper`). **Gjør:** USB-webkamera (helst også et opptakskort/HDMI og et virtuelt kamera), start et opptak med loggen åpen (`%LOCALAPPDATA%\…\logs\sundayrec.log`) og finn `camera: frame time source` (`SampleTime`, `Anchored` eller `Arrival`, og `late_ms`). Ta opp 2 min med skarpt klapp (hendene foran kameraet, mikrofonen ved siden) i start og slutt; åpne mp4-en bilde for bilde og mål avstanden fra klappets lydtopp til bildet der hendene møtes. Gjør det samme på en bygning FØR fiksen (v0.26.0-beta.1) hvis du har en. **Forventet:** forskyvning innenfor ±1 bilde (≤ ±33 ms), bildet ikke etter lyden; `SampleTime` på vanlige UVC-kameraer. **Meld tilbake:** forskyvning før/etter per kamera, og hvilken modus loggen viste. `Anchored` med klapp > 1 bilde etter lyden = kameraets faste forsinkelse må inn som konstant per kamera (si fra, tallet står i målingen). **Rødt funn:** bildet systematisk > 2 bilder bak lyden, eller forskyvning som vokser over 2 minutter.
-- [ ] **(c3b-win) Videoopptak på Windows går gjennom den native motoren (C3b).** Før C3b gikk et videoopptak på Windows gjennom ffmpeg med kameraet via DirectShow og lyden fra cpal i en pipe (eller DirectShow-lyd under «Klassisk»). Nå tar den native motoren lyden (WASAPI/ASIO) og leser kameraet med Media Foundation, og ffmpeg koder bare bildet (C0a-koderen). **Gjør:** USB-webkamera + USB-mikser, ta opp 5 min med klapp i start og slutt; gjenta med et ASIO-kort; gjenta med pre-roll på og «del opp» satt til 2 min. **Forventet:** én mp4 per del med synkront klapp (±1 bilde), levende bilde i overlegget, kamerakortet sier hva kameraet leverer (det sa «fikk ikke spurt» på Windows før C3b), Avansert har ingen «Opptaksmotor»-rad. Trekk USB-kameraet i 10 s midt i: lyden har ingen hull, bildet fryser/blir svart og kommer tilbake ved neste fragment (gjenkobling av kameraet midt i et fragment er C5). **Rødt funn:** lyd og bilde ute av synk, et opptak som ikke starter, eller hakkete lyd med kamera på (sammenlign CPU med (c0a)).
+- [ ] **(c3b-win) Videoopptak på Windows går gjennom den native motoren (C3b).** Før C3b gikk et videoopptak på Windows gjennom ffmpeg med kameraet via DirectShow og lyden fra cpal i en pipe (eller DirectShow-lyd under «Klassisk»). Nå tar den native motoren lyden (WASAPI/ASIO) og leser kameraet med Media Foundation, og ffmpeg koder bare bildet (C0a-koderen). **Gjør:** USB-webkamera + USB-mikser, ta opp 5 min med klapp i start og slutt; gjenta med et ASIO-kort; gjenta med pre-roll på og «del opp» satt til 2 min. **Forventet:** én mp4 per del med synkront klapp (±1 bilde), levende bilde i opptaksbildet, kamerakortet sier hva kameraet leverer (det sa «fikk ikke spurt» på Windows før C3b), Avansert har ingen «Opptaksmotor»-rad. Trekk USB-kameraet i 10 s midt i: lyden har ingen hull, bildet fryser/blir svart og kommer tilbake ved neste fragment (gjenkobling av kameraet midt i et fragment er C5). **Rødt funn:** lyd og bilde ute av synk, et opptak som ikke starter, eller hakkete lyd med kamera på (sammenlign CPU med (c0a)).
 
 - [ ] **(a4) Back-offen kuttes når mikseren settes inn igjen (A4).** Start et
       lydopptak på USB-mikseren (eller en USB-mikrofon), la det gå et minutt,
@@ -709,7 +709,7 @@ fra repoet. **Forventet:** «frames» rundt 300, null hull i intervallstatistikk
 Gjør det med FaceTime også (`--camera facetime`). Rødt funn her er C1c, ikke
 videomotoren.
 
-**Telleren `video.frames_dropped`.** Ingen sjekk under er grønn hvis overlegget
+**Telleren `video.frames_dropped`.** Ingen sjekk under er grønn hvis opptaksbildet
 viser merknaden «Kameraet henger litt etter, så noen bilder er hoppet over».
 Merknaden er laget for å være rolig, men et rigg-opptak på en frisk maskin skal
 ikke vise den. Står den der: noter koder, CPU-bruk og tallet i loggen
@@ -767,7 +767,7 @@ ikke vise den. Står den der: noter koder, CPU-bruk og tallet i loggen
       (`sundayrec` + `ffmpeg`). **Forventet:** lyden har ingen hull, bildet
       henger med (jevn 30 fps i fila: `ffprobe` med `-select_streams v` og
       `-show_entries stream=avg_frame_rate`), og **telleren står på 0**:
-      overlegget viser ingen merknad. Hvis merknaden dukker opp: det er
+      opptaksbildet viser ingen merknad. Hvis merknaden dukker opp: det er
       riktig oppførsel under overbelastning (kameraet droppet bilder, lyden
       er urørt), men noter hvor mye CPU som skulle til og hvor mange bilder
       loggen sier ble sluppet — det er tallet `video.frames_dropped` vil vise
@@ -794,22 +794,22 @@ during; … camera queue_dropped 0, longest gap …`. Begge tallene mellom 3 og
       kjør appen fra din egen terminalfane (kameratilgang): `npm run tauri dev`
       i repoet. Skru på «Ta med kamera», velg FaceTime og senere iPhone. 1. **Opptak-sida:** bildet kommer innen 1–2 s og beveger seg (~4 b/s;
       det er et lite bilde, ikke 30 fps). Slå «speilvend» av og på i
-      kamerakortet: bildet speilvendes umiddelbart. 2. **Start** et opptak med video. **Forventet:** overlegget kommer opp
+      kamerakortet: bildet speilvendes umiddelbart. 2. **Start** et opptak med video. **Forventet:** opptaksbildet kommer opp
       med bildet allerede i rammen. Ingen «Starter kamera…», ingen svart
       ruter, ingen pause. Bildet fortsetter å bevege seg hele opptaket
       (se også lampa ved kameraet: den slukkes aldri og tennes aldri på nytt). 3. **Stopp** (bekreft). **Forventet:** Opptak-sida har bildet med en
       gang, ingen 3 s venting. 4. **Fragmentgrense:** sett `SUNDAYREC_TEST_SPLIT_BYTES` lavt (se (w)) og
       ta opp et par minutter, eller trekk lydkabelen og sett den i igjen
-      (gjenoppkobling = nytt fragment). **Forventet:** bildet i overlegget
+      (gjenoppkobling = nytt fragment). **Forventet:** bildet i opptaksbildet
       stopper ikke ved grensen, og mp4-en har bilde på begge sider. 5. **Speilvending i fila:** ta opp 10 s med «speilvend» på og åpne fila.
       **Forventet:** bildet i fila er speilvendt akkurat som det du så i
-      overlegget. 6. **iPhone/Continuity:** dra ut og sett inn igjen kabelen midt i
+      opptaksbildet. 6. **iPhone/Continuity:** dra ut og sett inn igjen kabelen midt i
       visningen (C5a gjør gjenopprettingen: bildet fryser og kommer tilbake
       av seg selv innen noen sekunder uten at siden åpnes på nytt; se (v7) og
       (v8)).
       **Rødt funn:** bildet forsvinner (selv et blink) ved Start, Stopp eller
       fragmentgrense; kameralampa slukkes og tennes under et opptak; bildet i
-      overlegget er av et annet kamera enn det som ble tatt opp; speilvendingen
+      opptaksbildet er av et annet kamera enn det som ble tatt opp; speilvendingen
       er motsatt av fila.
 - [ ] **(v7) Kameraet kobler seg til igjen på samme id (C5a, ekte kamera, Mac).**
       Terminalen må ha kameratilgang; kjør i din egen terminalfane, fra repoet:
@@ -862,9 +862,9 @@ during; … camera queue_dropped 0, longest gap …`. Begge tallene mellom 3 og
       Kjøres av eieren: Claudes Bash har ikke kameratilgang. Bruk
       iPhone som Continuity-kamera (eller et USB-kamera) og en bygning med
       C5b (`npm run tauri dev` fra repoet, eller betaen når den er ute). 1. Innstillinger: velg kameraet, og slå på «Varsel på maskinen»-tillatelsen
-      for SundayRec i macOS (Systeminnstillinger → Varsler) om den ikke er det. 2. Start et opptak med video. Bildet i overlegget skal stå. 3. **Utfall:** lås iPhonen og legg den bort fra Macen (eller dra ut USB-kabelen).
+      for SundayRec i macOS (Systeminnstillinger → Varsler) om den ikke er det. 2. Start et opptak med video. Bildet i opptaksbildet skal stå. 3. **Utfall:** lås iPhonen og legg den bort fra Macen (eller dra ut USB-kabelen).
       **Forventet:** i løpet av noen sekunder står linja «Kameraet falt ut —
-      lyden tas fortsatt opp» i overlegget, og tidtakeren og lydmåleren går
+      lyden tas fortsatt opp» i opptaksbildet, og tidtakeren og lydmåleren går
       som før. Ingen alarm-banner. 4. **Gjenkobling før 60 s:** ta kameraet tilbake innen ~30 s.
       **Forventet:** linja forsvinner av seg selv når bildet er tilbake;
       **ingen** systemvarsel kom. 5. **Over 60 s:** gjør utfallet om igjen, men denne gangen **bytt til en
@@ -1182,12 +1182,12 @@ sett på ekte maskin ennå.
       tikker (eller en tonegenerator med tellende pip) i 7 minutter, rent
       lydopptak, på det vanlige lydkortet. **Forventet:** tre filer, og
       hullet mellom slutten av fil 1 og starten av fil 2 er null sampler (mål i
-      redigereren: tikkene fortsetter i samme takt over skjøten); ingen xrun-økning i
-      Diagnose. Windows: gjør det også med ASIO-kortet. **Rødt funn:** hørbart
+      redigereren: tikkene fortsetter i samme takt over skjøten); ingen nye
+      xruns i loggen. Windows: gjør det også med ASIO-kortet. **Rødt funn:** hørbart
       hull eller klikk ved skjøten, eller en fil som mangler.
 - [ ] **(x3) Bakgrunnslevering på en svak PC (X1).** Den tregeste Windows-PC-en
       dere har. Ta opp 60 minutter med deling hvert 5. minutt, mp3 (og én gang
-      mp4 med kamera). Se på `ring_overrun_samples` og xruns i Diagnose, og på
+      mp4 med kamera). Se på `ring_overrun_samples` og xruns i loggen, og på
       CPU og disk underveis. **Forventet:** ingen xruns og `ring_overrun_samples`
       = 0 mens delene leveres i bakgrunnen; alle deler leveres i rekkefølge og
       Stopp ferdigstiller uten at backstoppen (20 min, vokser per ventende

@@ -103,52 +103,6 @@ export function fixturesHonored(gate: FixtureGate): boolean {
   return gate.devBuild && gate.requested;
 }
 
-/** Where a command's answer came from. */
-export type CallSource = "invoke" | "fixture" | "fallback";
-
-/** Everything the precedence decision depends on. */
-export interface PrecedenceInput extends FixtureGate {
-  /** Does the installed fixture map own a key for this command? */
-  hasFixture: boolean;
-  /** Would the real backend answer this command? (Only consulted when the
-   *  fixture does not short-circuit.) */
-  invokeSucceeds: boolean;
-}
-
-/**
- * Whether a fixture short-circuits `invoke` for this command.
- *
- * This is the whole seam in one predicate: `true` means the wrapper returns the
- * canned answer and never touches Tauri.
- */
-export function fixtureWins(gate: FixtureGate, hasFixture: boolean): boolean {
-  return hasFixture && fixturesHonored(gate);
-}
-
-/**
- * The full precedence table, as one pure function — the thing the unit test
- * pins. Given the gate, whether a fixture exists, and whether the real command
- * would succeed: what does the caller actually get?
- */
-export function resolveSource(input: PrecedenceInput): CallSource {
-  if (fixtureWins(input, input.hasFixture)) return "fixture";
-  return input.invokeSucceeds ? "invoke" : "fallback";
-}
-
-/**
- * Whether the real `invoke` is attempted at all.
- *
- * Matters beyond tidiness: an attempted-and-rejected invoke is what feeds E2.4's
- * failure ring. A short-circuited one must not, or a fixtured browser boot would
- * fill the diagnostics panel with failures that never happened.
- */
-export function attemptsInvoke(
-  gate: FixtureGate,
-  hasFixture: boolean,
-): boolean {
-  return !fixtureWins(gate, hasFixture);
-}
-
 /** A fixture lookup result. Split from the value because `undefined` is a
  *  perfectly good canned answer for the many void commands. */
 export interface FixtureLookup {

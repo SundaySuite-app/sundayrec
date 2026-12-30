@@ -192,43 +192,8 @@ pub async fn claim_setting(pool: &SqlitePool, key: &str, value: &str) -> AppResu
     Ok(done.rows_affected() == 1)
 }
 
-/// [`claim_setting`] for `claim_key` and, in the SAME transaction, [`set_setting`]
-/// for `key`. `true` = the claim was won and both rows are written; `false` = the
-/// claim was already held, and NOTHING was written — not the claim, not `key`.
-/// A failure after the claim rolls the claim back with the rest, so a write that
-/// did not land does not use up the one chance.
-pub async fn claim_and_set_setting(
-    pool: &SqlitePool,
-    claim_key: &str,
-    key: &str,
-    value: &str,
-) -> AppResult<bool> {
-    let mut tx = pool.begin().await?;
-    let claimed = sqlx::query(
-        "INSERT INTO app_setting (key, value) VALUES (?1, '1')
-         ON CONFLICT(key) DO NOTHING",
-    )
-    .bind(claim_key)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected()
-        == 1;
-    if !claimed {
-        return Ok(false);
-    }
-    sqlx::query(
-        "INSERT INTO app_setting (key, value) VALUES (?1, ?2)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-    )
-    .bind(key)
-    .bind(value)
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(true)
-}
-
 /// All settings as `(key, value)` pairs, ordered by key for stable output.
+#[cfg(test)]
 pub async fn get_all_settings(pool: &SqlitePool) -> AppResult<Vec<(String, String)>> {
     let rows = sqlx::query("SELECT key, value FROM app_setting ORDER BY key")
         .fetch_all(pool)
@@ -265,7 +230,7 @@ pub struct RecordingRow {
     #[ts(type = "number | null")]
     pub byte_size: Option<i64>,
     pub created_at: f64,
-    /// Free-text user note (capped at [`NOTE_MAX_CHARS`] on write).
+    /// What the app says about the recording («Gjenopprettet …»).
     pub note: Option<String>,
     /// Integrated loudness (LUFS, BS.1770 gated) of the finished recording,
     /// measured while it was taken (D3). `None` = not measured: older rows,
@@ -274,10 +239,6 @@ pub struct RecordingRow {
     #[serde(default)]
     pub integrated_lufs: Option<f64>,
 }
-
-/// Maximum length of a recording note, in characters. Ports the Electron
-/// build's 4 KB cap; longer notes are truncated by [`update_recording_note`].
-pub const NOTE_MAX_CHARS: usize = 4096;
 
 /// Insert a recording. If `id` is empty a fresh UUID v7 is assigned; if
 /// `created_at` is 0 it is stamped with [`now_ms`]. Returns the stored row.
@@ -431,41 +392,6 @@ pub async fn set_recording_file_path(
         .execute(pool)
         .await?;
     Ok(r.rows_affected() > 0)
-}
-
-/// Delete every recording-history row. Used by the "clear history" action.
-/// ⚠️ Uten kaller siden V1/PR3, der `recordings_clear`-kommandoen gikk (ingen
-/// flate, ingen i18n-nøkkel, ingen shim-metode — en «tøm hele historikken» uten
-/// bekreftelsesdialog er ikke en funksjon, det er en IPC-dør). Beholdt som
-/// lager-primitiv med sin egen test; går den runden der `store` slankes, går
-/// denne med.
-pub async fn clear_recordings(pool: &SqlitePool) -> AppResult<()> {
-    sqlx::query("DELETE FROM recording").execute(pool).await?;
-    Ok(())
-}
-
-/// Set (or clear, with `None`) a recording's free-text note. The note is capped
-/// at [`NOTE_MAX_CHARS`] characters — longer input is truncated on a char
-/// boundary, matching the Electron build's 4 KB note limit. No-op if the id
-/// doesn't exist.
-pub async fn update_recording_note(
-    pool: &SqlitePool,
-    id: &str,
-    note: Option<String>,
-) -> AppResult<()> {
-    let capped = note.map(|n| {
-        if n.chars().count() > NOTE_MAX_CHARS {
-            n.chars().take(NOTE_MAX_CHARS).collect()
-        } else {
-            n
-        }
-    });
-    sqlx::query("UPDATE recording SET note = ?1 WHERE id = ?2")
-        .bind(&capped)
-        .bind(id)
-        .execute(pool)
-        .await?;
-    Ok(())
 }
 
 // ── Wake-failure / test-wake history ─────────────────────────────────────────
@@ -923,76 +849,6 @@ mod tests {
         assert_eq!(back.len(), 1);
         assert_eq!(back[0].id, stored.id);
         assert_eq!(back[0].note.as_deref(), Some("kun preken"));
-    }
-
-    #[tokio::test]
-    async fn update_note_round_trips_and_clears() {
-        let (pool, _d) = temp_pool().await;
-        let stored = insert_recording(&pool, sample("/tmp/n.mp3", 1.0))
-            .await
-            .unwrap();
-        assert_eq!(list_recordings(&pool).await.unwrap()[0].note, None);
-
-        update_recording_note(&pool, &stored.id, Some("dårlig lyd".to_string()))
-            .await
-            .unwrap();
-        assert_eq!(
-            list_recordings(&pool).await.unwrap()[0].note.as_deref(),
-            Some("dårlig lyd")
-        );
-
-        // Passing None clears the note again.
-        update_recording_note(&pool, &stored.id, None)
-            .await
-            .unwrap();
-        assert_eq!(list_recordings(&pool).await.unwrap()[0].note, None);
-
-        // Updating a missing id is a no-op, not an error.
-        update_recording_note(&pool, "nope", Some("x".to_string()))
-            .await
-            .unwrap();
-    }
-
-    #[tokio::test]
-    async fn update_note_caps_at_max_chars() {
-        let (pool, _d) = temp_pool().await;
-        let stored = insert_recording(&pool, sample("/tmp/big.mp3", 1.0))
-            .await
-            .unwrap();
-        // Use a multi-byte char to prove we cap on a char boundary, not bytes.
-        let long: String = "æ".repeat(NOTE_MAX_CHARS + 500);
-        update_recording_note(&pool, &stored.id, Some(long))
-            .await
-            .unwrap();
-        let back = list_recordings(&pool).await.unwrap();
-        let note = back[0].note.as_ref().expect("note present");
-        assert_eq!(note.chars().count(), NOTE_MAX_CHARS);
-        // A note at exactly the cap is stored verbatim.
-        let exact: String = "z".repeat(NOTE_MAX_CHARS);
-        update_recording_note(&pool, &stored.id, Some(exact.clone()))
-            .await
-            .unwrap();
-        assert_eq!(
-            list_recordings(&pool).await.unwrap()[0].note.as_deref(),
-            Some(exact.as_str())
-        );
-    }
-
-    #[tokio::test]
-    async fn clear_recordings_empties_the_table() {
-        let (pool, _d) = temp_pool().await;
-        insert_recording(&pool, sample("/tmp/a.mp3", 1.0))
-            .await
-            .unwrap();
-        insert_recording(&pool, sample("/tmp/b.mp3", 2.0))
-            .await
-            .unwrap();
-        assert_eq!(list_recordings(&pool).await.unwrap().len(), 2);
-
-        clear_recordings(&pool).await.unwrap();
-        assert!(list_recordings(&pool).await.unwrap().is_empty());
-        // Clearing an empty table is a no-op.
-        clear_recordings(&pool).await.unwrap();
     }
 
     #[tokio::test]

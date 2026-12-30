@@ -1,11 +1,11 @@
-// Invarianten `VuMeter` hviler på, skrevet der den gjelder.
+// Invarianten `StereoMeter` hviler på, skrevet der den gjelder.
 //
 // ## Regelen
 //
 // Rust EIER lydenheten. Når `start_recording` åpner den, stopper backenden
 // VU-strømmen selv — og en `start_vu` som kommer etterpå ber om nøyaktig den
 // enheten opptaket holder, midt i en gudstjeneste. Derfor: en måler som leser
-// den DELTE strømmen (`acquireVuFeed`, altså uten `source`) må kunne slås av,
+// den DELTE strømmen (`acquireVuFeed`, altså uten `live="recording"`) må kunne slås av,
 // og den må slås av mens det tas opp.
 //
 // `use-vu-word.ts` har regelen skrevet ned og bruker den (`active`);
@@ -21,7 +21,7 @@
 // målerne den vet om, og det er nøyaktig den trettende som glemmer prop-en.
 // Node-gaten har heller ingen DOM, så en montert måler finnes ikke å måle.
 //
-// En måler med `source` er UNNTAKET og skal ikke ha `off`: opptaksoverlegget
+// En måler med `live="recording"` er UNNTAKET og skal ikke ha `off`: opptaksoverlegget
 // leser motorens egen telemetri (`recording://levels`) og skal nettopp vise
 // noe MENS det tas opp. Vakten spør derfor bare de som deler strømmen.
 
@@ -49,17 +49,14 @@ function componentFiles(): string[] {
   return out;
 }
 
-/** Hvert `<VuMeter …/>`- og `<StereoMeter …/>`-element i en kilde, som råtekst
- *  (E3: den nye hvilemåleren deler den samme strømmen og samme regel). */
+/** Hvert `<StereoMeter …/>`-element i en kilde, som råtekst. */
 function vuMeterElements(source: string): string[] {
-  return [...source.matchAll(/<(?:VuMeter|StereoMeter)\b[\s\S]*?\/>/g)].map(
-    (m) => m[0],
-  );
+  return [...source.matchAll(/<StereoMeter\b[\s\S]*?\/>/g)].map((m) => m[0]);
 }
 
 const rel = (p: string): string => relative(REPO_ROOT, p);
 
-describe("VuMeter — hvert kallsted har tatt stilling til `off`", () => {
+describe("StereoMeter — hvert kallsted har tatt stilling til `off`", () => {
   it("vakten finner faktisk målerne", () => {
     // En vakt som ikke ser noen målere er grønn av tomhet, og ville forblitt
     // grønn gjennom hele den refaktoreringen som fjernet prop-en.
@@ -73,17 +70,15 @@ describe("VuMeter — hvert kallsted har tatt stilling til `off`", () => {
     const offenders: string[] = [];
     for (const file of componentFiles()) {
       for (const element of vuMeterElements(readFileSync(file, "utf8"))) {
-        // `source=` er unntaket: den måleren leser opptaksmotorens egen
-        // telemetri og skal vise noe mens det tas opp.
-        if (/\bsource=/.test(element)) continue;
-        // …og `live="recording"` er StereoMeters eget `source=`.
+        // Den som leser opptaksmotorens egen telemetri er unntaket: den skal
+        // vise noe mens det tas opp.
         if (/\blive="recording"/.test(element)) continue;
         if (!/\boff=/.test(element)) offenders.push(rel(file));
       }
     }
     expect(
       offenders,
-      "disse monterer en VuMeter på den delte VU-strømmen uten `off` — " +
+      "disse monterer en måler på den delte VU-strømmen uten `off` — " +
         "den ber da om lydenheten mens opptaket holder den " +
         "(se toppen av denne fila, og `use-vu-word.ts`)",
     ).toEqual([]);
