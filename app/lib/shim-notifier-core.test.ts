@@ -1,16 +1,14 @@
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+
+import { shimFiles } from "./shim-files.test-helper";
 
 import {
   createNotifierSlot,
   type ShimNotifier,
   type ShimToastKind,
 } from "./shim-notifier-core";
-
-const HERE = dirname(fileURLToPath(import.meta.url));
 
 /** A recording stand-in for the legacy renderer's toast/navigate/i18n trio. */
 function spyNotifier(tag: string) {
@@ -138,7 +136,7 @@ function codeOf(path: string): string {
 }
 
 describe("api-shim goes through the notifier seam", () => {
-  const code = codeOf(join(HERE, "api-shim.ts"));
+  const code = shimFiles().map(codeOf).join("\n");
 
   it("calls no legacy toast/navigate/translate function directly", () => {
     const offenders: string[] = [];
