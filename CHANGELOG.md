@@ -3,6 +3,31 @@
 Merkbare endringer for deg som bruker SundayRec. Eldre utgivelser enn v0.9.0 er
 dokumentert i [utgivelsene på GitHub](https://github.com/SundaySuite-app/sundayrec/releases).
 
+## v0.39.0 — feil rettet etter en full gjennomgang
+
+Hele appen er gått gjennom på nytt, og over tjue feil er rettet. Skjermene ser
+ut som før.
+
+- **Opptak.** Åpner ikke lydkortet når opptaket deles i en ny fil, prøver appen
+  igjen i stedet for å avslutte. Den bytter aldri til en annen mikrofon
+  underveis. Mislykkes den separate lydfila, får du lyden som WAV. Faller lyden
+  ut, faller nivåmåleren til bunn i stedet for å bli stående.
+- **Planlagte opptak.** Kan ikke planen leses når maskinen våkner, prøver appen
+  igjen innen et halvt minutt. Et kort opptak som alt var over da maskinen
+  våknet, meldes som tapt. Slår du Varsel av, kommer heller ikke påminnelsen.
+- **Kamera.** Kameralista viser ikke lenger et kamera som valgt før du har valgt
+  det. Kobler du til et kamera mens appen er åpen, dukker det opp i lista.
+- **Ledig plass.** «Plass til …» viser nå et lavere og riktig tall. Lyden tar mer
+  plass mens opptaket går, og video er regnet med.
+- **Bibliotek og papirkurv.** Papirkurven følger med når du bytter
+  opptaksmappe. Klippene følger opptaket når det slettes og gjenopprettes. Kan
+  ikke et opptak føres inn i biblioteket, prøver appen igjen og sier fra.
+- **Innstillinger.** «Prøv igjen» virker når innstillingene ikke kunne leses.
+- **Avspilling.** Et hopp eller et klipp går ikke lenger tapt når du endrer noe
+  i samme øyeblikk.
+- **Engelsk.** Notatene i biblioteket og «Neste opptak» i menylinja følger
+  språket.
+
 ## v0.38.0 — mindre tekst, ro når alt er bra
 
 Etter en gjennomgang av hver skjerm er mye forklarende tekst borte. Er alt i
