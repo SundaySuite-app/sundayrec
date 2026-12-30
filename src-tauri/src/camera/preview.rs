@@ -399,8 +399,6 @@ pub struct Preview {
     sink: Arc<Mutex<Option<Sink>>>,
     /// The adaptive rate ([`PreviewBrake`], decided by the worker).
     shared: Arc<Shared>,
-    /// The camera's own rate (the brake's target).
-    camera_fps: f64,
     join: Option<JoinHandle<()>>,
 }
 
@@ -568,7 +566,6 @@ impl Preview {
             counters,
             sink,
             shared,
-            camera_fps,
             join: Some(join),
         }
     }
@@ -610,11 +607,6 @@ impl Preview {
             round1(f64::from_bits(self.shared.fps_bits.load(Ordering::Relaxed))),
             self.shared.reduced.load(Ordering::Relaxed),
         )
-    }
-
-    /// The camera's own rate this preview was attached with.
-    pub fn camera_fps(&self) -> f64 {
-        self.camera_fps
     }
 
     /// Send the pictures somewhere else from now on (the page was reopened

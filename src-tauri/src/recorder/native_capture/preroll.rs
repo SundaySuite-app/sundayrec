@@ -104,9 +104,6 @@ pub struct PrerollSettings {
     /// mirror the main recorder (`Settings::resolved_sample_rate`) so the prepend
     /// concat is a clean `-c copy` — see `sundayrec_core::preroll`.
     pub sample_rate: Option<u32>,
-    /// Output channel count (1 = mono, 2 = stereo), derived from
-    /// [`Self::channel_mode`].
-    pub channels: u8,
     /// The recording's channel layout, for the route plan
     /// ([`crate::audio::asio::build_route_plan`]). The buffer MUST write the same
     /// layout the capture will, or the harvested clip is dropped by the concat's
@@ -162,10 +159,6 @@ pub fn preroll_settings_from(
     if audio_device_name.is_empty() {
         return None;
     }
-    let channels = match settings.channels {
-        sundayrec_core::settings::ChannelMode::Stereo => 2,
-        _ => 1,
-    };
     Some(PrerollSettings {
         audio_device_name,
         // Native by default (Auto → None), matching the main recorder. The dead
@@ -173,7 +166,6 @@ pub fn preroll_settings_from(
         // forced pre-roll to 48 kHz regardless of the device, mismatching a
         // native recording at the `-c copy` join (NEEDS-RICHARD §settings-sync).
         sample_rate: settings.resolved_sample_rate(),
-        channels,
         // The buffer routes channels itself, so it needs the SAME layout inputs
         // the recording's `RecordingOpts` carry.
         channel_mode: settings.channels,
@@ -1226,7 +1218,6 @@ mod tests {
         assert_eq!(p.channel_mode, ChannelMode::Stereo);
         assert_eq!(p.input_channel_l, Some(16));
         assert_eq!(p.input_channel_r, Some(17));
-        assert_eq!(p.channels, 2);
     }
 
     #[test]
@@ -1280,7 +1271,7 @@ mod tests {
         };
         let p = preroll_settings_from(&s).unwrap();
         assert_eq!(p.audio_device_name, "Soundcraft");
-        assert_eq!(p.channels, 2);
+        assert_eq!(p.channel_mode, ChannelMode::Stereo);
         assert_eq!(p.sample_rate, Some(44_100));
 
         // Default (Auto) → native (None), matching the main recorder. (The dead
@@ -1292,7 +1283,7 @@ mod tests {
             ..Default::default()
         };
         let np = preroll_settings_from(&native).unwrap();
-        assert_eq!(np.channels, 1);
+        assert_eq!(np.channel_mode, ChannelMode::MonoMix);
         assert_eq!(np.sample_rate, None, "Auto mode → native (no forced rate)");
     }
 
@@ -2210,7 +2201,6 @@ mod tests {
         PrerollSettings {
             audio_device_name: String::new(), // host default input
             sample_rate: None,                // Auto → device native
-            channels: 2,
             channel_mode: sundayrec_core::settings::ChannelMode::Stereo,
             input_channel_l: None,
             input_channel_r: None,

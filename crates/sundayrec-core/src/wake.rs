@@ -577,25 +577,6 @@ pub fn classify_win_error(msg: &str) -> WinErrorKind {
     }
 }
 
-/// The delta classification a test-wake applies once it observes a resume.
-/// `> 30 s` late ⇒ the wake fired too late to be useful. Port of the threshold
-/// in `wake.ts` `testWake`'s resume handler. (The resume *listening* is OS-level
-/// and lives in the shell / a later slice; this is the pure verdict.)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TestWakeVerdict {
-    Ok,
-    TooLate,
-}
-
-/// `delta_sec` = observed − scheduled, in seconds (negative = woke early).
-pub fn classify_test_wake_delta(delta_sec: i64) -> TestWakeVerdict {
-    if delta_sec > 30 {
-        TestWakeVerdict::TooLate
-    } else {
-        TestWakeVerdict::Ok
-    }
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 //   Wake-failure / test-wake history
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1161,14 +1142,6 @@ mod tests {
             classify_win_error("some other failure"),
             WinErrorKind::Error
         );
-    }
-
-    #[test]
-    fn test_wake_delta_threshold() {
-        assert_eq!(classify_test_wake_delta(10), TestWakeVerdict::Ok);
-        assert_eq!(classify_test_wake_delta(30), TestWakeVerdict::Ok);
-        assert_eq!(classify_test_wake_delta(31), TestWakeVerdict::TooLate);
-        assert_eq!(classify_test_wake_delta(-5), TestWakeVerdict::Ok); // woke early
     }
 
     #[test]

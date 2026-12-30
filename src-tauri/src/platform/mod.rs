@@ -104,9 +104,6 @@ pub fn spawn_orphan_reaper() {
     unix_imp::spawn_orphan_reaper();
 }
 
-pub(crate) static ORPHAN_GUARD: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
 #[cfg(windows)]
 mod imp {
     use std::sync::OnceLock;
@@ -175,7 +172,6 @@ mod imp {
             // ran twice, which the "call ONCE" contract forbids — and even
             // then the first job is the live one, so keeping it is right.
             let _ = JOB.set(job as isize);
-            super::ORPHAN_GUARD.store(true, std::sync::atomic::Ordering::Relaxed);
             tracing::info!("orphan-guard: process placed in kill-on-close Job Object");
         }
     }
@@ -218,7 +214,6 @@ mod imp {
             );
             return false;
         }
-        super::ORPHAN_GUARD.store(false, std::sync::atomic::Ordering::Relaxed);
         tracing::info!("orphan-guard: kill-on-close cleared — a child may now outlive us");
         true
     }
@@ -356,7 +351,6 @@ mod unix_imp {
             .spawn()
         {
             Ok(child) => {
-                super::ORPHAN_GUARD.store(true, std::sync::atomic::Ordering::Relaxed);
                 tracing::info!(reaper_pid = child.id(), "orphan-reaper: armed");
             }
             Err(e) => {

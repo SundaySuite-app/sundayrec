@@ -24,7 +24,7 @@
 //! | channel repair | `pan=` | `swap_channels`, `fill_left`, `fill_right`, `channel_volume`, native mono-mix | exact (`MonoMix` is `0.5*(L+R)` on both) |
 //! | high-pass | `highpass=f=F` (2 poles, Q 0.707) | `parametric_eq`, band 1 = High Pass | exact: same RBJ biquad, `f` and Q 0.707 |
 //! | EQ band | `equalizer=f:t=q:w=Q:g=G` | `parametric_eq`, one Peaking band each | exact: same RBJ peaking filter, `Q = w` |
-//! | denoise | `afftdn=nr=N:nf=F:tn=1` | `denoise` | `reduction = N` (at most [`DENOISE_MAX_DB`]). **`nf` is dropped**: filmcraft learns the floor itself. `threshold` and `smoothing` stay at filmcraft's defaults (6 dB, 50 %) |
+//! | denoise | `afftdn=nr=N:nf=F:tn=1` | `denoise` | `reduction = N`. **`nf` is dropped**: filmcraft learns the floor itself. `threshold` and `smoothing` stay at filmcraft's defaults (6 dB, 50 %) |
 //! | dereverb | `agate` expander, `threshold = -45+15s`, `ratio = 1.5+1.5s` | `dereverb` | `amount = 100*s`, **`rt60 = 0.4 s`** (B2b, see below). A different algorithm (spectral, not a level expander) |
 //! | gate | `agate=threshold:ratio:attack:release` | `gate` | `threshold`, `ratio`, `attack`, `release` carried over. `range = 24.2 dB` (agate's default `range=0.06125`), `hold = 0 ms` (agate has none) |
 //! | compressor | `acompressor=threshold:ratio:attack:release:makeup` | `compressor` | ratio, attack, release and makeup carried over; **`threshold` lowered by [`COMPRESSOR_DETECTOR_OFFSET_DB`] = 3 dB** (B2b, see below). `knee = 9.0 dB` (acompressor's default 2.828 linear = 9.03 dB), `detector = RMS` (acompressor's default) |
@@ -164,10 +164,6 @@ const ACOMPRESSOR_DEFAULT_KNEE_DB: f32 = 9.03;
 pub const COMPRESSOR_DETECTOR_OFFSET_DB: f64 = 3.0;
 /// Lowest threshold filmcraft's compressor accepts, dB.
 const FILMCRAFT_COMP_MIN_DB: f64 = -60.0;
-/// The most `reduction` the de-noise stage is given: filmcraft's own default,
-/// 12 dB. A held note loses exactly what the floor loses (module docs), so this
-/// is "mild" until B3a can tell a held note from a floor.
-pub const DENOISE_MAX_DB: f64 = 12.0;
 /// The de-reverb's assumed reverb time, seconds (filmcraft's default is 0.8).
 /// Measured in B2b: a shorter decay model leaves held notes alone (module docs).
 const DEREVERB_RT60_S: f32 = 0.4;

@@ -189,7 +189,6 @@ pub async fn reset_stale_sending(pool: &SqlitePool) -> AppResult<u64> {
 mod tests {
     use super::*;
     use crate::db::store::open_pool;
-    use sundayrec_core::telemetry::queue::queue_status;
 
     async fn temp_pool() -> (SqlitePool, tempfile::TempDir) {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -317,21 +316,5 @@ mod tests {
         let back = load_queue(&pool).await.unwrap();
         assert!(back.iter().all(|e| e.status == TelemetryStatus::Pending));
         assert_eq!(reset_stale_sending(&pool).await.unwrap(), 0);
-    }
-
-    #[tokio::test]
-    async fn the_status_line_reads_back_from_storage() {
-        let (pool, _d) = temp_pool().await;
-        let mut failed = entry("a", 100);
-        failed.status = TelemetryStatus::Failed;
-        failed.last_error = Some("no route to host".into());
-        upsert_entry(&pool, &failed).await.unwrap();
-        upsert_entry(&pool, &entry("b", 200)).await.unwrap();
-
-        let s = queue_status(&load_queue(&pool).await.unwrap());
-        assert_eq!(s.pending, 1);
-        assert_eq!(s.failed, 1);
-        assert_eq!(s.oldest_at, Some(200));
-        assert_eq!(s.last_error.as_deref(), Some("no route to host"));
     }
 }

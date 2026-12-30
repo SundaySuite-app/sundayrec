@@ -37,8 +37,6 @@ pub mod seen;
 /// Native notifications during a take, when nobody is looking at the app.
 pub mod take;
 
-pub use sundayrec_core::notify::code;
-
 /// The event the renderer's `backend-warning` channel is mapped to. Follows the
 /// `scheme://name` convention every other Rust-emitted event uses
 /// (`recording://…`, `scheduler://…`, `tray://…`).

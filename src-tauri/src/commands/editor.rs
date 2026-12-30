@@ -866,12 +866,8 @@ pub async fn editor_delete_sidecar(
 //   - cleanup_temp  → den AUTOMATISKE `editor::startup_sweep` (E6.5) kjører i
 //                     `lib.rs`-oppsettet på hver oppstart.
 //
-// ⚠️ IMPLEMENTASJONENE i `crate::editor` (`probe_true_peak_db`, `probe_streams`,
-// `read_file_guarded`, `cleanup_temp_files`) står IGJEN, med testene sine. Det
-// er ikke en forglemmelse: `editor/mod.rs` er 5407 linjer, `cleanup_temp_files`
-// har fortsatt en levende kaller i `startup_sweep`, og kirurgi der er den samme
-// risikoen som fikk mastering-kvartetten (b4) til å bli stående. Det som lukkes
-// her er IPC-flaten. Å åpne en dør igjen er én `#[tauri::command]`-innpakning.
+// `cleanup_temp_files` lever videre bak `startup_sweep`. Implementasjonene til
+// de tre andre gikk ut i gjennomgangen 2026-12; de ligger i git.
 
 /// Get the «Etter» listening ready in the background: measure the programme of this request
 /// (the same request as `editor_listen_chain`, the same cache key) so the first «Etter» finds the

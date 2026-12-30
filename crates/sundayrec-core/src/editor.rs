@@ -1374,46 +1374,6 @@ pub fn peaks_pipe_args(input_path: &str) -> Vec<String> {
 /// by this prefix.
 pub const PLAYBACK_PROXY_PREFIX: &str = "sundayrec-playback-proxy-";
 
-/// One-shot SAMPLE-peak probe over the ORIGINAL file: `volumedetect` into the
-/// null muxer. `volumedetect`'s `max_volume` is the highest raw PCM sample
-/// magnitude, not an oversampled ITU-R BS.1770 true-peak reading (that would be
-/// `ebur128=peak=true`) — "true-peak" here used to overstate what this measures.
-/// Used by the editor's Normalize when the loaded buffer is the 8 kHz waveform
-/// extract — peaks computed from that band-limited downmix under-read the real
-/// peak by several dB, so normalizing from them could push the EXPORT into
-/// clipping (the export always runs on the original).
-pub fn peak_probe_args(input_path: &str) -> Vec<String> {
-    [
-        "-nostdin",
-        "-hide_banner",
-        "-i",
-        input_path,
-        "-vn",
-        "-af",
-        "volumedetect",
-        "-f",
-        "null",
-        "-",
-    ]
-    .into_iter()
-    .map(String::from)
-    .collect()
-}
-
-/// Parse `volumedetect`'s `max_volume: -3.4 dB` line from an ffmpeg stderr
-/// blob. `None` when absent/unparseable — the caller falls back to its
-/// buffer-derived peaks rather than guessing.
-pub fn parse_max_volume_db(stderr: &str) -> Option<f64> {
-    const FIELD: &str = "max_volume:";
-    let pos = stderr.find(FIELD)?;
-    let tail = stderr[pos + FIELD.len()..].trim_start();
-    let token: String = tail
-        .chars()
-        .take_while(|c| c.is_ascii_digit() || *c == '-' || *c == '+' || *c == '.')
-        .collect();
-    token.parse::<f64>().ok().filter(|v| v.is_finite())
-}
-
 /// Whether a temp-dir entry name is a leftover playback-proxy m4a the startup sweep should
 /// remove. Mirrors [`crate::mastering::is_preview_temp_name`].
 pub fn is_playback_proxy_temp_name(name: &str) -> bool {
@@ -1729,34 +1689,6 @@ pub fn sidecar_path(dir: &str, stem: &str, sidecar: Sidecar) -> Option<String> {
 }
 
 // ── Inline-vs-stream file-size guard (P1 parity) ─────────────────────────────
-
-/// 100 MB — the editor reads a media file's bytes inline up to this size;
-/// anything larger the renderer streams via the ffmpeg peaks-extract path
-/// instead. Lowered from 400 MB: inline reads cross IPC as bytes AND decode to
-/// f32 PCM in the webview, so a near-limit file briefly held ~4× its size in
-/// renderer RAM (a ~1.6 GB spike at 400 MB → editor freeze / OOM). 100 MB keeps
-/// the spike bounded; 100 MB–4 h files take the low-memory 8 kHz extract path.
-pub const EDITOR_INLINE_LIMIT: u64 = 100 * 1024 * 1024;
-
-/// What `editor-read-file` should do for a file of `size` bytes:
-/// read it inline, or signal `{ tooLarge }` so the renderer streams it.
-/// Mirrors the `stat.size > EDITOR_INLINE_LIMIT` branch.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InlineDecision {
-    /// Small enough to return the bytes inline.
-    Inline,
-    /// Over the limit — return `{ tooLarge, size }` instead.
-    TooLarge,
-}
-
-/// Decide inline vs stream for a media file of `size` bytes.
-pub fn inline_decision(size: u64) -> InlineDecision {
-    if size > EDITOR_INLINE_LIMIT {
-        InlineDecision::TooLarge
-    } else {
-        InlineDecision::Inline
-    }
-}
 
 // ── Crashed-edit temp-file cleanup (P1 parity) ───────────────────────────────
 
@@ -3263,27 +3195,6 @@ mod tests {
     }
 
     #[test]
-    fn peak_probe_args_use_volumedetect_into_null() {
-        let a = peak_probe_args("/rec/sermon.flac");
-        let joined = a.join(" ");
-        assert!(joined.contains("-af volumedetect"));
-        assert!(joined.contains("-f null -"), "null muxer, no output file");
-        assert!(joined.contains("-vn"), "audio only");
-        assert!(a.contains(&"/rec/sermon.flac".to_string()));
-    }
-
-    #[test]
-    fn parse_max_volume_reads_the_volumedetect_line() {
-        let blob = "[Parsed_volumedetect_0 @ 0x1] n_samples: 192000\n\
-                    [Parsed_volumedetect_0 @ 0x1] mean_volume: -21.3 dB\n\
-                    [Parsed_volumedetect_0 @ 0x1] max_volume: -3.4 dB\n";
-        assert_eq!(parse_max_volume_db(blob), Some(-3.4));
-        assert_eq!(parse_max_volume_db("max_volume: 0.0 dB"), Some(0.0));
-        assert_eq!(parse_max_volume_db("no such line"), None);
-        assert_eq!(parse_max_volume_db("max_volume: n/a"), None);
-    }
-
-    #[test]
     fn playback_proxy_temp_name_recognises_only_its_own_files() {
         assert!(is_playback_proxy_temp_name(
             "sundayrec-playback-proxy-0192abc.m4a"
@@ -3541,18 +3452,6 @@ mod tests {
     }
 
     // ── inline-vs-stream guard ─────────────────────────────────────────────────────
-
-    #[test]
-    fn inline_decision_flips_at_limit() {
-        assert_eq!(inline_decision(0), InlineDecision::Inline);
-        assert_eq!(inline_decision(EDITOR_INLINE_LIMIT), InlineDecision::Inline);
-        assert_eq!(
-            inline_decision(EDITOR_INLINE_LIMIT + 1),
-            InlineDecision::TooLarge
-        );
-        // The lowered 100 MB limit: a 200 MB file now streams instead of OOM-risking.
-        assert_eq!(inline_decision(200 * 1024 * 1024), InlineDecision::TooLarge);
-    }
 
     // ── temp-file cleanup ──────────────────────────────────────────────────────────
 

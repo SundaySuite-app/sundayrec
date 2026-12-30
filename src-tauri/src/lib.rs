@@ -252,9 +252,6 @@ pub fn run() {
         // renderer polls. Compiles in every build; the network/install seam is
         // gated behind the `updater` feature (in `default`).
         .manage(update::UpdateEngine::new())
-        // P1 editor parity: the mastering-apply engine tracks in-flight jobs so
-        // the UI can cancel a long render by id. The pure JobRegistry inside is
-        // tested in core; the real ffmpeg children are held feature-on.
         // The export engine holds the ONE in-flight render so
         // `editor_cancel_export` can kill it. Compiles in every build; only the
         // spawn that fills it is feature-gated.
