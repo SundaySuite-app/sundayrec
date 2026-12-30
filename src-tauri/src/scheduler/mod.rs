@@ -1,7 +1,5 @@
-//! Scheduler engine (Fase 5.1) — the impure timer/trigger shell over the pure
-//! [`sundayrec_core::schedule`] decision core.
-//!
-//! Replaces the Electron `src/main/scheduler.ts` + node-schedule. The *decisions*
+//! Scheduler engine — the impure timer/trigger shell over the pure
+//! [`sundayrec_core::schedule`] decision core. The *decisions*
 //! (which weekday/time fires, the reminder/preflight lead offsets, what counts as
 //! "active now", which past occurrences are missed) all live in the core and
 //! carry the tests. This module owns only what can't be pure:
@@ -18,13 +16,10 @@
 //!     to the engine, so the manual path no longer depends on this module),
 //!   - firing native reminder/preflight notifications.
 //!
-//! ## ⚠️ TIMING/HARDWARE-UNVERIFIED
+//! ## Only a real machine can prove
 //!
-//! The supervisor's wall-clock timing and the recorder hand-off can only be
-//! validated on a real run (a clock ticking to a slot time, a mic attached). The
-//! logic it delegates to is fully unit-tested; the orchestration here is wired
-//! and compiles but has NOT been exercised against a live clock/device. Mac
-//! permission prompts (mic/notification) are also a runtime concern.
+//! That the machine wakes, that the clock reaches the slot, and that the sound
+//! card is there when it does. The steps are in `docs/RIG-DAY.md`.
 //!
 //! ## Honest gaps
 //!

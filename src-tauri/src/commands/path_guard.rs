@@ -13,16 +13,13 @@
 //! (canonicalisation is only used for the checks, which also catches symlink
 //! escapes into a denied directory).
 //!
-//! ## The policy vocabulary (E1.2)
+//! ## Which guard to use (E1.2)
 //!
-//! Every command that takes a path names WHICH of these it is, in its own
-//! doc-comment, via [`PathPolicy`]:
-//!
-//! | policy | means | typical caller |
+//! | guard | means | typical caller |
 //! |---|---|---|
-//! | [`PathPolicy::UserChosenRead`] | absolute, exists, not protected | a file the user picked in a native OPEN dialog |
-//! | [`PathPolicy::UserChosenWrite`] | absolute, no `..`, not protected, target may not exist | a destination the user picked in a native SAVE dialog |
-//! | [`PathPolicy::RecordingsRooted`] | must resolve INSIDE the configured save folder | anything a REMOTE party (a deep link) can name, and anything that leaves the machine |
+//! | [`checked_input_file`] | absolute, exists, not protected | a file the user picked in a native OPEN dialog |
+//! | [`checked_path`] | absolute, no `..`, not protected, target may not exist | a destination the user picked in a native SAVE dialog |
+//! | [`recordings_root`] + `starts_with` | must resolve INSIDE the configured save folder | anything a REMOTE party (a deep link) can name, and anything that leaves the machine |
 //!
 //! The tension the table resolves: settings export/import legitimately targets
 //! anywhere the user pointed a native dialog at, so pinning it to the recordings
@@ -31,7 +28,7 @@
 //! claim that one was shown, and these guards judge it only against the
 //! protected folders. So the settings profile no longer takes a path at all —
 //! `commands::settings` opens the dialog in Rust and holds the answer to the
-//! `UserChosen*` policy as defence in depth (finding A1). The commands that
+//! same guards as defence in depth (finding A1). The commands that
 //! still take a dialog's path from the renderer are listed in `SECURITY.md`.
 //! A deep link, by contrast, carries no user intent at all, so it gets the
 //! narrowest policy plus an explicit confirmation (see `commands::deeplink`).
@@ -189,8 +186,9 @@ pub(crate) fn identity(_path: &Path) -> Option<(u64, u64)> {
     None
 }
 
-/// [`deny_sensitive`] with the home folder passed in, so the tests can give it
-/// one without touching the process environment other tests read.
+/// Reject a path under a protected folder of `home`. The home folder is passed
+/// in, so the tests can give it one without touching the process environment
+/// other tests read.
 fn deny_sensitive_for_home(canonical: &Path, home: Option<&Path>) -> AppResult<()> {
     let Some(home) = home else {
         return Ok(());
@@ -291,10 +289,10 @@ pub(crate) fn checked_path_for_home(raw: &str, home: Option<&Path>) -> AppResult
     deny_sensitive_for_home(&canonical, home)
 }
 
-/// Reject a path carrying `..` components. Split out so the root-scoping guard
-/// can rely on the same rule: with `..` gone, a path's non-existent tail can
-/// only ever go DEEPER than its deepest existing ancestor, which is what makes
-/// [`checked_under_root`] sound for targets that do not exist yet.
+/// Reject a path carrying `..` components. With `..` gone, a
+/// path's non-existent tail can only ever go DEEPER than its deepest existing
+/// ancestor, which is what makes the checks sound for targets that do not exist
+/// yet.
 fn reject_traversal(path: &Path, raw: &str) -> AppResult<()> {
     if path.components().any(|c| matches!(c, Component::ParentDir)) {
         return Err(AppError::Validation(format!(

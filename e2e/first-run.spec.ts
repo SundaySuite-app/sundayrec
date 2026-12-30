@@ -115,7 +115,7 @@ test.describe("første gang", () => {
     await expect(bubble(page)).toHaveAttribute("data-step", "folder");
   });
 
-  test("hint 2 åpner lydarket med «Mer» og pulserer mappe-raden; hint 3 peker på kalenderen; «Ferdig» lagrer", async ({
+  test("hint 2 åpner lydarket og pulserer mappe-raden; hint 3 peker på kalenderen; «Ferdig» lagrer", async ({
     page,
   }) => {
     await boot(page, { fixtures: FIXTURES, settings: FRESH });

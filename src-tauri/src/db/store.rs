@@ -230,7 +230,7 @@ pub struct RecordingRow {
     #[ts(type = "number | null")]
     pub byte_size: Option<i64>,
     pub created_at: f64,
-    /// Free-text user note (capped at [`NOTE_MAX_CHARS`] on write).
+    /// What the app says about the recording («Gjenopprettet …»).
     pub note: Option<String>,
     /// Integrated loudness (LUFS, BS.1770 gated) of the finished recording,
     /// measured while it was taken (D3). `None` = not measured: older rows,

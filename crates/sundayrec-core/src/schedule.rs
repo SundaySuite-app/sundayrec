@@ -491,8 +491,7 @@ fn at_time(dt: NaiveDateTime, h: u32, m: u32) -> Option<NaiveDateTime> {
 //   Active-now (late-start) detection
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// [`slot_active_now`] for a whole slot: honours a one-off `date` and the
-/// `skip_dates` (a skipped holiday does not late-start).
+/// Whether [`slot_active_start`] finds an occurrence in progress.
 #[cfg(test)]
 pub fn slot_is_active_now(slot: &ScheduleSlot, now: NaiveDateTime, window_ms: i64) -> bool {
     slot_active_start(slot, now, window_ms).is_some()

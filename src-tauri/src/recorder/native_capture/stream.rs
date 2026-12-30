@@ -249,7 +249,10 @@ pub fn find_device_typed(host: &cpal::Host, name: &str) -> Result<cpal::Device, 
         })
 }
 
-/// [`find_device_exact`] with the failure's stable code. A miss is
+/// RECONNECT counterpart of [`find_device`]: open the input device named `name`
+/// and nothing that merely resembles it (case-insensitive, trimmed — see
+/// [`find_exact_device_match`]), instead of recording the rest of the service
+/// from a different microphone. A miss is
 /// `DeviceDisconnected` — "not back yet", transient — never `DeviceNotFound`,
 /// which the recovery policy treats as fatal.
 pub fn find_device_exact_typed(

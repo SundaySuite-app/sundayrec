@@ -12,7 +12,7 @@
 //! Every real ASIO call is `#[cfg(all(target_os = "windows", feature = "asio"))]`.
 //! On macOS/Linux, or when the feature is off, the functions return empty/`false`
 //! so the rest of the app reads identically on every platform and the recorder
-//! falls back to the existing dshow/WASAPI capture automatically. See
+//! falls back to the WASAPI capture. See
 //! `docs/BUILD_ASIO.md` for the Windows build env.
 //!
 //! ## Enumeration is not free — it LOADS drivers
@@ -25,7 +25,7 @@
 //!
 //! [`list_asio_devices`] is the ONE function that sweeps. Everything else reads
 //! its result: the picker's `list_audio_devices`, the recorder's
-//! [`is_asio_device`], [`list_asio_input_channels`]. Adding a second sweep
+//! [`is_asio_device`]. Adding a second sweep
 //! anywhere re-opens the finding.
 //!
 //! ## ⚠️ HARDWARE-UNVERIFIED
@@ -88,9 +88,7 @@ pub struct AsioDevice {
 
 /// How one OUTPUT channel is produced from the ASIO device's interleaved input
 /// frame. The cpal callback applies a `Vec<ChannelRoute>` per frame so the PCM it
-/// pushes into the pipe is ALREADY the recorded layout — ffmpeg then needs no
-/// `pan` filter (the dshow path's [`sundayrec_core::capture::channel_map_filter`]
-/// equivalent, done in the callback for lower latency).
+/// hands on is ALREADY the recorded layout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChannelRoute {
     /// Copy source channel `n` straight through.
@@ -101,8 +99,7 @@ pub enum ChannelRoute {
 
 /// Build the per-frame output routing for an ASIO capture from the recording's
 /// channel mode + the user's explicit L/R picks, clamped to the device's actual
-/// input-channel count. Pure + unit-tested; mirrors the dshow `pan` semantics in
-/// [`sundayrec_core::capture::custom_channel_map_filter`]/`channel_map_filter`:
+/// input-channel count. Pure + unit-tested:
 ///   - Stereo → two channels (custom L/R picks, else 0 & 1),
 ///   - MonoL/MonoR → one channel (the picked L resp. R, else 0/1),
 ///   - MonoMix → one channel averaging 0 & 1.
@@ -522,7 +519,7 @@ pub(crate) fn resolve_is_asio_device(
 }
 
 /// Whether `name` matches a currently-present ASIO device. Used by the recorder to
-/// decide whether to take the ASIO capture path or fall back to dshow/WASAPI.
+/// decide whether to take the ASIO capture path or fall back to WASAPI.
 /// Always `false` when ASIO is unavailable.
 ///
 /// Every caller — recording start, the capture bench, the pre-service capture

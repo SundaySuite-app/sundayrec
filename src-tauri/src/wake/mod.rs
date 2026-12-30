@@ -52,9 +52,7 @@
 //! The Electron `testWake` (schedule a near-future wake, *sleep the machine*, and
 //! measure the resume via `powerMonitor`) is NOT ported: Tauri has no built-in
 //! power-resume event, and sleeping the user's machine without a reliable resume
-//! signal is worse than not offering it. The pure verdict
-//! ([`sundayrec_core::wake::classify_test_wake_delta`]) is ready for when a
-//! power-monitor capability lands.
+//! signal is worse than not offering it.
 
 pub mod mac_read;
 pub mod plan;

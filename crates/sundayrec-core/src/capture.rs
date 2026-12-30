@@ -14,10 +14,7 @@
 //!   - **The audio-encode seam** ([`codec_for_extension`], [`audio_encode_args`]):
 //!     the ONE place extension → codec is decided, shared by the delivery
 //!     encode, concat, the separate audio file and the pre-roll prepend.
-//!   - **The channel maps** ([`channel_map_filter`], [`custom_channel_map_filter`]):
-//!     the routing the ASIO/cpal route plan is checked against.
-//!   - **The video-encoder argv** ([`push_video_encoder_args`],
-//!     [`push_video_encoder_args_with`]): encoder run, `-pix_fmt yuv420p`,
+//!   - **The video-encoder argv** ([`push_video_encoder_args_with`]): encoder run, `-pix_fmt yuv420p`,
 //!     constant frame rate and the C0b keyframe interval — used by the video
 //!     track and the editor export.
 //!   - **The camera-capability summary** ([`summarize_camera_capabilities`])
@@ -103,9 +100,8 @@ pub const RECORDING_VIDEO_CONTAINER: &str = "mp4";
 /// still fails on enough players to be the wrong default for a volunteer.
 pub const RECORDING_VIDEO_CODEC: crate::editor::VideoCodec = crate::editor::VideoCodec::H264;
 
-/// Whether the capture asks for the hardware encoder. Always — the builder
-/// itself gates it to macOS ([`push_video_encoder_args`] honours it only on
-/// `Platform::MacOS`; elsewhere software x264 is used), so "hardware where it
+/// Whether the capture asks for the hardware encoder. Always — which one this
+/// machine gets, if any, is decided in [`crate::video_encoder`] — so "hardware where it
 /// exists, software elsewhere" is one boolean rather than a per-machine
 /// setting. VideoToolbox is what keeps the live preview and the meters smooth
 /// while recording 1080p (software x264 pegged the CPU and made them lag).

@@ -345,7 +345,7 @@ impl Chain {
 
     /// The chain a mastering preset's `filters` string describes (the part
     /// before the level is set). The strings are the ones in
-    /// [`crate::mastering::master_presets`]; this reads them, it does not
+    /// [`crate::mastering::podcast_preset`]; this reads them, it does not
     /// replace them. Understands exactly what those strings use (`highpass`,
     /// `equalizer`, `acompressor`) and fails loudly on anything else, so a
     /// future edit of a preset cannot silently lose a stage.

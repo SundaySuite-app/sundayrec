@@ -77,12 +77,12 @@
 //! argv-building is delegated to the (tested) core; only the spawn + the
 //! mechanical output→core handoff live here. See docs/SMOKE-TEST.md §9.
 
+#[cfg(any(feature = "editor", test))]
+use crate::error::AppError;
+use crate::error::AppResult;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use ts_rs::TS;
-
-use crate::error::AppError;
-use crate::error::AppResult;
 
 mod export_journal;
 pub mod listen;
@@ -1185,8 +1185,7 @@ where
 
 /// Abort the in-flight export. Returns whether a render was actually killed.
 /// Compiles in both feature states — the slot is empty in the default build, so
-/// even there this answers a calm "nothing to cancel" rather than erroring
-/// (same idiom as [`master_cancel`]).
+/// even there this answers a calm "nothing to cancel" rather than erroring.
 ///
 /// The flag is raised EITHER WAY. Between an export's passes the child slot is
 /// legitimately empty (probe / parse / jingle-duration awaits), and a cancel
