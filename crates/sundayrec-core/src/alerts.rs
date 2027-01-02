@@ -956,8 +956,12 @@ mod tests {
         for (lang, raw) in catalogues {
             let json: serde_json::Value = serde_json::from_str(raw).expect("locale parses");
             for (alert, key) in pairs {
-                let want = json["recording"][key]
+                // On Windows the window shows the `…Win` wording where there
+                // is one (`nativeErrorSuffix`), so that is what must match.
+                let want = json["recording"][format!("{key}Win")]
                     .as_str()
+                    .filter(|_| cfg!(windows))
+                    .or_else(|| json["recording"][key].as_str())
                     .unwrap_or_else(|| panic!("{lang:?}: recording.{key} is missing"));
                 assert_eq!(
                     alert.template(lang),
