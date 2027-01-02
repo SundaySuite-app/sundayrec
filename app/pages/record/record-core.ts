@@ -46,6 +46,7 @@
  */
 
 import type { QualityReason } from "@legacy/bindings/QualityReason";
+import { currentOs, type Os } from "../../state/platform-core";
 import { DOT } from "@lib/ui/dot";
 
 import type { ChannelPair } from "../settings/decisions-core";
@@ -296,12 +297,27 @@ export const NATIVE_ERRORS: Record<string, string> = {
   camera_busy: "errorCameraBusy",
 };
 
-export function nativeErrorSuffix(code: string | null | undefined): string {
+function catalogueSuffix(code: string | null | undefined): string {
   if (!code) return "errorUnknown";
   const hit = NATIVE_ERRORS[code];
   if (hit) return hit;
   console.warn("[record] ukjent feilkode fra motoren:", code);
   return "errorUnknown";
+}
+
+/** Sentences that name a settings path, and so have a Windows wording. */
+const WINDOWS_WORDING = new Set([
+  "errorPermission",
+  "errorStartTimeout",
+  "errorCameraPermission",
+]);
+
+export function nativeErrorSuffix(
+  code: string | null | undefined,
+  os: Os = currentOs(),
+): string {
+  const suffix = catalogueSuffix(code);
+  return os === "win" && WINDOWS_WORDING.has(suffix) ? `${suffix}Win` : suffix;
 }
 
 /**

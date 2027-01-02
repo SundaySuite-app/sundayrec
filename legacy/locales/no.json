@@ -85,6 +85,7 @@
         "savedMissing": "Kamera «{name}» ikke funnet — velg et annet",
         "starting": "Starter kamera…",
         "denied": "Kameratilgang nektet — sjekk Systeminnstillinger",
+        "deniedWin": "Kameratilgang nektet — sjekk Innstillinger → Personvern og sikkerhet → Kamera i Windows",
         "noResponse": "Kamera svarte ikke — er det i bruk av et annet program?"
       },
       "bigLabel": "Ta opp",
@@ -118,6 +119,7 @@
         "pairLabel": "Inngang {l} og {r}",
         "empty": "Finner ingen lydkilder",
         "emptyDesc": "Ikke engang maskinens egen mikrofon. Sjekk tilgangen under Systeminnstillinger → Personvern.",
+        "emptyDescWin": "Ikke engang maskinens egen mikrofon. Sjekk tilgangen i Windows: Innstillinger → Personvern og sikkerhet → Mikrofon.",
         "retry": "Søk igjen"
       },
       "folder": {
@@ -473,7 +475,7 @@
       "missedTitle": "{when} ble ikke tatt opp",
       "missedDesc": "Maskinen var av. Automatisk opptak krever at den står på eller i dvale.",
       "missedWhy": "Hva kan jeg gjøre?",
-      "missedHelp": "La maskinen stå på, eller la den sove — SundayRec vekker den selv ti minutter før opptaket. Er den slått helt av, er det ingenting som kan starte den. Sjekk også at «Start automatisk med maskinen» er på i kortet «Ta opp automatisk» på Opptak-siden, så appen er i gang igjen etter en omstart.",
+      "missedHelp": "La maskinen stå på, eller la den sove — SundayRec vekker den selv ti minutter før opptaket. Er den slått helt av, er det ingenting som kan starte den. Sjekk også at «Oppstart» (Start SundayRec når maskinen starter) er på på «Ta opp»-siden, så appen er i gang igjen etter en omstart.",
       "globalErrorTitle": "Noe gikk galt",
       "notifyOffTitle": "Systemvarsler er av",
       "notifyOffDesc": "Hvis et opptak mislykkes, får du ikke vite det. Slå på varsler for SundayRec.",
@@ -772,7 +774,7 @@
     "saveFailed": "Kunne ikke lagre innstillingen"
   },
   "error": {
-    "tryAgainHint": "Hvis problemet vedvarer, åpne Innstillinger → Hjelp og feilsøking og hent feilloggen, eller start programmet på nytt.",
+    "tryAgainHint": "Hvis problemet vedvarer, hent feilloggen (Innstillinger → Logg → Kopier logg), eller start programmet på nytt.",
     "ipcFailed": "Noe i bakgrunnen svarte ikke, så denne visningen kan være ufullstendig.",
     "settingsLoadFailed": "Kunne ikke lese innstillingene — viser standardinnstillinger. Endringer du gjør nå kan gå tapt.",
     "settingsLoadRetry": "Prøv igjen",
@@ -915,6 +917,7 @@
     "sigGood": "GOD",
     "sigWeak": "SVAK",
     "errorPermission": "Mikrofontilgang nektet — åpne Systeminnstillinger og gi tilgang",
+    "errorPermissionWin": "Mikrofontilgang nektet — åpne Innstillinger → Personvern og sikkerhet → Mikrofon i Windows og gi tilgang",
     "errorDeviceNotFound": "Lydkilden ble ikke funnet — sjekk USB-tilkoblingen",
     "errorNotReadable": "Lydkilden er i bruk av et annet program",
     "errorDeviceError": "Feil ved åpning av lydkilden — prøv å koble til på nytt",
@@ -927,17 +930,19 @@
     "errorFfmpegMissing": "Intern feil: opptaksbinær mangler — installer appen på nytt",
     "errorStuck": "Opptaket stoppet — ingen lyd fra lydkilden i 60 sekunder",
     "errorStartTimeout": "Opptaket kom ikke i gang i tide — sjekk at mikrofonen (og kameraet) er tilkoblet, og at SundayRec har tilgang under Systeminnstillinger → Personvern og sikkerhet",
-    "errorEngineExited": "Opptaksmotoren stoppet uventet — lyden fram til da er lagret. Start et nytt opptak, og hent feilloggen (Innstillinger → Hjelp og feilsøking) hvis det gjentar seg.",
+    "errorStartTimeoutWin": "Opptaket kom ikke i gang i tide — sjekk at mikrofonen (og kameraet) er tilkoblet, og at SundayRec har tilgang i Windows: Innstillinger → Personvern og sikkerhet",
+    "errorEngineExited": "Opptaksmotoren stoppet uventet — lyden fram til da er lagret. Start et nytt opptak, og hent feilloggen (Innstillinger → Logg → Kopier logg) hvis det gjentar seg.",
     "errorVideoCapture": "Kameraet leverte ikke bilde — lyden ble lagret og ligger i biblioteket. Sjekk kameratilkoblingen før du tar opp med video igjen.",
     "errorCameraFormat": "Kameraet støtter ikke valgt bilderate eller oppløsning — velg en annen videoinnstilling og prøv igjen.",
     "errorCameraPermission": "Kameratilgang nektet — åpne Systeminnstillinger og gi appen tilgang til kameraet",
+    "errorCameraPermissionWin": "Kameratilgang nektet — åpne Innstillinger → Personvern og sikkerhet → Kamera i Windows og gi tilgang",
     "errorCameraBusy": "Kameraet er i bruk av et annet program — lukk det (Teams, Zoom) og prøv igjen",
     "errorMux": "Lyd og bilde kunne ikke settes sammen — begge råfilene er beholdt i lagringsmappen, så ingenting er tapt.",
     "qualityAlarm": "ADVARSEL: Opptaket mangler lyd — fila inneholder {m} av {e} sekunder. Sjekk opptaket før du stoler på det.",
     "qualityReasons": "Årsak: {r}",
     "qualityAction": "Vis opptak",
     "errorInvalidOpts": "Ugyldige opptaksinnstillinger — start på nytt og prøv igjen",
-    "errorNoSaveFolder": "Lagringsmappen er ikke valgt — gå til Opptak-siden og velg i kortet «Hvor lagres opptakene?»",
+    "errorNoSaveFolder": "Lagringsmappen er ikke valgt — gå til «Ta opp»-siden, åpne «Lydkilde» og velg under «Hvor opptakene lagres»",
     "errorUnknown": "Noe gikk galt under opptak — sjekk at lydkilde og lagringsmappe er klare",
     "reconnectSecs": "s",
     "reconnecting": "Lydkilde frakoblet — kobler til på nytt",
@@ -962,7 +967,7 @@
   },
   "onboarding": {
     "promptTitle": "Send anonym bruksstatistikk?",
-    "promptDesc": "SundayRec kan sende anonym feil- og bruksstatistikk til SundaySuite for å forbedre appen. Frivillig, og du kan svare når som helst under Innstillinger → Oppdateringer og personvern.",
+    "promptDesc": "SundayRec kan sende anonym feil- og bruksstatistikk til SundaySuite for å forbedre appen. Frivillig, og du kan svare når som helst under Innstillinger → Anonym statistikk.",
     "rePromptTitle": "Vi spør deg om igjen",
     "rePromptDesc": "Du har svart på dette før, men vi spør på nytt for å være sikre på at svaret ditt gjelder det som deles nå: bare anonyme tellere og tekniske tall om opptakene (om lyd falt ut, hvor lenge og hva som feilet) — aldri lyd, navn, filer eller tekst. Det forrige svaret ditt er ikke lagt til grunn, verken som ja eller som nei, og ingenting sendes før du svarer her."
   },

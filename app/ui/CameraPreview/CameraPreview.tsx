@@ -33,8 +33,9 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 
-import { tDyn, tf } from "../../i18n";
+import { t, tDyn, tf } from "../../i18n";
 import { videoDevices, videoDevicesFailed } from "../../state/devices";
+import { currentOs } from "../../state/platform-core";
 import { settings } from "../../state/settings";
 import { CameraFrame, pictureClass, type FrameSlots } from "./CameraFrame";
 import { cameraFeed } from "./camera-feed";
@@ -274,5 +275,7 @@ function messageOf(
   if (key === "savedMissing") {
     return tf("app.record.camera.savedMissing", { name: savedName });
   }
+  if (key === "denied" && currentOs() === "win")
+    return t("app.record.camera.deniedWin");
   return tDyn("app.record.camera", key);
 }
