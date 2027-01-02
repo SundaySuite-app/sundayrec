@@ -1344,7 +1344,14 @@ pub(crate) struct SegmentEnv<'a> {
     /// reconnect segment that is merely slow must not end a session whose
     /// reconnect budget is untouched.
     pub reconnecting: bool,
+    /// When the current PART began (epoch ms): the split timer counts from
+    /// here, so a reconnect does not give the part a fresh full length.
+    pub part_started_ms: u64,
 }
+
+/// The least a segment runs before the split timer may fire, so a reconnect
+/// into an overdue part has its capture open before it is split.
+const SPLIT_MIN_REMAINDER: Duration = Duration::from_secs(15);
 
 /// The production sink: a real `AppHandle` plus the two pieces of session state
 /// the `state` payload carries. The state half goes through the engine's ONE
@@ -1451,6 +1458,10 @@ pub(crate) async fn run_native_segment(
         now_ms: &now_ms,
         free_bytes: &free_bytes,
         reconnecting: session.reconnect_count() > 0,
+        part_started_ms: session
+            .deliverables()
+            .last()
+            .map_or_else(now_ms, |d| d.started_at_ms),
     };
     let outcome =
         drive_native_segment(seg, &sink, &env, &ctx.opts, counters, stop_rx, stop_watch).await;
@@ -1547,7 +1558,13 @@ where
 
     // Split + auto-stop timers.
     let split_deadline = if opts.split_minutes > 0 {
-        Some(Duration::from_secs(u64::from(opts.split_minutes) * 60))
+        let length = Duration::from_secs(u64::from(opts.split_minutes) * 60);
+        let elapsed = Duration::from_millis((env.now_ms)().saturating_sub(env.part_started_ms));
+        Some(
+            length
+                .saturating_sub(elapsed)
+                .max(SPLIT_MIN_REMAINDER.min(length)),
+        )
     } else {
         None
     };
@@ -1796,6 +1813,12 @@ where
             }
             // 1 Hz UI byte counter (also mirrors into the supervisor's atomic).
             _ = progress_tick.tick() => {
+                // `auto_sleep` runs on the monotonic clock, which stands still
+                // while macOS sleeps: the deadline is a time of day, so ask it.
+                if auto_deadline.is_some_and(|d| (env.now_ms)() >= d) {
+                    seg.stop().await;
+                    break SegmentOutcome::AutoStop;
+                }
                 seg.poll_video();
                 let b = seg.bytes();
                 segment_bytes.store(b, Ordering::Relaxed);
@@ -2350,6 +2373,7 @@ mod tests {
             now_ms: &now,
             free_bytes: &free_fn,
             reconnecting,
+            part_started_ms: now(),
         };
         drive_native_segment(
             &mut rig.seg,
@@ -3036,6 +3060,95 @@ mod tests {
             SegmentOutcome::GracefulStop,
             "the silence stop was not cancelled when sound returned"
         );
+    }
+
+    /// F3: the machine sleeps mid-recording. The timer behind the auto-stop
+    /// stands still meanwhile; the time of day does not.
+    #[tokio::test(start_paused = true)]
+    async fn an_autostop_that_passed_during_sleep_stops_at_the_next_tick() {
+        let mut r = rig();
+        let (_stop_tx, mut stop_rx, w_tx, mut w_rx) = channels();
+        let clock = FakeClock::default();
+        clock.advance(1_000_000);
+        let handle = clock.handle();
+        r.tx.send(SegmentSignal::Writer(WriterEvent::Started))
+            .unwrap();
+        w_tx.send_replace(Some(handle.load(Ordering::Relaxed) + 3_600_000));
+        let sleeper = tokio::spawn({
+            let (handle, bytes) = (handle.clone(), Arc::clone(&r.bytes));
+            async move {
+                tokio::time::sleep(Duration::from_millis(2_500)).await;
+                // Two hours of wall clock, no monotonic time. The capture goes
+                // on as before, so the stuck watchdog has nothing to say.
+                handle.fetch_add(7_200_000, Ordering::Relaxed);
+                loop {
+                    bytes.fetch_add(4_096, Ordering::Relaxed);
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+            }
+        });
+        let began = tokio::time::Instant::now();
+        let opts = test_opts("/tmp/x.wav");
+        let out = drive(
+            &mut r,
+            &opts,
+            counters(),
+            Some(u64::MAX / 2),
+            handle,
+            &mut stop_rx,
+            &mut w_rx,
+        )
+        .await;
+        sleeper.abort();
+        assert_eq!(out, SegmentOutcome::AutoStop);
+        assert!(
+            began.elapsed() < Duration::from_secs(5),
+            "stopped after {:?}",
+            began.elapsed()
+        );
+    }
+
+    /// How long a segment of a part that began `part_age` ago runs before a
+    /// 30-minute split ends it.
+    async fn time_to_split(part_age: Duration) -> Duration {
+        let mut r = rig();
+        let (_stop_tx, mut stop_rx, _w_tx, mut w_rx) = channels();
+        r.tx.send(SegmentSignal::Writer(WriterEvent::Started))
+            .unwrap();
+        let mut opts = test_opts("/tmp/x.wav");
+        opts.split_minutes = 30;
+        let now_ms = 10_000_000u64;
+        let now = move || now_ms;
+        let free = || Some(u64::MAX / 2);
+        let env = SegmentEnv {
+            now_ms: &now,
+            free_bytes: &free,
+            reconnecting: true,
+            part_started_ms: now_ms - part_age.as_millis() as u64,
+        };
+        let began = tokio::time::Instant::now();
+        let out = drive_native_segment(
+            &mut r.seg,
+            &r.sink,
+            &env,
+            &opts,
+            counters(),
+            &mut stop_rx,
+            &mut w_rx,
+        )
+        .await;
+        assert_eq!(out, SegmentOutcome::Split);
+        began.elapsed()
+    }
+
+    /// F4: a reconnect does not give the part a fresh split length.
+    #[tokio::test(start_paused = true)]
+    async fn the_split_timer_counts_from_the_parts_start_across_reconnects() {
+        let left = time_to_split(Duration::from_secs(29 * 60)).await;
+        assert!((60..62).contains(&left.as_secs()), "{left:?}");
+        // Overdue: split soon, but only once the capture has had time to open.
+        let left = time_to_split(Duration::from_secs(45 * 60)).await;
+        assert!((15..17).contains(&left.as_secs()), "{left:?}");
     }
 
     /// Extending the auto-stop deadline while recording must re-pin the timer
@@ -4114,6 +4227,7 @@ mod tests {
                 now_ms: &now,
                 free_bytes: &free,
                 reconnecting: false,
+                part_started_ms: now(),
             };
 
             // Part 1 — the real runner, until the real forced split.
