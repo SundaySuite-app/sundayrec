@@ -981,12 +981,14 @@ fn part_has_sound(session: &RecordingSession) -> bool {
 }
 
 /// A reconnect came back at a different sample rate: take its `_rN` fragment out
-/// of the current deliverable and delete the file, so finalising that deliverable
-/// never joins audio of two rates. Only the first ms of the new capture are lost
+/// of the current deliverable and delete the file (and its picture, the `_rN.mkv`
+/// beside it), so finalising that deliverable never joins audio of two rates. Only the first ms of the new capture are lost
 /// (the session continues in a new deliverable right after).
 async fn discard_wrong_rate_fragment(session: &mut RecordingSession, path: &str) {
     if session.discard_last_reconnect_fragment().as_deref() == Some(path) {
         let _ = tokio::fs::remove_file(path).await;
+        let _ =
+            tokio::fs::remove_file(sundayrec_core::video_track::video_fragment_path(path)).await;
     }
 }
 
@@ -995,6 +997,29 @@ mod tests {
     use super::*;
 
     use crate::recorder::engine::tests::two_generations;
+
+    /// F5: the dropped `_rN` fragment takes its picture with it.
+    #[tokio::test]
+    async fn a_wrong_rate_fragment_is_deleted_with_its_video() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let primary = dir.path().join("sermon.wav").to_string_lossy().into_owned();
+        let mut session = RecordingSession::new(primary.clone(), 0);
+        let RecoveryDecision::Reconnect { next_segment, .. } = session.on_unexpected_exit(1, None)
+        else {
+            panic!("the first dropout reconnects");
+        };
+        let video = sundayrec_core::video_track::video_fragment_path(&next_segment);
+        for f in [&primary, &next_segment, &video] {
+            std::fs::write(f, b"x").unwrap();
+        }
+        discard_wrong_rate_fragment(&mut session, &next_segment).await;
+        assert!(!std::path::Path::new(&next_segment).exists());
+        assert!(
+            !std::path::Path::new(&video).exists(),
+            "the _r1.mkv was left"
+        );
+        assert!(std::path::Path::new(&primary).exists());
+    }
 
     /// M1R #4: the typed cause of a failed spawn survives to the reconnect
     /// loop (it used to be flattened to a string and read as "transient"), and
