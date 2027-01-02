@@ -205,8 +205,8 @@ export function HoldStop({
           class={styles.fill}
           data-holding={holding ? "true" : "false"}
           style={{
-            strokeDasharray: RING,
-            strokeDashoffset: RING * (1 - progress),
+            strokeDasharray: `${RING}px`,
+            strokeDashoffset: `${RING * (1 - progress)}px`,
           }}
         />
       </svg>

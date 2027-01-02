@@ -352,7 +352,8 @@ export function SlotEditor({
       ref={popRef}
       class={styles.pop}
       data-more={more ? "true" : undefined}
-      role="dialog"
+      // Preact's types don't list `dialog` for <form>; the attribute is unchanged.
+      role={"dialog" as never}
       aria-modal="false"
       aria-label={ref ? t("app.plan.editTitle") : t("app.plan.newTitle")}
       data-testid="plan-editor"

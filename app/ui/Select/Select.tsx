@@ -13,7 +13,7 @@
  * katalogen på kallstedet.
  */
 
-import type { JSX } from "preact";
+import type { TargetedEvent } from "preact";
 
 import styles from "./Select.module.css";
 
@@ -50,7 +50,7 @@ export function Select({
       aria-describedby={describedBy}
       data-testid={testId}
       class={styles.select}
-      onChange={(event: JSX.TargetedEvent<HTMLSelectElement>) =>
+      onChange={(event: TargetedEvent<HTMLSelectElement>) =>
         onChange(event.currentTarget.value)
       }
     >

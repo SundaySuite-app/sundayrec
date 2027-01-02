@@ -13,7 +13,7 @@
  * Brikken står i verktøyraden; glideren i raden (romslig vindu) og i «Lyd»-gardinet.
  */
 
-import type { JSX } from "preact";
+import type { TargetedEvent } from "preact";
 
 import { locale, t, tf } from "../i18n";
 import {
@@ -107,7 +107,7 @@ export function LevelSlider({ prefix = "editor" }: { prefix?: string }) {
         value={value}
         aria-labelledby={labelId}
         aria-valuetext={formatDb(value, sep) || undefined}
-        onInput={(event: JSX.TargetedEvent<HTMLInputElement>) =>
+        onInput={(event: TargetedEvent<HTMLInputElement>) =>
           set(Number(event.currentTarget.value))
         }
         onDblClick={() => set(0)}

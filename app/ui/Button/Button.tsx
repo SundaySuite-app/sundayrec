@@ -29,7 +29,7 @@
  * annen knapp i appen kan komme til å arve den.
  */
 
-import type { ComponentChildren, JSX } from "preact";
+import type { ComponentChildren, TargetedMouseEvent } from "preact";
 import { useId } from "preact/hooks";
 
 import styles from "./Button.module.css";
@@ -42,7 +42,7 @@ export interface ButtonProps {
   children?: ComponentChildren;
   variant?: ButtonVariant;
   size?: "md" | "lg";
-  onClick?: (event: JSX.TargetedMouseEvent<HTMLButtonElement>) => void;
+  onClick?: (event: TargetedMouseEvent<HTMLButtonElement>) => void;
   /** En skrivning eller en jobb er i gang — knappen tar ikke imot mer. */
   busy?: boolean;
   /** Av. Krever `disabledReason`; se toppen av fila. */

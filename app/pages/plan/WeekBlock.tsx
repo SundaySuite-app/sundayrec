@@ -1,6 +1,6 @@
 /** Én blokk i ukevisningen, og skyggen av en som blir laget. */
 
-import type { JSX } from "preact";
+import type { TargetedKeyboardEvent, TargetedPointerEvent } from "preact";
 import { t, tf } from "../../i18n";
 import { Icon } from "../../ui/Icon/Icon";
 import {
@@ -48,15 +48,12 @@ interface BlockProps {
   dragging: boolean;
   bad: boolean;
   onPointerDown: (
-    e: JSX.TargetedPointerEvent<HTMLElement>,
+    e: TargetedPointerEvent<HTMLElement>,
     seg: Segment,
     kind: Handle,
     el: HTMLElement,
   ) => void;
-  onKeyDown: (
-    e: JSX.TargetedKeyboardEvent<HTMLDivElement>,
-    seg: Segment,
-  ) => void;
+  onKeyDown: (e: TargetedKeyboardEvent<HTMLDivElement>, seg: Segment) => void;
 }
 
 export function Block({

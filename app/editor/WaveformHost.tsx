@@ -32,7 +32,7 @@
 
 import { effect } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
-import type { JSX } from "preact";
+import type { TargetedKeyboardEvent } from "preact";
 
 import { t, tf } from "../i18n";
 import {
@@ -312,9 +312,7 @@ function Handle({
     setKeepWindow(pending);
   };
 
-  const onKeyDown = (
-    event: JSX.TargetedKeyboardEvent<HTMLButtonElement>,
-  ): void => {
+  const onKeyDown = (event: TargetedKeyboardEvent<HTMLButtonElement>): void => {
     const step = event.shiftKey ? NUDGE_SEC * 5 : NUDGE_SEC;
     const target = (() => {
       switch (event.key) {
@@ -348,9 +346,7 @@ function Handle({
     moveTo(target);
   };
 
-  const onKeyUp = (
-    event: JSX.TargetedKeyboardEvent<HTMLButtonElement>,
-  ): void => {
+  const onKeyUp = (event: TargetedKeyboardEvent<HTMLButtonElement>): void => {
     if (HANDLE_KEYS.has(event.key)) flush();
   };
 

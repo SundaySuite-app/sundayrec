@@ -36,7 +36,7 @@
  * det som gjelder AKKURAT NÅ — og lagringen samles i `saveSettingsDebounced`.
  */
 
-import type { JSX } from "preact";
+import type { TargetedKeyboardEvent } from "preact";
 import type { ScheduleSlot } from "@legacy/bindings/ScheduleSlot";
 import {
   useEffect,
@@ -340,10 +340,7 @@ export function WeekView() {
 
   // ── Tastaturet ────────────────────────────────────────────────────────────
 
-  function onBlockKey(
-    e: JSX.TargetedKeyboardEvent<HTMLDivElement>,
-    seg: Segment,
-  ) {
+  function onBlockKey(e: TargetedKeyboardEvent<HTMLDivElement>, seg: Segment) {
     if (e.target !== e.currentTarget) return;
     const ref = { index: seg.occ.index, day: seg.occ.day };
     const occ = currentOccurrences().find((o) => sameRef(o, ref));

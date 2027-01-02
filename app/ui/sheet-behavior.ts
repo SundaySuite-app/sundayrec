@@ -27,8 +27,8 @@ const FOCUSABLE =
 export interface SheetBehaviorOptions {
   open: boolean;
   onClose: () => void;
-  sheet: RefObject<HTMLElement>;
-  initialFocus: RefObject<HTMLElement>;
+  sheet: RefObject<HTMLElement | null>;
+  initialFocus: RefObject<HTMLElement | null>;
   escapeBlocked?: () => boolean;
   /** Hvor fokus lander når arket lukkes, når det ikke er det som hadde det
    *  før (WebKit fokuserer ikke en knapp ved klikk). */

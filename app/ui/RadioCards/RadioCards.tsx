@@ -16,7 +16,7 @@
  * klikkflate uten at vi må syntetisere noe.
  */
 
-import type { JSX } from "preact";
+import type { TargetedEvent } from "preact";
 import { useId } from "preact/hooks";
 
 import { Chip } from "../Chip/Chip";
@@ -84,7 +84,7 @@ export function RadioCards({
               checked={selected}
               disabled={off}
               class={styles.input}
-              onChange={(event: JSX.TargetedEvent<HTMLInputElement>) => {
+              onChange={(event: TargetedEvent<HTMLInputElement>) => {
                 if (event.currentTarget.checked) onChange(option.value);
               }}
             />
