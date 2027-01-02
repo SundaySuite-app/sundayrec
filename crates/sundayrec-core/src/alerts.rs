@@ -336,10 +336,10 @@ impl AlertText {
 
             // ── SchedulerTaskBody ───────────────────────────────────────────
             (A::SchedulerTaskBody, L::No) => {
-                "Planleggeren har en vedvarende feil og kan gå glipp av planlagte opptak. Start appen på nytt; vedvarer det, bruk «Sjekk maskinen» under Innstillinger → Hjelp og feilsøking."
+                "Planleggeren har en vedvarende feil og kan gå glipp av planlagte opptak. Start appen på nytt; vedvarer det, hent loggen under Innstillinger → Logg → Kopier logg."
             }
             (A::SchedulerTaskBody, L::En) => {
-                "The scheduler has a persistent fault and may miss scheduled recordings. Restart the app; if it persists, use “Check this computer” under Settings → Help and troubleshooting."
+                "The scheduler has a persistent fault and may miss scheduled recordings. Restart the app; if it persists, get the log under Settings → Log → Copy log."
             }
 
             // ── TrashSweepTaskTitle ─────────────────────────────────────────
@@ -348,10 +348,10 @@ impl AlertText {
 
             // ── TrashSweepTaskBody ──────────────────────────────────────────
             (A::TrashSweepTaskBody, L::No) => {
-                "Den automatiske tømmingen av papirkurven har en vedvarende feil, så slettede opptak blir liggende og bruke plass. Start appen på nytt; vedvarer det, bruk «Sjekk maskinen» under Innstillinger → Hjelp og feilsøking."
+                "Den automatiske tømmingen av papirkurven har en vedvarende feil, så slettede opptak blir liggende og bruke plass. Start appen på nytt; vedvarer det, hent loggen under Innstillinger → Logg → Kopier logg."
             }
             (A::TrashSweepTaskBody, L::En) => {
-                "Automatic emptying of the trash has a persistent fault, so deleted recordings stay on disk and take up space. Restart the app; if it persists, use “Check this computer” under Settings → Help and troubleshooting."
+                "Automatic emptying of the trash has a persistent fault, so deleted recordings stay on disk and take up space. Restart the app; if it persists, get the log under Settings → Log → Copy log."
             }
 
             // ── QualityTaskRestarted ────────────────────────────────────────
@@ -535,22 +535,38 @@ impl AlertText {
 
             // ── RecordingStartTimeout (camera + microphone) ─────────────────
             (A::RecordingStartTimeout, L::No) => {
-                "Opptaket startet ikke i tide — sjekk at kamera/mikrofon er tilkoblet og at \
+                if cfg!(windows) {
+                    "Opptaket startet ikke i tide — sjekk at kamera/mikrofon er tilkoblet og at appen har tilgang (Windows: Innstillinger → Personvern og sikkerhet)."
+                } else {
+                    "Opptaket startet ikke i tide — sjekk at kamera/mikrofon er tilkoblet og at \
                  appen har tilgang (Systeminnstillinger → Personvern)."
+                }
             }
             (A::RecordingStartTimeout, L::En) => {
-                "The recording did not start in time — check that the camera/microphone are \
+                if cfg!(windows) {
+                    "The recording did not start in time — check that the camera/microphone are connected and that the app has access (Windows Settings → Privacy & security)."
+                } else {
+                    "The recording did not start in time — check that the camera/microphone are \
                  connected and that the app has access (System Settings → Privacy)."
+                }
             }
 
             // ── RecordingStartTimeoutMic (audio only) ───────────────────────
             (A::RecordingStartTimeoutMic, L::No) => {
-                "Opptaket startet ikke i tide — sjekk at mikrofonen er tilkoblet og at appen har \
+                if cfg!(windows) {
+                    "Opptaket startet ikke i tide — sjekk at mikrofonen er tilkoblet og at appen har tilgang (Windows: Innstillinger → Personvern og sikkerhet → Mikrofon)."
+                } else {
+                    "Opptaket startet ikke i tide — sjekk at mikrofonen er tilkoblet og at appen har \
                  tilgang (Systeminnstillinger → Personvern)."
+                }
             }
             (A::RecordingStartTimeoutMic, L::En) => {
-                "The recording did not start in time — check that the microphone is connected \
+                if cfg!(windows) {
+                    "The recording did not start in time — check that the microphone is connected and that the app has access (Windows Settings → Privacy & security → Microphone)."
+                } else {
+                    "The recording did not start in time — check that the microphone is connected \
                  and that the app has access (System Settings → Privacy)."
+                }
             }
 
             // ── RecordingDiskFull ───────────────────────────────────────────
@@ -578,10 +594,18 @@ impl AlertText {
             }
             // ── RecordingPermissionDenied ────────────────────────────────────
             (A::RecordingPermissionDenied, L::No) => {
-                "Mikrofontilgang nektet — åpne Systeminnstillinger og gi tilgang"
+                if cfg!(windows) {
+                    "Mikrofontilgang nektet — åpne Innstillinger → Personvern og sikkerhet → Mikrofon i Windows og gi tilgang"
+                } else {
+                    "Mikrofontilgang nektet — åpne Systeminnstillinger og gi tilgang"
+                }
             }
             (A::RecordingPermissionDenied, L::En) => {
-                "Microphone access denied — open System Settings and grant access"
+                if cfg!(windows) {
+                    "Microphone access denied — open Windows Settings → Privacy & security → Microphone and grant access"
+                } else {
+                    "Microphone access denied — open System Settings and grant access"
+                }
             }
             // ── RecordingDeviceBusy ──────────────────────────────────────────
             (A::RecordingDeviceBusy, L::No) => "Lydkilden er i bruk av et annet program",
@@ -602,10 +626,10 @@ impl AlertText {
             }
             // ── RecordingEngineExited ────────────────────────────────────────
             (A::RecordingEngineExited, L::No) => {
-                "Opptaksmotoren stoppet uventet — lyden fram til da er lagret. Start et nytt opptak, og hent feilloggen (Innstillinger → Hjelp og feilsøking) hvis det gjentar seg."
+                "Opptaksmotoren stoppet uventet — lyden fram til da er lagret. Start et nytt opptak, og hent feilloggen (Innstillinger → Logg → Kopier logg) hvis det gjentar seg."
             }
             (A::RecordingEngineExited, L::En) => {
-                "The recording engine stopped unexpectedly — the audio up to that point is saved. Start a new recording, and get the error log (Settings → Help and troubleshooting) if it happens again."
+                "The recording engine stopped unexpectedly — the audio up to that point is saved. Start a new recording, and get the error log (Settings → Log → Copy log) if it happens again."
             }
             // ── RecordingVideoCapture ────────────────────────────────────────
             (A::RecordingVideoCapture, L::No) => {
@@ -623,10 +647,18 @@ impl AlertText {
             }
             // ── RecordingCameraPermission ────────────────────────────────────
             (A::RecordingCameraPermission, L::No) => {
-                "Kameratilgang nektet — åpne Systeminnstillinger og gi appen tilgang til kameraet"
+                if cfg!(windows) {
+                    "Kameratilgang nektet — åpne Innstillinger → Personvern og sikkerhet → Kamera i Windows og gi tilgang"
+                } else {
+                    "Kameratilgang nektet — åpne Systeminnstillinger og gi appen tilgang til kameraet"
+                }
             }
             (A::RecordingCameraPermission, L::En) => {
-                "Camera access denied — open System Settings and give the app access to the camera"
+                if cfg!(windows) {
+                    "Camera access denied — open Windows Settings → Privacy & security → Camera and grant access"
+                } else {
+                    "Camera access denied — open System Settings and give the app access to the camera"
+                }
             }
             // ── RecordingCameraBusy ──────────────────────────────────────────
             (A::RecordingCameraBusy, L::No) => {
@@ -924,8 +956,12 @@ mod tests {
         for (lang, raw) in catalogues {
             let json: serde_json::Value = serde_json::from_str(raw).expect("locale parses");
             for (alert, key) in pairs {
-                let want = json["recording"][key]
+                // On Windows the window shows the `…Win` wording where there
+                // is one (`nativeErrorSuffix`), so that is what must match.
+                let want = json["recording"][format!("{key}Win")]
                     .as_str()
+                    .filter(|_| cfg!(windows))
+                    .or_else(|| json["recording"][key].as_str())
                     .unwrap_or_else(|| panic!("{lang:?}: recording.{key} is missing"));
                 assert_eq!(
                     alert.template(lang),

@@ -69,10 +69,10 @@ pub(super) async fn supervisor(
     // The last settings that read cleanly. A failed read must not become an
     // empty plan (the supervisor would then park with nothing to fire).
     let mut last_good: Option<Settings> = None;
-    // When the last group of events fired. The next enumeration starts from
-    // here, not from «now», so events that share that instant are not
-    // mistaken for the past (see `enumeration_base`).
-    let mut fired_through: Option<NaiveDateTime> = None;
+    // What the passes have dealt with. The enumeration starts from there, not
+    // from «now», so a start that came due between two passes — or events that
+    // share a fired instant — are not mistaken for the past.
+    let mut cursor = EventCursor::default();
     // A3: the armed wake layout is loaded (and read back) once per process.
     let mut wake_restored = false;
     loop {
@@ -88,9 +88,11 @@ pub(super) async fn supervisor(
         };
 
         if missed_check_owed {
-            match check_missed(&app, &pool).await {
+            let net_at = Local::now().naive_local();
+            match check_missed(&app, &pool, net_at).await {
                 Ok(missed) => {
                     missed_check_owed = false;
+                    cursor.net_ran(net_at);
                     if !missed.is_empty() {
                         tracing::info!("scheduler: missed-check reported {}", missed.len());
                     }
@@ -245,9 +247,9 @@ pub(super) async fn supervisor(
             }
         }
 
-        let mut events = upcoming_events(
+        let mut events = cursor.events(
             settings.active_slots(),
-            enumeration_base(now, fired_through),
+            now,
             settings.reminder_minutes,
             HORIZON_DAYS,
         );
@@ -338,8 +340,12 @@ pub(super) async fn supervisor(
                 timer_won,
                 "scheduler: overslept or resumed — running the missed-recording net"
             );
-            match check_missed(&app, &pool).await {
-                Ok(_) => net_ran = true,
+            let net_at = Local::now().naive_local();
+            match check_missed(&app, &pool, net_at).await {
+                Ok(_) => {
+                    net_ran = true;
+                    cursor.net_ran(net_at);
+                }
                 Err(e) => {
                     // Not run: whatever is due fires as usual (`net_ran` stays
                     // false), and a start that passed in the gap is asked for again
@@ -357,7 +363,7 @@ pub(super) async fn supervisor(
             // `fire_at` is `ev.at`, not the clock: after an oversleep
             // the clock is hours past a queue of stale events that the
             // missed-net has just dealt with, and what came due while
-            // firing is picked up by `enumeration_base`.
+            // firing is picked up by the cursor.
             let fire_at = ev.at;
             let mut stopped = false;
             for due in events_due(&events, fire_at) {
@@ -375,7 +381,7 @@ pub(super) async fn supervisor(
             }
             // Replaces the old 1 s FIRE_GUARD: nothing at or before
             // `fire_at` is enumerated again.
-            fired_through = Some(fire_at);
+            cursor.fired(fire_at);
         }
         // else: periodic re-check — recompute against the fresh clock.
     }

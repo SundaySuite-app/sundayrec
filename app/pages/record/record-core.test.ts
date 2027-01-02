@@ -425,3 +425,16 @@ describe("qualityReasonSuffix", () => {
     expect(qualityReasonSuffix("cosmic_rays")).toBeNull();
   });
 });
+
+describe("settings paths are worded for the machine they are read on", () => {
+  it("uses the Windows sentence on Windows only", () => {
+    expect(nativeErrorSuffix("device_permission_denied", "win")).toBe(
+      "errorPermissionWin",
+    );
+    expect(nativeErrorSuffix("camera_permission_denied", "win")).toBe(
+      "errorCameraPermissionWin",
+    );
+    expect(nativeErrorSuffix("start_timeout", "mac")).toBe("errorStartTimeout");
+    expect(nativeErrorSuffix("disk_full", "win")).toBe("errorDiskFull");
+  });
+});

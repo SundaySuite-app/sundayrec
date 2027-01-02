@@ -52,11 +52,11 @@ use sundayrec_core::plan_report::{
 
 use sundayrec_core::schedule::SlotOptions;
 use sundayrec_core::schedule::{
-    ActiveTrigger, CoveredWindow, MISSED_WINDOW_MS, STOP_SETTLE_MS, ScheduledEvent,
-    ScheduledEventKind, TriggerKind, active_within, enumeration_base, events_due,
-    fire_after_missed_net, late_start_already_covered, late_start_choice, minutes_until_stop,
-    missed_recordings, next_recording, planned_duration_minutes, scheduled_max_minutes,
-    upcoming_dates, upcoming_events,
+    ActiveTrigger, CoveredWindow, EventCursor, MISSED_WINDOW_MS, STOP_SETTLE_MS, ScheduledEvent,
+    ScheduledEventKind, TriggerKind, active_within, events_due, fire_after_missed_net,
+    late_start_already_covered, late_start_choice, minutes_until_stop, missed_recordings,
+    next_recording, planned_duration_minutes, scheduled_max_minutes, upcoming_dates,
+    upcoming_events,
 };
 
 use crate::db::Db;

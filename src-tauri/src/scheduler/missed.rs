@@ -19,6 +19,9 @@ pub struct MissedRecordingInfo {
 /// older occurrences that were missed. See the module header for the
 /// persistence gap.
 ///
+/// `now` is the caller's: the supervisor's cursor treats everything up to it as
+/// judged here, so the two must be the same instant.
+///
 /// The two halves pull in opposite directions after a crash, and both are right:
 /// late-starting a service already in progress is WANTED (the second half of the
 /// sermon is better than nothing), while reporting that same service as missed is
@@ -28,12 +31,12 @@ pub struct MissedRecordingInfo {
 pub async fn check_missed(
     app: &AppHandle,
     pool: &SqlitePool,
+    now: NaiveDateTime,
 ) -> AppResult<Vec<MissedRecordingInfo>> {
     // An unreadable plan is an ERROR, never an empty one: an empty plan answers
     // «nothing was missed», the caller believes the net ran, and the start it
     // should have made is skipped with nobody told.
     let settings = settings::load(pool).await?;
-    let now = Local::now().naive_local();
 
     // Late-start what is active right now. EVERY active trigger counts as
     // handled by this pass (its key goes into the dedup set below, so the missed

@@ -956,6 +956,98 @@ pub fn enumeration_base(now: NaiveDateTime, fired_through: Option<NaiveDateTime>
     }
 }
 
+/// How old the previous pass's watermark may be and still be enumerated from.
+/// The loop passes every 20 s near an event, so anything older means the
+/// process did not run (sleep, a wedge, a clock jump) and the late-start net
+/// (`check_missed`) is the one to judge what passed. Same bound as a fire
+/// anchor: a fire group that waited out a Stop→Start settle is not «old».
+pub const LOOKBACK_MAX_SECS: i64 = FIRE_ANCHOR_WINDOW_SECS;
+
+/// What the supervisor remembers between its passes, so that an event cannot
+/// fall between two of them.
+///
+/// [`upcoming_events`] lists only what is strictly AFTER the instant it is
+/// given. The loop used to give it «now»: a sleep that ended a few
+/// milliseconds before a start, followed by a settings read that ended after
+/// it, made the start roll to next week without a word. The cursor keeps the
+/// instant up to which everything has been dealt with, and what it was waiting
+/// for, and lists anything in between as overdue — to be fired now.
+#[derive(Debug, Clone, Default)]
+pub struct EventCursor {
+    /// When the last group of events fired (see [`enumeration_base`]).
+    fired_through: Option<NaiveDateTime>,
+    /// Nothing at or before this instant is left unfired.
+    seen_through: Option<NaiveDateTime>,
+    /// What the previous pass listed. `None` before the first pass.
+    awaited: Option<Vec<(NaiveDateTime, ScheduledEventKind)>>,
+}
+
+impl EventCursor {
+    /// The events for this pass, sorted as [`upcoming_events`] sorts them.
+    /// Entries at or before `now` are overdue and must be fired at once.
+    ///
+    /// An overdue entry is listed only when the previous pass was already
+    /// waiting for it: a time the volunteer has just typed in, or switched on
+    /// again, after it passed, is not a start that slipped between two passes.
+    pub fn events(
+        &mut self,
+        slots: &[ScheduleSlot],
+        now: NaiveDateTime,
+        reminder_min: i32,
+        horizon_days: i64,
+    ) -> Vec<ScheduledEvent> {
+        // A fire still anchors by the rules of `enumeration_base`, so nothing
+        // fired is listed again (the repeated autumn hour included).
+        let recent_fire = self
+            .fired_through
+            .filter(|f| enumeration_base(now, Some(*f)) == *f);
+        // A watermark AHEAD of the clock means the clock was set back: it says
+        // nothing about what is due now.
+        let seen = self
+            .seen_through
+            .filter(|s| *s <= now && (now - *s).num_seconds() <= LOOKBACK_MAX_SECS);
+        let base = match seen {
+            Some(s) => recent_fire.map_or(s, |f| f.max(s)),
+            None => recent_fire.unwrap_or(now),
+        };
+
+        let mut events: Vec<ScheduledEvent> = Vec::new();
+        if base < now {
+            events = upcoming_events(slots, base, reminder_min, horizon_days);
+            events.retain(|e| {
+                e.at <= now
+                    && self
+                        .awaited
+                        .as_ref()
+                        .is_none_or(|a| a.contains(&(e.at, e.kind)))
+            });
+        }
+        let overdue = !events.is_empty();
+        events.extend(upcoming_events(
+            slots,
+            base.max(now),
+            reminder_min,
+            horizon_days,
+        ));
+
+        self.seen_through = Some(if overdue { base } else { now });
+        self.awaited = Some(events.iter().map(|e| (e.at, e.kind)).collect());
+        events
+    }
+
+    /// Everything due at `fire_at` has been fired.
+    pub fn fired(&mut self, fire_at: NaiveDateTime) {
+        self.fired_through = Some(fire_at);
+        self.seen_through = Some(self.seen_through.map_or(fire_at, |s| s.max(fire_at)));
+    }
+
+    /// The late-start net has judged everything up to `at`: what passed before
+    /// it is its business, not an overdue event.
+    pub fn net_ran(&mut self, at: NaiveDateTime) {
+        self.seen_through = Some(at);
+    }
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 //   Missed-recording look-back + active-trigger detection
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1947,6 +2039,149 @@ mod tests {
                 .any(|e| e.kind == ScheduledEventKind::Start && e.at <= fired),
             "the 02:30 start already fired in the first pass: {ev:?}"
         );
+    }
+
+    // ── EventCursor: nothing falls between two passes ───────────────────
+
+    /// A cursor whose last pass was at `seen`, as the supervisor leaves it
+    /// before it sleeps.
+    fn cursor_waiting(seen: NaiveDateTime) -> (ScheduleSlot, EventCursor) {
+        let slot = sunday_slot();
+        let mut cursor = EventCursor::default();
+        cursor.events(std::slice::from_ref(&slot), seen, 0, 14);
+        (slot, cursor)
+    }
+
+    fn starts_at(events: &[ScheduledEvent]) -> Vec<NaiveDateTime> {
+        events
+            .iter()
+            .filter(|e| e.kind == ScheduledEventKind::Start)
+            .map(|e| e.at)
+            .collect()
+    }
+
+    #[test]
+    fn a_start_that_passed_five_ms_between_two_passes_is_still_due() {
+        let t = dt("2026-06-07 11:00");
+        let (slot, mut cursor) = cursor_waiting(t - Duration::milliseconds(15));
+        let now = t + Duration::milliseconds(5);
+        let events = cursor.events(std::slice::from_ref(&slot), now, 0, 14);
+        assert_eq!(events_due(&events, now)[0].kind, ScheduledEventKind::Start);
+        assert_eq!(events_due(&events, now)[0].at, t);
+        // Not fired (a settings change won the sleep): still due next pass.
+        let again = cursor.events(
+            std::slice::from_ref(&slot),
+            now + Duration::seconds(1),
+            0,
+            14,
+        );
+        assert_eq!(again[0].at, t);
+    }
+
+    #[test]
+    fn a_start_that_passed_while_the_settings_were_read_is_still_due() {
+        let t = dt("2026-06-07 11:00");
+        let (slot, mut cursor) = cursor_waiting(t - Duration::seconds(20));
+        let now = t + Duration::seconds(30);
+        let events = cursor.events(std::slice::from_ref(&slot), now, 0, 14);
+        assert_eq!(events[0].at, t);
+        // …and the next week is listed too, not replaced by the overdue one.
+        assert!(starts_at(&events).contains(&(t + Duration::days(7))));
+    }
+
+    #[test]
+    fn a_fired_start_is_never_listed_again() {
+        let t = dt("2026-06-07 11:00");
+        let (slot, mut cursor) = cursor_waiting(t - Duration::seconds(1));
+        let now = t + Duration::milliseconds(5);
+        cursor.events(std::slice::from_ref(&slot), now, 0, 14);
+        cursor.fired(t);
+        for later in [1, 20, 60, 190, 3000] {
+            let events = cursor.events(
+                std::slice::from_ref(&slot),
+                t + Duration::seconds(later),
+                0,
+                14,
+            );
+            assert_eq!(starts_at(&events), vec![t + Duration::days(7)], "{later}");
+        }
+        // The autumn hour: the clock goes back an hour right after the fire.
+        let (slot, mut cursor) = cursor_waiting(t - Duration::seconds(1));
+        cursor.events(std::slice::from_ref(&slot), t, 0, 14);
+        cursor.fired(t);
+        let events = cursor.events(
+            std::slice::from_ref(&slot),
+            t - Duration::minutes(59),
+            0,
+            14,
+        );
+        assert!(!starts_at(&events).contains(&t));
+    }
+
+    #[test]
+    fn a_clock_set_back_without_a_fire_loses_nothing() {
+        let t = dt("2026-06-07 11:00");
+        // The clock ran fast, past a start nobody was waiting for.
+        let (slot, mut cursor) = cursor_waiting(t + Duration::minutes(5));
+        let events = cursor.events(
+            std::slice::from_ref(&slot),
+            t - Duration::minutes(25),
+            0,
+            14,
+        );
+        assert_eq!(starts_at(&events), vec![t]);
+    }
+
+    #[test]
+    fn after_a_sleep_the_missed_net_owns_what_passed() {
+        let t = dt("2026-06-07 11:00");
+        let woke = t + Duration::minutes(40);
+        // The net ran: nothing before it is listed as overdue.
+        let (slot, mut cursor) = cursor_waiting(t - Duration::seconds(10));
+        cursor.net_ran(woke);
+        let events = cursor.events(
+            std::slice::from_ref(&slot),
+            woke + Duration::seconds(1),
+            0,
+            14,
+        );
+        assert_eq!(starts_at(&events), vec![t + Duration::days(7)]);
+        // Without it, a watermark that old is not trusted either.
+        let (slot, mut cursor) = cursor_waiting(t - Duration::seconds(10));
+        let events = cursor.events(std::slice::from_ref(&slot), woke, 0, 14);
+        assert_eq!(starts_at(&events), vec![t + Duration::days(7)]);
+    }
+
+    #[test]
+    fn a_time_added_after_it_passed_does_not_start() {
+        let t = dt("2026-06-07 11:00");
+        let mut cursor = EventCursor::default();
+        cursor.events(&[], t - Duration::minutes(1), 0, 14);
+        let slot = sunday_slot();
+        let events = cursor.events(
+            std::slice::from_ref(&slot),
+            t + Duration::seconds(30),
+            0,
+            14,
+        );
+        assert_eq!(starts_at(&events), vec![t + Duration::days(7)]);
+    }
+
+    /// Start-up: the net runs, then the first pass reads the settings. A start
+    /// in between belongs to neither unless the net's instant is the watermark.
+    #[test]
+    fn a_start_between_the_startup_net_and_the_first_pass_is_due() {
+        let t = dt("2026-06-07 11:00");
+        let mut cursor = EventCursor::default();
+        cursor.net_ran(t - Duration::milliseconds(40));
+        let slot = sunday_slot();
+        let events = cursor.events(
+            std::slice::from_ref(&slot),
+            t + Duration::milliseconds(40),
+            0,
+            14,
+        );
+        assert_eq!(events[0].at, t);
     }
 
     #[test]
