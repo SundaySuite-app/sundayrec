@@ -229,19 +229,18 @@ impl<R: Runtime> TrayController<R> {
         {
             tracing::debug!("tray: set_tooltip unavailable: {e}");
         }
-        // Template flag FIRST on macOS: the new image is then drawn with the
-        // right mode at once (a red frame drawn as a template would flash white).
-        #[cfg(target_os = "macos")]
-        if let Err(e) = self
-            .icon
-            .set_icon_as_template(menubar_is_template(&view.state))
-        {
-            tracing::warn!("tray: set_icon_as_template failed: {e}");
-        }
-        if let Some(image) = status_icon(app, &view.state)
-            && let Err(e) = self.icon.set_icon(Some(image))
-        {
-            tracing::warn!("tray: set_icon failed: {e}");
+        // Image and template flag in ONE call: the new image is drawn with the
+        // right mode at once (a red frame drawn as a template would flash
+        // white). Off macOS the templated call is the plain one.
+        if let Some(image) = status_icon(app, &view.state) {
+            let set = if menubar_is_template(&view.state) {
+                self.icon.set_icon_templated(Some(image))
+            } else {
+                self.icon.set_icon(Some(image))
+            };
+            if let Err(e) = set {
+                tracing::warn!("tray: set_icon failed: {e}");
+            }
         }
     }
 }
@@ -294,6 +293,12 @@ fn menubar_glyph(state: &TrayState) -> tauri::image::Image<'static> {
 #[cfg(target_os = "macos")]
 fn menubar_is_template(state: &TrayState) -> bool {
     menubar_tint(icon_for(state)).is_none()
+}
+
+/// Only macOS has template images.
+#[cfg(not(target_os = "macos"))]
+fn menubar_is_template(_state: &TrayState) -> bool {
+    false
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -468,11 +473,11 @@ pub fn install<R: Runtime>(app: &AppHandle<R>, state: &TrayState, lang: Lang) ->
         .on_menu_event(|app, event| handle_menu_event(app, event.id.as_ref()));
 
     if let Some(icon) = status_icon(app, state) {
-        builder = builder.icon(icon);
-    }
-    #[cfg(target_os = "macos")]
-    {
-        builder = builder.icon_as_template(menubar_is_template(state));
+        builder = if menubar_is_template(state) {
+            builder.icon_templated(icon)
+        } else {
+            builder.icon(icon)
+        };
     }
 
     let icon = builder.build(app)?;
