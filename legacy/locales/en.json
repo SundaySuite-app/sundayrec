@@ -85,6 +85,7 @@
         "savedMissing": "Camera “{name}” not found — choose another",
         "starting": "Starting camera…",
         "denied": "Camera access denied — check System Settings",
+        "deniedWin": "Camera access denied — check Windows Settings → Privacy & security → Camera",
         "noResponse": "Camera not responding — is another app using it?"
       },
       "bigLabel": "Record",
@@ -118,6 +119,7 @@
         "pairLabel": "Input {l} and {r}",
         "empty": "Can’t find any sound sources",
         "emptyDesc": "Not even the computer’s own microphone. Check access under System Settings → Privacy.",
+        "emptyDescWin": "Not even the computer’s own microphone. Check access in Windows Settings → Privacy & security → Microphone.",
         "retry": "Search again"
       },
       "folder": {
@@ -473,7 +475,7 @@
       "missedTitle": "{when} was not recorded",
       "missedDesc": "The computer was off. Automatic recording needs it on or asleep.",
       "missedWhy": "What can I do?",
-      "missedHelp": "Leave the computer on, or let it sleep — SundayRec wakes it ten minutes before the recording. If it is switched off completely, nothing can start it. Also check that “Start automatically with the computer” is on in the “Record automatically” card on the Record page, so the app is running again after a restart.",
+      "missedHelp": "Leave the computer on, or let it sleep — SundayRec wakes it ten minutes before the recording. If it is switched off completely, nothing can start it. Also check that “Startup” (Start SundayRec when the computer starts) is on on the Record page, so the app is running again after a restart.",
       "globalErrorTitle": "Something went wrong",
       "notifyOffTitle": "System notifications are off",
       "notifyOffDesc": "If a recording fails you will not be told. Turn on notifications for SundayRec.",
@@ -772,7 +774,7 @@
     "saveFailed": "Could not save the setting"
   },
   "error": {
-    "tryAgainHint": "If the problem persists, open Settings → Help and troubleshooting and get the error log, or restart the app.",
+    "tryAgainHint": "If the problem persists, get the error log (Settings → Log → Copy log), or restart the app.",
     "ipcFailed": "Something in the background did not respond, so this view may be incomplete.",
     "settingsLoadFailed": "Could not read the settings — showing defaults. Changes you make now may be lost.",
     "settingsLoadRetry": "Try again",
@@ -915,6 +917,7 @@
     "sigGood": "GOOD",
     "sigWeak": "WEAK",
     "errorPermission": "Microphone access denied — open System Settings and grant access",
+    "errorPermissionWin": "Microphone access denied — open Windows Settings → Privacy & security → Microphone and grant access",
     "errorDeviceNotFound": "Sound source not found — check the USB connection",
     "errorNotReadable": "The sound source is in use by another application",
     "errorDeviceError": "Error opening the sound source — try reconnecting it",
@@ -927,17 +930,19 @@
     "errorFfmpegMissing": "Internal error: the recording binary is missing — reinstall the app",
     "errorStuck": "Recording stopped — no audio from the sound source for 60 seconds",
     "errorStartTimeout": "The recording never got going — check that the microphone (and camera) are connected, and that SundayRec has access under System Settings → Privacy & Security",
-    "errorEngineExited": "The recording engine stopped unexpectedly — the audio up to that point is saved. Start a new recording, and get the error log (Settings → Help and troubleshooting) if it happens again.",
+    "errorStartTimeoutWin": "The recording never got going — check that the microphone (and camera) are connected, and that SundayRec has access under Windows Settings → Privacy & security",
+    "errorEngineExited": "The recording engine stopped unexpectedly — the audio up to that point is saved. Start a new recording, and get the error log (Settings → Log → Copy log) if it happens again.",
     "errorVideoCapture": "The camera delivered no picture — the audio was saved and is in the library. Check the camera connection before recording with video again.",
     "errorCameraFormat": "The camera does not support the chosen frame rate or resolution — pick another video setting and try again.",
     "errorCameraPermission": "Camera access denied — open System Settings and give the app access to the camera",
+    "errorCameraPermissionWin": "Camera access denied — open Windows Settings → Privacy & security → Camera and grant access",
     "errorCameraBusy": "The camera is in use by another program — close it (Teams, Zoom) and try again",
     "errorMux": "Audio and video could not be combined — both raw files were kept in the save folder, so nothing is lost.",
     "qualityAlarm": "WARNING: The recording is missing audio — the file holds {m} of {e} seconds. Check the recording before trusting it.",
     "qualityReasons": "Cause: {r}",
     "qualityAction": "Show recording",
     "errorInvalidOpts": "Invalid recording settings — restart and try again",
-    "errorNoSaveFolder": "No save folder has been chosen — go to the Record page and choose one in the “Where are recordings saved?” card",
+    "errorNoSaveFolder": "No save folder has been chosen — go to the Record page, open “Sound source” and choose under “Where recordings are saved”",
     "errorUnknown": "Something went wrong during recording — check that the sound source and save folder are ready",
     "reconnectSecs": "s",
     "reconnecting": "Audio source disconnected — reconnecting",
@@ -962,7 +967,7 @@
   },
   "onboarding": {
     "promptTitle": "Send anonymous usage statistics?",
-    "promptDesc": "SundayRec can send anonymous error and usage statistics to SundaySuite to improve the app. Optional, and you can answer any time under Settings → Updates and privacy.",
+    "promptDesc": "SundayRec can send anonymous error and usage statistics to SundaySuite to improve the app. Optional, and you can answer any time under Settings → Anonymous statistics.",
     "rePromptTitle": "We are asking you again",
     "rePromptDesc": "You have answered this before, but we are asking again to be sure your answer covers what is shared now: only anonymous counters and technical numbers about the recordings (whether audio dropped out, for how long, and what failed) — never audio, names, files or text. Your previous answer has not been assumed, neither as a yes nor as a no, and nothing is sent until you answer here."
   },

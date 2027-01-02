@@ -23,6 +23,7 @@ import {
   type AudioDeviceOption,
 } from "../../state/devices";
 import { reconcilePreroll } from "../../state/preroll";
+import { currentOs } from "../../state/platform-core";
 import { isRecording } from "../../state/recording";
 import { settings, type Settings } from "../../state/settings";
 import { Button } from "../../ui/Button/Button";
@@ -105,7 +106,11 @@ export function SheetSound() {
         <EmptyState
           testId="sound-empty"
           title={t("app.setup.sound.empty")}
-          description={t("app.setup.sound.emptyDesc")}
+          description={
+            currentOs() === "win"
+              ? t("app.setup.sound.emptyDescWin")
+              : t("app.setup.sound.emptyDesc")
+          }
           action={
             <Button
               variant="secondary"

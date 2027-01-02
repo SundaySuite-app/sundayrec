@@ -132,18 +132,36 @@ pub struct Rotation {
     pub path: PathBuf,
     /// The next deliverable's loudness meter (D3); the old one is parked.
     pub loudness: Option<Arc<LoudnessSlot>>,
-    /// Answered once the old file is FINAL (flushed, header patched, synced) —
-    /// only then may it be delivered — or at once when the switch failed.
+    /// Who owns `path`: taken by the writer before it touches the file, or by
+    /// a caller that gave up waiting (see [`RotationClaim`]).
+    pub claim: RotationClaim,
+    /// Answered as soon as the writer has switched (or could not).
     pub done: tokio::sync::oneshot::Sender<RotationOutcome>,
+}
+
+/// Decides, once, who may create the next part's file. The writer takes the
+/// claim before opening it; a caller whose wait ran out takes it to call the
+/// rotation off. Only one of them wins, so a caller that opens `path` itself
+/// can never truncate a file the writer is writing.
+#[derive(Debug, Clone, Default)]
+pub struct RotationClaim(Arc<AtomicBool>);
+
+impl RotationClaim {
+    /// `true` for the first caller only.
+    pub fn take(&self) -> bool {
+        !self.0.swap(true, Ordering::AcqRel)
+    }
 }
 
 /// What became of a [`Rotation`].
 #[derive(Debug)]
 pub enum RotationOutcome {
-    /// The writer is writing the new file. The old one was finalized with this
-    /// result (an error there is the same as a failed finalize at a stop: the
-    /// file holds what reached the disk, and delivery still tries it).
-    Rotated(Result<WriterSummary, String>),
+    /// The writer is writing the new file. The old one is being made final
+    /// (flushed, header patched, synced) on its own thread, which reports here
+    /// when it is done; only then may it be delivered. An error there is the
+    /// same as a failed finalize at a stop: the file holds what reached the
+    /// disk, and delivery still tries it.
+    Rotated(tokio::sync::oneshot::Receiver<Result<WriterSummary, String>>),
     /// The new file could not be opened; the writer is still on the old one.
     NotRotated(String),
 }
@@ -314,7 +332,9 @@ fn run_writer(
     loop {
         // X1: a split asks for the next part's file. Between two drains, so the
         // switch falls on a frame boundary and no sample is lost or doubled.
-        if let Some(rot) = rotate.as_ref().and_then(|r| r.try_recv().ok()) {
+        if let Some(rot) = rotate.as_ref().and_then(|r| r.try_recv().ok())
+            && rot.claim.take()
+        {
             match open_capture(&rot.path, cfg.spec) {
                 Err((_, msg)) => {
                     tracing::warn!(path = %rot.path.display(), "wav writer: could not open the next part ({msg}) — staying on the current one");
@@ -331,19 +351,22 @@ fn run_writer(
                     // The old file's final sync on its own thread: a slow disk
                     // must never stall the drain of the ring while the stream
                     // goes on producing into it.
-                    let done = rot.done;
+                    let (closed_tx, closed_rx) = tokio::sync::oneshot::channel();
+                    // Answered NOW: the caller must know the switch happened
+                    // even when the old file's sync never returns.
+                    let _ = rot.done.send(RotationOutcome::Rotated(closed_rx));
                     let spawned = std::thread::Builder::new()
                         .name("wav-writer-close".into())
                         .spawn(move || {
                             let res = finalize_capture(old_out, &old_patch, old.data_bytes)
                                 .map(|_| old)
                                 .map_err(|e| format!("finalizing capture wav: {e}"));
-                            let _ = done.send(RotationOutcome::Rotated(res));
+                            let _ = closed_tx.send(res);
                         });
                     if let Err(e) = spawned {
                         // No thread (out of resources): the old file keeps the
-                        // header of its last flush, and the dropped reply makes
-                        // the caller fall back to a full stop and a new stack.
+                        // header of its last flush, and the dropped sender tells
+                        // the caller it was never confirmed final.
                         tracing::warn!("wav writer: could not spawn the closing thread: {e}");
                     }
                     // The meter: park the old deliverable's, borrow the new one's.

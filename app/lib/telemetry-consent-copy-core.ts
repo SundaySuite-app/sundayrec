@@ -32,7 +32,7 @@ export const FIRST_ASK: PromptCopy = {
   titleFallback: "Send anonym bruksstatistikk?",
   descKey: "onboarding.promptDesc",
   descFallback:
-    "SundayRec kan sende anonym feil- og bruksstatistikk til SundaySuite for å forbedre appen. Frivillig, og du kan svare når som helst under Innstillinger → Oppdateringer og personvern.",
+    "SundayRec kan sende anonym feil- og bruksstatistikk til SundaySuite for å forbedre appen. Frivillig, og du kan svare når som helst under Innstillinger → Anonym statistikk.",
 };
 
 /** The wording for someone whose recorded answer predates the current consent

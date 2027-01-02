@@ -1576,8 +1576,9 @@ test.describe("kamera-preview på Opptak", () => {
     });
     const frame = page.getByTestId("record-camera-preview");
     await expect(frame).toHaveAttribute("data-phase", "denied");
+    // `Desktop Chrome` identifies as Windows, so this is the Windows wording.
     await expect(page.getByTestId("record-camera-preview-message")).toHaveText(
-      "Kameratilgang nektet — sjekk Systeminnstillinger",
+      "Kameratilgang nektet — sjekk Innstillinger → Personvern og sikkerhet → Kamera i Windows",
     );
 
     await boot(page, {

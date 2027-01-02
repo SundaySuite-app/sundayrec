@@ -43,7 +43,7 @@ use sundayrec_core::preflight::min_disk_headroom_bytes;
 use sundayrec_core::recorder::{Deliverable, RecordingSession};
 
 use super::lufs::LoudnessLedger;
-use super::segment::{NativeSegment, RotateRefused};
+use super::segment::{NativeSegment, OldPart, RotateRefused};
 use super::stream::NativeStartError;
 
 /// What a batch of deliveries achieved: did EVERY part reach the user's format,
@@ -266,8 +266,8 @@ pub(crate) fn delivery_fits_beside_capture(
 ///   delivered by a later split or by the session end.
 /// - `deliver` turns the closed parts into ONE background job for `deliveries`.
 ///
-/// On `Err` (the new stack would not open) nothing was queued and `finalized`
-/// is untouched: the caller goes into the same reconnect as after any other
+/// On `Err` (the new stack would not open, or the writer took the rotation and
+/// went silent) nothing was queued and `finalized` is untouched: the caller goes into the same reconnect as after any other
 /// break, and delivers what is pending when it gives up.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn split_without_gap<P, R, RFut, Room, D, DFut>(
@@ -297,8 +297,26 @@ where
     persist(session).await;
 
     // 2. Keep capturing.
+    let mut old_part = OldPart::Closed;
     let how = match child.rotate(&next, loudness.current()).await {
-        Ok(()) => SplitHow::Rotated,
+        Ok(old) => {
+            old_part = old;
+            SplitHow::Rotated
+        }
+        // Opening `next` here would truncate the file the writer may be
+        // writing. Give the stack up and let the reconnect continue in a new
+        // fragment (`_rN`) of this part.
+        Err(RotateRefused::WriterStuck) => {
+            tracing::warn!(
+                segment = %next,
+                "recorder: split — the writer did not answer; continuing in a new file"
+            );
+            super::segment::stop_native_bounded(child).await;
+            return Err(NativeStartError::new(
+                sundayrec_core::errors::RecordingErrorCode::DeviceDisconnected,
+                "the writer did not answer at the split",
+            ));
+        }
         Err(why) => {
             if why != RotateRefused::NotRotatable {
                 tracing::warn!(
@@ -328,7 +346,12 @@ where
     if closed.is_empty() {
         return Ok(how);
     }
-    if room(&closed).await {
+    if old_part == OldPart::Unconfirmed {
+        tracing::warn!(
+            parts = closed.len(),
+            "recorder: split — the closed part is delivered later, once it is closed"
+        );
+    } else if room(&closed).await {
         *finalized = open;
         let parts = closed.len();
         deliveries.push_parts(parts, deliver(closed));
