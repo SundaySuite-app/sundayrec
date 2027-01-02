@@ -3,6 +3,21 @@
 Merkbare endringer for deg som bruker SundayRec. Eldre utgivelser enn v0.9.0 er
 dokumentert i [utgivelsene på GitHub](https://github.com/SundaySuite-app/sundayrec/releases).
 
+## v0.40.0 — tryggere planlagt start og filbytte
+
+En ny gjennomgang fant noen sjeldne feil i planleggeren og i delingen av lange
+opptak. Skjermene ser ut som før.
+
+- **Planlagte opptak.** Et opptak kan ikke lenger bli hoppet over fordi
+  starttidspunktet passerte akkurat mellom to kontroller.
+- **Lange opptak.** Når opptaket deles i en ny fil og disken er treg, fortsetter
+  det i en egen fil i stedet for å skrive over lyd. Delingen regnes fra da delen
+  begynte, også etter at lydkortet har vært borte et øyeblikk.
+- **Dvale.** Automatisk stopp følger klokka også når maskinen har sovet.
+- **Tekster.** Hjelpetekstene peker på innstillinger som finnes, og nevner
+  Windows-innstillinger på Windows.
+- **Under panseret.** Pakkene appen bygger på er oppdatert.
+
 ## v0.39.0 — feil rettet etter en full gjennomgang
 
 Hele appen er gått gjennom på nytt, og over tjue feil er rettet. Skjermene ser
