@@ -554,7 +554,7 @@ async fn run_session(
                             deliverable_bytes = 0;
                             // A new part is free to be at another rate.
                             pinned_rate = None;
-                            part_opened = false;
+                            part_opened = part_has_sound(&session);
                             (Some(e.code), None)
                         }
                     }
@@ -967,6 +967,17 @@ fn close_session_at(session: &mut RecordingSession, part_opened: bool, now: u64)
         }
         None => now,
     }
+}
+
+/// Whether the current part's first file already holds audio: a writer that
+/// took the split and then went silent may have switched to it, and such a
+/// part must not be dropped as «never opened».
+fn part_has_sound(session: &RecordingSession) -> bool {
+    session
+        .deliverables()
+        .last()
+        .and_then(|d| std::fs::metadata(&d.primary_path).ok())
+        .is_some_and(|m| m.len() > sundayrec_core::wav::HEADER_LEN as u64)
 }
 
 /// A reconnect came back at a different sample rate: take its `_rN` fragment out

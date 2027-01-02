@@ -76,8 +76,8 @@ use crate::recorder::native_capture::video::{
     VideoTrack, VideoTrackConfig, VideoTrackStats, open_camera,
 };
 use crate::recorder::native_capture::writer::{
-    FLUSH_EVERY, Rotation, RotationOutcome, SYNC_EVERY, WriterConfig, WriterErrorKind, WriterEvent,
-    spawn_rotating_wav_writer, spawn_wav_writer,
+    FLUSH_EVERY, Rotation, RotationClaim, RotationOutcome, SYNC_EVERY, WriterConfig,
+    WriterErrorKind, WriterEvent, spawn_rotating_wav_writer, spawn_wav_writer,
 };
 use crate::util::lock_recover;
 use sundayrec_core::audio::MeterBanks;
@@ -178,14 +178,29 @@ impl Drop for NativeSegment {
     }
 }
 
+/// What is known about the part a rotation closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OldPart {
+    /// Flushed, header patched and synced (or failed to, and said so): it may
+    /// be delivered.
+    Closed,
+    /// The capture moved on, but the old file was never confirmed closed: it
+    /// is delivered later, not now.
+    Unconfirmed,
+}
+
 /// Why a live stack could not continue in a new file (X1); the caller then
-/// stops it and opens a new stack — the split as it was before.
+/// stops it and opens a new stack.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RotateRefused {
     /// The stack has a video track, or no rotation door, or is already stopped.
     NotRotatable,
-    /// The writer is gone (it died, or stopped).
+    /// The writer is gone (it died, or stopped), or never started on this
+    /// rotation and now never will: the next part's path is free.
     WriterGone,
+    /// The writer took the rotation and has not answered: it may be writing
+    /// the next part's file, which must not be created again.
+    WriterStuck,
     /// The next part's file could not be opened; the old file is untouched.
     OpenFailed(String),
 }
@@ -207,58 +222,71 @@ impl NativeSegment {
     /// Continue this live capture in `path` (X1): the writer closes the current
     /// WAV at a frame boundary and writes the very next frame into `path`, while
     /// the stream, the device and the ring run on untouched — a split without a
-    /// single lost sample. Returns once the OLD file is final (flushed, header
-    /// patched, synced), so the caller may deliver it right away.
+    /// single lost sample. Waits for the OLD file to be final (flushed, header
+    /// patched, synced) so the caller may deliver it right away, and says so
+    /// when that never came ([`OldPart::Unconfirmed`]).
     ///
     /// `loudness` is the new deliverable's meter (D3).
     pub(crate) async fn rotate(
         &mut self,
         path: &str,
         loudness: Option<Arc<LoudnessSlot>>,
-    ) -> Result<(), RotateRefused> {
+    ) -> Result<OldPart, RotateRefused> {
         if !self.can_rotate() {
             return Err(RotateRefused::NotRotatable);
         }
         let Some(tx) = self.rotate_tx.as_ref() else {
             return Err(RotateRefused::NotRotatable);
         };
-        let (done, reply) = tokio::sync::oneshot::channel();
+        let (done, mut reply) = tokio::sync::oneshot::channel();
+        let claim = RotationClaim::default();
         tx.send(Rotation {
             path: std::path::PathBuf::from(path),
             loudness: loudness.clone(),
+            claim: claim.clone(),
             done,
         })
         .map_err(|_| RotateRefused::WriterGone)?;
         // Bounded like the writer's finalize at a stop: a wedged disk can never
         // freeze the supervisor here either.
-        let outcome = tokio::time::timeout(
-            Duration::from_millis(RecorderTimeouts::STOP_FINALIZE_MS),
-            reply,
-        )
-        .await;
-        match outcome {
-            Ok(Ok(RotationOutcome::Rotated(old))) => {
-                match old {
-                    Ok(summary) => tracing::info!(
-                        data_bytes = summary.data_bytes,
-                        frames = summary.frames,
-                        next = %path,
-                        "native capture: split — part closed, the capture goes on in the next file"
-                    ),
-                    Err(e) => tracing::warn!(
-                        next = %path,
-                        "native capture: split — the closed part did not finalize cleanly: {e}"
-                    ),
-                }
-                // Each part reports its own overruns and xruns.
-                self.overrun_base = self.overrun.load(Ordering::Relaxed);
-                self.xruns_base = self.xruns.load(Ordering::Relaxed);
-                self.loudness = loudness;
-                Ok(())
+        let bound = Duration::from_millis(RecorderTimeouts::STOP_FINALIZE_MS);
+        let outcome = match tokio::time::timeout(bound, &mut reply).await {
+            Ok(outcome) => outcome.map_err(|_| RotateRefused::WriterGone)?,
+            // Not answered. Taking the claim calls the rotation off for good;
+            // losing it means the writer owns the path.
+            Err(_) if claim.take() => return Err(RotateRefused::WriterGone),
+            Err(_) => reply.try_recv().map_err(|_| RotateRefused::WriterStuck)?,
+        };
+        let closed = match outcome {
+            RotationOutcome::Rotated(closed) => closed,
+            RotationOutcome::NotRotated(e) => return Err(RotateRefused::OpenFailed(e)),
+        };
+        // The capture is in the new file from here on, whatever becomes of the
+        // old one. Each part reports its own overruns and xruns.
+        self.overrun_base = self.overrun.load(Ordering::Relaxed);
+        self.xruns_base = self.xruns.load(Ordering::Relaxed);
+        self.loudness = loudness;
+        match tokio::time::timeout(bound, closed).await {
+            Ok(Ok(Ok(summary))) => tracing::info!(
+                data_bytes = summary.data_bytes,
+                frames = summary.frames,
+                next = %path,
+                "native capture: split — part closed, the capture goes on in the next file"
+            ),
+            Ok(Ok(Err(e))) => tracing::warn!(
+                next = %path,
+                "native capture: split — the closed part did not finalize cleanly: {e}"
+            ),
+            Ok(Err(_)) | Err(_) => {
+                tracing::warn!(
+                    next = %path,
+                    "native capture: split — the closed part was never confirmed closed; \
+                     it is delivered later"
+                );
+                return Ok(OldPart::Unconfirmed);
             }
-            Ok(Ok(RotationOutcome::NotRotated(e))) => Err(RotateRefused::OpenFailed(e)),
-            Ok(Err(_)) | Err(_) => Err(RotateRefused::WriterGone),
         }
+        Ok(OldPart::Closed)
     }
 }
 
@@ -4315,6 +4343,155 @@ mod tests {
         /// FIRST file then never existed — and both parts must still be delivered
         /// under their own names.
         #[allow(clippy::await_holding_lock)]
+        /// What the stand-in writer does with a rotation.
+        #[derive(Clone, Copy, PartialEq)]
+        enum Writer {
+            /// Switches to the next file, then never confirms the old one.
+            SwitchesNeverCloses,
+            /// Takes the rotation, starts the next file, and goes silent.
+            TakesAndHangs,
+            /// Never gets round to the rotation at all.
+            NeverLooks,
+        }
+
+        /// A split on a stack whose writer is `writer`, on a paused clock.
+        /// Returns the result, what the next part's file holds afterwards,
+        /// whether a new stack was opened on that path, how many parts counted
+        /// as delivered, and whether the writer could still take the rotation.
+        async fn split_against(
+            writer: Writer,
+        ) -> (
+            Result<SplitHow, NativeStartError>,
+            Vec<u8>,
+            bool,
+            usize,
+            bool,
+        ) {
+            const AUDIO: &[u8] = b"the next part, already being written by the writer thread";
+            let dir = tempfile::tempdir().expect("tempdir");
+            let primary = dir.path().join("sermon.wav").to_string_lossy().into_owned();
+            let mut session = RecordingSession::new(primary.clone(), 0);
+            let mut seg = counter_segment(&primary, Instant::now(), true);
+            let (tx, rx) = std::sync::mpsc::channel::<Rotation>();
+            seg.rotate_tx = Some(tx);
+            let reopened = Arc::new(AtomicBool::new(false));
+            let mut finalized = 0;
+            let mut chain = DeliveryChain::default();
+            let ledger = LoudnessLedger::default();
+            ledger.open_deliverable();
+
+            let split = split_without_gap(
+                &mut seg,
+                &mut session,
+                &mut finalized,
+                600,
+                &ledger,
+                &mut chain,
+                async |_: &RecordingSession| {},
+                |next: String| {
+                    let reopened = Arc::clone(&reopened);
+                    async move {
+                        reopened.store(true, Ordering::Relaxed);
+                        // What a new stack does first.
+                        std::fs::File::create(&next).expect("create");
+                        Err(NativeStartError::new(
+                            RecordingErrorCode::DeviceNotFound,
+                            "no device in this test",
+                        ))
+                    }
+                },
+                async |_: &[ClosedDeliverable]| true,
+                |_closed| async move { (true, None) },
+            );
+            // The writer thread, as far as this test lets it get.
+            let stand_in = async {
+                if writer == Writer::NeverLooks {
+                    return (rx, None);
+                }
+                let rot = loop {
+                    match rx.try_recv() {
+                        Ok(rot) => break rot,
+                        Err(_) => tokio::time::sleep(Duration::from_millis(1)).await,
+                    }
+                };
+                assert!(rot.claim.take());
+                std::fs::write(&rot.path, AUDIO).expect("next part");
+                if writer == Writer::SwitchesNeverCloses {
+                    let (closed_tx, closed_rx) = tokio::sync::oneshot::channel();
+                    let _ = rot.done.send(RotationOutcome::Rotated(closed_rx));
+                    (rx, Some((Some(closed_tx), None)))
+                } else {
+                    (rx, Some((None, Some(rot.done))))
+                }
+            };
+            let mut stand_in = Box::pin(stand_in);
+            let mut held = None;
+            let how = {
+                // Scoped: the split borrows the segment and the session.
+                tokio::pin!(split);
+                loop {
+                    tokio::select! {
+                        how = &mut split => break how,
+                        h = &mut stand_in, if held.is_none() => held = Some(h),
+                    }
+                }
+            };
+            let next = session.deliverables()[1].primary_path.clone();
+            let file = std::fs::read(&next).unwrap_or_default();
+            // A writer that looks only now must find the rotation called off.
+            let claimable = match held {
+                Some((rx, _)) => rx.try_recv().is_ok_and(|rot| rot.claim.take()),
+                None => stand_in
+                    .await
+                    .0
+                    .try_recv()
+                    .is_ok_and(|rot| rot.claim.take()),
+            };
+            if writer != Writer::NeverLooks {
+                assert_eq!(file, AUDIO, "the file the writer is writing was truncated");
+            }
+            let delivered = finalized;
+            stop_native_bounded(&mut seg).await;
+            (
+                how,
+                file,
+                reopened.load(Ordering::Relaxed),
+                delivered,
+                claimable,
+            )
+        }
+
+        /// F2: the switch happened but the old file's sync never returned. The
+        /// capture goes on in the new file; nothing reopens it, and the old
+        /// part is not delivered while it may still be open.
+        #[tokio::test(start_paused = true)]
+        async fn an_unconfirmed_close_never_reopens_the_next_part() {
+            let (how, _, reopened, delivered, _) = split_against(Writer::SwitchesNeverCloses).await;
+            assert_eq!(how.expect("the capture goes on"), SplitHow::Rotated);
+            assert!(!reopened);
+            assert_eq!(delivered, 0, "held back until a later split or the end");
+        }
+
+        /// F2: the writer has the rotation and is silent. The split fails over
+        /// to the reconnect, which continues in an `_rN` file, and the next
+        /// part's file is left alone.
+        #[tokio::test(start_paused = true)]
+        async fn a_silent_writer_that_took_the_split_keeps_its_file() {
+            let (how, _, reopened, delivered, _) = split_against(Writer::TakesAndHangs).await;
+            how.expect_err("the stack is given up");
+            assert!(!reopened);
+            assert_eq!(delivered, 0);
+        }
+
+        /// F2: a writer that never looked is called off for good, so the path
+        /// is free to open again.
+        #[tokio::test(start_paused = true)]
+        async fn a_writer_that_never_took_the_split_can_no_longer_create_the_file() {
+            let (_, _, reopened, _, claimable) = split_against(Writer::NeverLooks).await;
+            assert!(reopened, "the split falls back to a new stack");
+            assert!(!claimable, "the old writer could still truncate that file");
+        }
+
         #[tokio::test(flavor = "multi_thread")]
         async fn a_split_whose_reopen_fails_once_still_delivers_both_parts() {
             use sundayrec_core::recorder::RecoveryDecision;
