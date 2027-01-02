@@ -1107,7 +1107,7 @@ async fn an_unreadable_history_is_not_an_empty_one() {
 //
 // `fire` and `supervisor` take a `tauri::AppHandle<Wry>` (no seam, as
 // `recorder::longrun` explains), so the supervisor's pass is replayed here
-// over a virtual clock: the REAL `upcoming_events` / `enumeration_base` /
+// over a virtual clock: the REAL `EventCursor` /
 // `events_due` / `fire_after_missed_net` / `start_plan` / `should_adopt` /
 // `stop_verdict` decide, and a fake engine only records what it was asked.
 // What stays outside the proof is `fire`'s own `is_active()` branch and the
@@ -1187,7 +1187,7 @@ fn ms(t: NaiveDateTime) -> u64 {
 /// The supervisor's passes from `from` until nothing is left before
 /// `until`, on a virtual clock: sleep to the first event, fire everything
 /// due at that instant (a Start behind a Stop first lets the recorder
-/// settle), remember `fired_through`, enumerate again.
+/// settle), tell the cursor what fired, enumerate again.
 ///
 /// `autostop_wins`: the engine's own deadline ends the recording BEFORE the
 /// slot's Stop event arrives (both land in the same minute in real life).
@@ -1199,11 +1199,11 @@ fn run_supervisor(
 ) -> SimEngine {
     let mut sim = SimEngine::default();
     let mut now = from;
-    let mut fired_through = None;
+    let mut cursor = EventCursor::default();
     loop {
-        let events = upcoming_events(
+        let events = cursor.events(
             settings.active_slots(),
-            enumeration_base(now, fired_through),
+            now,
             settings.reminder_minutes,
             HORIZON_DAYS,
         );
@@ -1237,7 +1237,7 @@ fn run_supervisor(
                 ScheduledEventKind::Reminder | ScheduledEventKind::Preflight => {}
             }
         }
-        fired_through = Some(first.at);
+        cursor.fired(first.at);
     }
     sim
 }
