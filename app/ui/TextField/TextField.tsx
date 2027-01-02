@@ -12,7 +12,11 @@
  * ett per felttype. `invalid` er bare den røde kanten.
  */
 
-import type { JSX } from "preact";
+import type {
+  HTMLAttributes,
+  TargetedEvent,
+  TargetedKeyboardEvent,
+} from "preact";
 
 import styles from "./TextField.module.css";
 
@@ -26,7 +30,7 @@ export interface TextFieldProps {
   /** (`email` og `password` fantes for e-postvarslene og SMTP-passordet, som
    *  er fjernet.) */
   type?: "text" | "number";
-  inputMode?: JSX.HTMLAttributes<HTMLInputElement>["inputMode"];
+  inputMode?: HTMLAttributes<HTMLInputElement>["inputMode"];
   disabled?: boolean;
   /** Rød kant. Teksten står i SettingRows feillinje. */
   invalid?: boolean;
@@ -50,7 +54,8 @@ export function TextField({
 }: TextFieldProps) {
   return (
     <input
-      type={type}
+      // Preact types <input> per literal `type`; a union of two fits none.
+      type={type as "text"}
       inputMode={inputMode}
       value={value}
       placeholder={placeholder}
@@ -60,11 +65,11 @@ export function TextField({
       aria-invalid={invalid ? "true" : undefined}
       data-testid={testId}
       class={`${styles.input} ${invalid ? styles.invalid : ""}`}
-      onInput={(event: JSX.TargetedEvent<HTMLInputElement>) =>
+      onInput={(event: TargetedEvent<HTMLInputElement>) =>
         onInput(event.currentTarget.value)
       }
       onBlur={() => onCommit?.()}
-      onKeyDown={(event: JSX.TargetedKeyboardEvent<HTMLInputElement>) => {
+      onKeyDown={(event: TargetedKeyboardEvent<HTMLInputElement>) => {
         if (event.key !== "Enter") return;
         // Ikke `preventDefault` på et felt uten skjema rundt: Enter gjør
         // ingenting av seg selv her, og å stoppe den ville også stoppet

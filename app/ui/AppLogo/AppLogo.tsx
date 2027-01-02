@@ -122,7 +122,7 @@ export function AppLogo({ size = 28, bare = false }: AppLogoProps) {
         aria-hidden="true"
         data-testid="app-logo"
         class={`${styles.logo} ${styles.bare}`}
-        style={{ width: size, height: size }}
+        style={{ width: `${size}px`, height: `${size}px` }}
       >
         <svg
           viewBox="152 163 720 720"
@@ -145,7 +145,7 @@ export function AppLogo({ size = 28, bare = false }: AppLogoProps) {
       aria-hidden="true"
       data-testid="app-logo"
       class={styles.logo}
-      style={{ width: size, height: size }}
+      style={{ width: `${size}px`, height: `${size}px` }}
     >
       <svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
         <defs>

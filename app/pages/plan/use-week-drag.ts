@@ -1,6 +1,6 @@
 /** Dra-logikken i ukevisningen: lage, flytte og strekke en blokk med pekeren. */
 
-import type { JSX, RefObject } from "preact";
+import type { RefObject, TargetedPointerEvent } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { t } from "../../i18n";
 import {
@@ -33,7 +33,7 @@ import {
 interface WeekDrag {
   /** Timehøyden i rutenettet (px). */
   hp: number;
-  colsRef: RefObject<HTMLDivElement>;
+  colsRef: RefObject<HTMLDivElement | null>;
   selected: OccurrenceRef | null;
   setSelected: (ref: OccurrenceRef | null) => void;
   editing: Editing | null;
@@ -197,10 +197,7 @@ export function useWeekDrag({
     if (p.kind === "move") apply(g.ref, p.placement);
   }
 
-  function beginCreate(
-    e: JSX.TargetedPointerEvent<HTMLDivElement>,
-    day: Weekday,
-  ) {
+  function beginCreate(e: TargetedPointerEvent<HTMLDivElement>, day: Weekday) {
     if (e.button !== 0) return;
     if (editing) {
       // Første trykk utenfor lukker redigeringen; det lager ingen ny tid.
@@ -222,7 +219,7 @@ export function useWeekDrag({
   }
 
   function beginBlock(
-    e: JSX.TargetedPointerEvent<HTMLElement>,
+    e: TargetedPointerEvent<HTMLElement>,
     seg: Segment,
     kind: Handle,
     el: HTMLElement,

@@ -10,7 +10,7 @@
  * et signal til eksporten sender den); i Oppsett er den `useSetting`s «nå».
  */
 
-import type { JSX } from "preact";
+import type { TargetedEvent } from "preact";
 
 import styles from "./TextArea.module.css";
 
@@ -49,7 +49,7 @@ export function TextArea({
       aria-describedby={describedBy}
       data-testid={testId}
       class={styles.input}
-      onInput={(event: JSX.TargetedEvent<HTMLTextAreaElement>) =>
+      onInput={(event: TargetedEvent<HTMLTextAreaElement>) =>
         onInput(event.currentTarget.value)
       }
       onBlur={() => onCommit?.()}
